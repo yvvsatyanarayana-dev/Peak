@@ -1,56 +1,74 @@
-import { useFonts } from 'expo-font';
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
-import * as SplashScreen from 'expo-splash-screen';
-import { useEffect } from 'react';
-import 'react-native-reanimated';
+import React, { useEffect } from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { Stack, useRouter, useSegments } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { FocusLockProvider, useFocusLock } from '@/context/FocusLockContext';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 
-import { useColorScheme } from '@/components/useColorScheme';
+const RootNavigator: React.FC = () => {
+  const { hydrated, theme, db } = useFocusLock();
+  const router = useRouter();
+  const segments = useSegments();
 
-export {
-  // Catch any errors thrown by the Layout component.
-  ErrorBoundary,
-} from 'expo-router';
-
-export const unstable_settings = {
-  // Ensure that reloading on `/modal` keeps a back button present.
-  anchor: '(tabs)',
-};
-
-// Prevent the splash screen from auto-hiding before asset loading is complete.
-SplashScreen.preventAutoHideAsync();
-
-export default function RootLayout() {
-  const [loaded, error] = useFonts({
-    SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'),
-  });
-
-  // Expo Router uses Error Boundaries to catch errors in the navigation tree.
+  // Auto-launch advanced onboarding on first install (until onboardingDone is true)
   useEffect(() => {
-    if (error) throw error;
-  }, [error]);
-
-  useEffect(() => {
-    if (loaded) {
-      SplashScreen.hideAsync();
+    if (!hydrated) return;
+    const inOnboarding = segments[0] === 'onboarding';
+    if (!db.settings.onboardingDone && !inOnboarding) {
+      router.replace('/onboarding');
     }
-  }, [loaded]);
+  }, [hydrated, db.settings.onboardingDone, segments, router]);
 
-  if (!loaded) {
-    return null;
+  if (!hydrated) {
+    return (
+      <View style={[styles.splash, { backgroundColor: theme.bg }]}>
+        <ActivityIndicator size="large" color={theme.primary} />
+      </View>
+    );
   }
 
-  return <RootLayoutNav />;
-}
-
-function RootLayoutNav() {
-  const colorScheme = useColorScheme();
-
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <Stack>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
+    <>
+      <StatusBar style={theme.isDark ? 'light' : 'dark'} />
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: theme.bg },
+          animation: 'fade',
+          animationDuration: 160,
+        }}
+      >
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="onboarding" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />
+        <Stack.Screen name="block-screen" options={{ presentation: 'fullScreenModal' }} />
+        <Stack.Screen name="unlock-challenge" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="sounds" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="pro-hub" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="planner" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="guide" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="settings" options={{ presentation: 'modal' }} />
       </Stack>
-    </ThemeProvider>
+    </>
+  );
+};
+
+export default function RootLayout() {
+  return (
+    <ErrorBoundary>
+      <SafeAreaProvider>
+        <FocusLockProvider>
+          <RootNavigator />
+        </FocusLockProvider>
+      </SafeAreaProvider>
+    </ErrorBoundary>
   );
 }
+
+const styles = StyleSheet.create({
+  splash: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});

@@ -1,0 +1,217 @@
+import React, { useEffect, useState } from 'react';
+import { Animated, Platform, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import Svg, { Circle, Defs, Pattern, Rect } from 'react-native-svg';
+import { useFocusLock } from '@/context/FocusLockContext';
+
+interface SegmentedMeterProps {
+  value: number; // 0..1
+  segments?: number;
+  height?: number;
+  inverted?: boolean;
+  style?: ViewStyle;
+}
+
+/**
+ * Hardware-inspired discrete monochrome LED bar meter (zero gradients).
+ */
+export const SegmentedMeter: React.FC<SegmentedMeterProps> = React.memo(function SegmentedMeter({
+  value,
+  segments = 18,
+  height = 8,
+  inverted = false,
+  style,
+}) {
+  const { theme } = useFocusLock();
+  const clamped = Math.max(0, Math.min(1, value));
+  const filledCount = Math.round(clamped * segments);
+
+  const activeColor = inverted ? theme.primaryText : theme.text;
+  const inactiveColor = inverted
+    ? theme.isDark
+      ? 'rgba(0,0,0,0.16)'
+      : 'rgba(255,255,255,0.22)'
+    : theme.isDark
+    ? '#232326'
+    : '#E4E4E7';
+
+  return (
+    <View style={[styles.meterRow, style]}>
+      {Array.from({ length: segments }).map((_, idx) => (
+        <View
+          key={idx}
+          style={{
+            flex: 1,
+            height,
+            borderRadius: height / 2,
+            backgroundColor: idx < filledCount ? activeColor : inactiveColor,
+          }}
+        />
+      ))}
+    </View>
+  );
+});
+
+interface RegistrationCornersProps {
+  color?: string;
+  size?: number;
+  inset?: number;
+}
+
+/**
+ * Minimal architectural corner L-brackets framing hero instrument tiles.
+ */
+export const RegistrationCorners: React.FC<RegistrationCornersProps> = () => null;
+
+interface IndexLabelProps {
+  index: string;
+  label: string;
+  inverted?: boolean;
+}
+
+/**
+ * Swiss technical cell label e.g. "01 / FOCUS"
+ */
+export const IndexLabel: React.FC<IndexLabelProps> = React.memo(function IndexLabel({ index, label, inverted = false }) {
+  const { theme } = useFocusLock();
+  const dimNum = inverted
+    ? theme.isDark
+      ? 'rgba(0,0,0,0.48)'
+      : 'rgba(255,255,255,0.52)'
+    : theme.textMuted;
+  const dimSep = inverted
+    ? theme.isDark
+      ? 'rgba(0,0,0,0.30)'
+      : 'rgba(255,255,255,0.32)'
+    : theme.borderStrong;
+  const dimTxt = inverted
+    ? theme.isDark
+      ? 'rgba(0,0,0,0.68)'
+      : 'rgba(255,255,255,0.74)'
+    : theme.textMuted;
+
+  return (
+    <View style={styles.idxRow}>
+      <Text style={[styles.idxNum, { color: dimNum }]}>{index}</Text>
+      <Text style={[styles.idxSep, { color: dimSep }]}>/</Text>
+      <Text style={[styles.idxText, { color: dimTxt }]}>{label}</Text>
+    </View>
+  );
+});
+
+/**
+ * Architectural monochrome dot-matrix backdrop for hero Bento modules.
+ * Lightweight vector pattern (zero blur, zero images).
+ */
+export const DotGridBackdrop: React.FC<{ inverted?: boolean; spacing?: number; opacity?: number }> = React.memo(function DotGridBackdrop({
+  inverted = false,
+  spacing = 14,
+  opacity = 1,
+}) {
+  const { theme } = useFocusLock();
+  const dotColor = inverted
+    ? theme.isDark
+      ? 'rgba(0,0,0,0.09)'
+      : 'rgba(255,255,255,0.10)'
+    : theme.isDark
+    ? 'rgba(255,255,255,0.065)'
+    : 'rgba(9,9,11,0.065)';
+
+  return (
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity }]}>
+      <Svg width="100%" height="100%">
+        <Defs>
+          <Pattern
+            id={inverted ? 'dotInv' : 'dotBase'}
+            width={spacing}
+            height={spacing}
+            patternUnits="userSpaceOnUse"
+          >
+            <Circle cx={spacing / 2} cy={spacing / 2} r={1} fill={dotColor} />
+          </Pattern>
+        </Defs>
+        <Rect
+          width="100%"
+          height="100%"
+          fill={`url(#${inverted ? 'dotInv' : 'dotBase'})`}
+        />
+      </Svg>
+    </View>
+  );
+});
+
+/**
+ * Disabled ambient backdrop placeholder.
+ * Strictly grayscale (zero neon/indigo/purple AI-slop).
+ */
+export const GlassAmbientBackdrop: React.FC = () => null;
+
+/**
+ * Live breathing hardware telemetry indicator dot.
+ */
+export const PulseDot: React.FC<{ color?: string; size?: number; active?: boolean }> = ({
+  color,
+  size = 6,
+  active = true,
+}) => {
+  const { theme } = useFocusLock();
+  const [opacity] = useState(() => new Animated.Value(1));
+
+  useEffect(() => {
+    if (!active) {
+      opacity.setValue(0.45);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(opacity, { toValue: 0.25, duration: 900, useNativeDriver: Platform.OS !== 'web' }),
+        Animated.timing(opacity, { toValue: 1, duration: 900, useNativeDriver: Platform.OS !== 'web' }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [active, opacity]);
+
+  return (
+    <Animated.View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        backgroundColor: color ?? theme.text,
+        opacity,
+      }}
+    />
+  );
+};
+
+const styles = StyleSheet.create({
+  meterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2.5,
+    width: '100%',
+  },
+  corner: {
+    position: 'absolute',
+  },
+  idxRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  idxNum: {
+    fontSize: 9,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+    letterSpacing: 0.6,
+  },
+  idxSep: {
+    fontSize: 9,
+    fontWeight: '600',
+  },
+  idxText: {
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+  },
+});

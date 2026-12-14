@@ -1,0 +1,2796 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Linking, Platform, useColorScheme } from 'react-native';
+import * as Haptics from 'expo-haptics';
+import { DarkTheme, FocusTheme, LightTheme } from '@/constants/theme';
+import {
+  clearDatabase,
+  createInitialSnapshot,
+  FocusDatabaseSnapshot,
+  loadDatabaseSnapshot,
+  saveDatabaseSnapshot,
+} from '@/services/database';
+import {
+  ApplicationEntry,
+  AutomationRule,
+  BlockedItem,
+  BlockedItemType,
+  BlockEvent,
+  DailyReview,
+  DelayedChange,
+  DistractionNote,
+  EnergyLogRecord,
+  FlashcardRecord,
+  FocusProfile,
+  HabitRecord,
+  LaunchpadRecord,
+  MeetingNote,
+  NfcStationRecord,
+  PlannerTask,
+  ProjectRecord,
+  ReadingItem,
+  ScheduleRecord,
+  SemesterConfig,
+  SessionRecord,
+  SettingsRecord,
+  ShutdownRecord,
+  SummitGoalRecord,
+  TaskRecord,
+  ThesisChapter,
+  TimeBlockRecord,
+  TimeCapsuleRecord,
+  TimetableBlock,
+  UnlockMethod,
+  VaultNotification,
+} from '@/types/models';
+import {
+  addDaysKey,
+  daysUntilDate,
+  generateId,
+  haversineMeters,
+  isTimeWithinWindow,
+  normalizeDomain,
+  parseHHMM,
+  todayKey,
+} from '@/utils/time';
+import { FocusLockNative } from '@/modules/focuslock-blocker/src';
+import {
+  cancelScheduledNotification,
+  configureNotifications,
+  scheduleCountdownNotification,
+  scheduleWeeklyReminderNotification,
+  sendInstantNotification,
+  setActiveNotificationSound,
+} from '@/services/notificationService';
+import { soundEngine, SoundPreset } from '@/services/soundEngine';
+
+export interface ActiveTimerState {
+  sessionId: string | null;
+  label: string;
+  mode: 'custom' | 'pomodoro';
+  phase: 'focus' | 'break';
+  isRunning: boolean;
+  isPaused: boolean;
+  taskId: string | null;
+  profileId: string | null;
+  totalSec: number;
+  remainingSec: number;
+  focusCycleMin: number;
+  breakCycleMin: number;
+  cyclesTarget: number;
+  cyclesCompleted: number;
+  startedAt: number | null;
+  accumulatedFocusSec: number;
+}
+
+const IDLE_TIMER: ActiveTimerState = {
+  sessionId: null,
+  label: 'Deep Focus',
+  mode: 'pomodoro',
+  phase: 'focus',
+  isRunning: false,
+  isPaused: false,
+  taskId: null,
+  profileId: null,
+  totalSec: 25 * 60,
+  remainingSec: 25 * 60,
+  focusCycleMin: 25,
+  breakCycleMin: 5,
+  cyclesTarget: 4,
+  cyclesCompleted: 0,
+  startedAt: null,
+  accumulatedFocusSec: 0,
+};
+
+export interface LiveEnvironmentState {
+  isCharging: boolean;
+  batteryLevel: number | null; // 0..1
+  activeScheduleId: string | null;
+  activeScheduleName: string | null;
+  nativeBridgeAvailable: boolean;
+  isWalking: boolean;
+  ambientLux: number | null;
+}
+
+interface FocusLockContextValue {
+  hydrated: boolean;
+  theme: FocusTheme;
+  nowMs: number;
+  db: FocusDatabaseSnapshot;
+  timer: ActiveTimerState;
+  env: LiveEnvironmentState;
+  soundPreset: SoundPreset;
+  setSoundPreset: (preset: SoundPreset) => void;
+  hapticTap: (kind?: 'light' | 'medium' | 'success' | 'warning' | 'error') => void;
+
+  // Settings & Commitment
+  updateSettings: (patch: Partial<SettingsRecord>) => void;
+  startQuickBlock: (minutes: number) => void;
+  stopQuickBlock: () => void;
+  startLockdown: (minutes: number) => void;
+  useStreakFreeze: () => boolean;
+  queueDelayedChange: (change: Omit<DelayedChange, 'id' | 'applied' | 'cancelled' | 'createdAt' | 'executeAfter'> & { delayHours?: number }) => void;
+  cancelDelayedChange: (id: string) => void;
+
+  // Blocked items
+  addBlockedItem: (input: {
+    type: BlockedItemType;
+    name: string;
+    identifier: string;
+    category?: string;
+    dailyLimitMin?: number;
+    launchLimit?: number;
+    sessionCapMin?: number;
+    blockReels?: boolean;
+    blockExplore?: boolean;
+    isWhitelisted?: boolean;
+  }) => BlockedItem;
+  updateBlockedItem: (id: string, patch: Partial<BlockedItem>) => void;
+  removeBlockedItem: (id: string) => void;
+  grantTempUnlock: (id: string, minutes: number, method: UnlockMethod, reason: string) => void;
+  logBlockEvent: (event: Omit<BlockEvent, 'id' | 'timestamp'>) => void;
+
+  // Profiles, Schedules, Automation
+  addProfile: (profile: Omit<FocusProfile, 'id' | 'createdAt' | 'isSystem'>) => void;
+  updateProfile: (id: string, patch: Partial<FocusProfile>) => void;
+  deleteProfile: (id: string) => void;
+  addSchedule: (sch: Omit<ScheduleRecord, 'id' | 'createdAt'>) => void;
+  updateSchedule: (id: string, patch: Partial<ScheduleRecord>) => void;
+  deleteSchedule: (id: string) => void;
+  addAutomationRule: (rule: Omit<AutomationRule, 'id' | 'createdAt' | 'lastTriggeredAt'>) => void;
+  updateAutomationRule: (id: string, patch: Partial<AutomationRule>) => void;
+  deleteAutomationRule: (id: string) => void;
+
+  // Focus Timer & Tasks
+  startFocusSession: (opts: {
+    label: string;
+    mode: 'custom' | 'pomodoro';
+    focusMin: number;
+    breakMin?: number;
+    cyclesTarget?: number;
+    taskId?: string | null;
+    profileId?: string | null;
+  }) => void;
+  pauseFocusSession: () => void;
+  resumeFocusSession: () => void;
+  completeFocusSession: () => void;
+  cancelFocusSession: () => void;
+  addTask: (title: string, estimatedMinutes?: number, lockedToSession?: boolean) => TaskRecord;
+  toggleTask: (id: string) => void;
+  deleteTask: (id: string) => void;
+
+  // Habits & Planner
+  addHabit: (name: string, color?: string) => void;
+  toggleHabitToday: (id: string) => void;
+  deleteHabit: (id: string) => void;
+  addTimeBlock: (block: Omit<TimeBlockRecord, 'id' | 'createdAt' | 'done'>) => void;
+  toggleTimeBlock: (id: string) => void;
+  deleteTimeBlock: (id: string) => void;
+
+  // Wallet & Vault
+  addWalletSeconds: (deltaSec: number, reason: string) => void;
+  spendWalletSeconds: (seconds: number, reason: string) => boolean;
+  releaseVaultNotifications: () => void;
+  clearVaultNotifications: () => void;
+  pushVaultNotification: (n: Omit<VaultNotification, 'id' | 'timestamp' | 'released'>) => void;
+
+  // Professional Work Tools (Section 4C)
+  addProject: (name: string) => void;
+  addProjectFocusSeconds: (id: string, deltaSec: number) => void;
+  deleteProject: (id: string) => void;
+  addDistractionNote: (text: string) => void;
+  toggleDistractionNote: (id: string) => void;
+  deleteDistractionNote: (id: string) => void;
+  saveDailyReview: (review: Omit<DailyReview, 'updatedAt'>) => void;
+
+  // Futuristic & Productive Suite (Section 6)
+  addFlashcard: (front: string, back: string) => void;
+  reviewFlashcard: (id: string, remembered: boolean) => void;
+  deleteFlashcard: (id: string) => void;
+  addTimeCapsule: (title: string, message: string, targetFocusHours: number) => void;
+  unlockTimeCapsule: (id: string) => void;
+  deleteTimeCapsule: (id: string) => void;
+  addSummitGoal: (title: string, campTitles: string[]) => void;
+  toggleSummitCamp: (goalId: string, campId: string) => void;
+  deleteSummitGoal: (id: string) => void;
+  addLaunchpad: (input: Omit<LaunchpadRecord, 'id' | 'createdAt'>) => void;
+  runLaunchpad: (id: string) => void;
+  deleteLaunchpad: (id: string) => void;
+  addNfcStation: (input: Omit<NfcStationRecord, 'id' | 'createdAt'>) => void;
+  deleteNfcStation: (id: string) => void;
+  rateSessionEnergy: (rating: number, sessionId?: string | null) => void;
+  saveShutdownRitual: (topThree: string[]) => number;
+  autoScheduleTimeBlocks: () => number;
+  incrementScrollEvents: (delta?: number) => void;
+  startTwoMinuteFocus: (label?: string) => void;
+
+  // Section 7: Graduate Student Planner
+  addTimetableBlock: (block: Omit<TimetableBlock, 'id' | 'createdAt'>) => void;
+  updateTimetableBlock: (id: string, patch: Partial<TimetableBlock>) => void;
+  deleteTimetableBlock: (id: string) => void;
+  updateSemesterConfig: (patch: Partial<SemesterConfig>) => void;
+  addPlannerTask: (task: Omit<PlannerTask, 'id' | 'createdAt' | 'focusSecondsSpent'>) => PlannerTask;
+  updatePlannerTask: (id: string, patch: Partial<PlannerTask>) => void;
+  deletePlannerTask: (id: string) => void;
+  togglePlannerSubtask: (taskId: string, subtaskId: string) => void;
+  rescueMissedPlannerTasks: () => number;
+  addThesisChapter: (input: Omit<ThesisChapter, 'id'>) => void;
+  updateThesisChapter: (id: string, patch: Partial<ThesisChapter>) => void;
+  deleteThesisChapter: (id: string) => void;
+  addMeetingNote: (note: Omit<MeetingNote, 'id' | 'createdAt'>) => void;
+  convertMeetingActionToTask: (noteId: string, actionId: string) => void;
+  deleteMeetingNote: (id: string) => void;
+  addReadingItem: (item: Omit<ReadingItem, 'id' | 'createdAt'>) => void;
+  updateReadingItem: (id: string, patch: Partial<ReadingItem>) => void;
+  deleteReadingItem: (id: string) => void;
+  addApplicationEntry: (entry: Omit<ApplicationEntry, 'id' | 'createdAt'>) => void;
+  updateApplicationEntry: (id: string, patch: Partial<ApplicationEntry>) => void;
+  deleteApplicationEntry: (id: string) => void;
+  addSkillEntry: (name: string, goalMin?: number) => void;
+  logSkillMinutes: (id: string, deltaMin: number) => void;
+  deleteSkillEntry: (id: string) => void;
+
+  // Data Backup / Restore / Reset
+  restoreSnapshot: (snapshot: FocusDatabaseSnapshot) => Promise<void>;
+  resetAllData: () => Promise<void>;
+}
+
+const FocusLockContext = createContext<FocusLockContextValue | null>(null);
+
+export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const systemScheme = useColorScheme();
+  const [hydrated, setHydrated] = useState(false);
+  const [db, setDb] = useState<FocusDatabaseSnapshot>(createInitialSnapshot);
+  const [timer, setTimer] = useState<ActiveTimerState>(IDLE_TIMER);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [soundPreset, setSoundPresetState] = useState<SoundPreset>('off');
+  const [env, setEnv] = useState<LiveEnvironmentState>({
+    isCharging: false,
+    batteryLevel: null,
+    activeScheduleId: null,
+    activeScheduleName: null,
+    nativeBridgeAvailable: FocusLockNative.isAvailable(),
+    isWalking: false,
+    ambientLux: null,
+  });
+
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dbRef = useRef(db);
+  dbRef.current = db;
+  const timerRef = useRef(timer);
+  timerRef.current = timer;
+  const envRef = useRef(env);
+  envRef.current = env;
+  const appActiveRef = useRef(true);
+  const lastTickWallRef = useRef<number>(Date.now());
+  const lastUsagePollRef = useRef(0);
+  const lastGeoPollRef = useRef(0);
+  const lastNativeDrainRef = useRef(0);
+  const lastMountainProgressRef = useRef(-1);
+  const lastUiNowRef = useRef(Date.now());
+  const lastAutoBlockIdRef = useRef<string | null>(null);
+  const lastAutoDndRef = useRef<boolean>(false);
+  const cachedTtAutoActiveRef = useRef<boolean>(false);
+  const autoPausedForSafeAppRef = useRef<boolean>(false);
+  const lastBreakCoachMinRef = useRef<number>(0);
+  const lastWindDownDateRef = useRef<string>('');
+  const lastWallSeenRef = useRef<number>(Date.now());
+  const calendarBusyActiveRef = useRef<boolean>(false);
+  const lastCalendarPollRef = useRef<number>(0);
+  const scheduledFinishNotifIdRef = useRef<string | null>(null);
+
+  const clearScheduledFinishNotif = useCallback(() => {
+    const id = scheduledFinishNotifIdRef.current;
+    scheduledFinishNotifIdRef.current = null;
+    if (id) {
+      cancelScheduledNotification(id).catch(() => {});
+    }
+  }, []);
+
+  // 1. Hydrate from SQLite / localStorage on launch
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      const loaded = await loadDatabaseSnapshot();
+      if (!mounted) return;
+      // Daily rollover check
+      const today = todayKey();
+      let patched = loaded;
+      if (loaded.settings.walletLastResetDate !== today) {
+        const unusedMin = Math.floor((loaded.settings.walletBalanceSec || 0) / 60);
+        const bankCap = loaded.settings.focusBankCapMin ?? 120;
+        const nextBankMin = loaded.settings.focusBankEnabled
+          ? Math.min(bankCap, (loaded.settings.focusBankBalanceMin || 0) + unusedMin)
+          : loaded.settings.focusBankBalanceMin || 0;
+        patched = {
+          ...loaded,
+          settings: {
+            ...loaded.settings,
+            walletBalanceSec: loaded.settings.focusBankEnabled ? 0 : loaded.settings.walletBalanceSec,
+            focusBankBalanceMin: nextBankMin,
+            walletLastResetDate: today,
+            risingFrictionCountToday:
+              loaded.settings.risingFrictionLastDate === today
+                ? loaded.settings.risingFrictionCountToday
+                : 0,
+            risingFrictionLastDate: today,
+          },
+          blockedItems: loaded.blockedItems.map((it) =>
+            it.lastUsageDate === today
+              ? it
+              : { ...it, usedTodaySec: 0, launchesToday: 0, lastUsageDate: today }
+          ),
+        };
+      }
+      // One-time seamless sync so Focus Suite (tasks) & Study Hub (plannerTasks) always match
+      const taskIdSet = new Set(patched.tasks.map((t) => t.id));
+      const plannerIdSet = new Set(patched.plannerTasks.map((t) => t.id));
+      const backfilledTasks = [
+        ...patched.tasks,
+        ...patched.plannerTasks
+          .filter((pt) => !taskIdSet.has(pt.id))
+          .map((pt): TaskRecord => ({
+            id: pt.id,
+            title: pt.title,
+            done: pt.status === 'done',
+            estimatedMinutes: pt.estimatedMin || 25,
+            lockedToSession: false,
+            createdAt: pt.createdAt,
+            completedAt: pt.status === 'done' ? pt.createdAt : null,
+          })),
+      ];
+      const backfilledPlannerTasks = [
+        ...patched.plannerTasks,
+        ...patched.tasks
+          .filter((t) => !plannerIdSet.has(t.id))
+          .map((t): PlannerTask => ({
+            id: t.id,
+            title: t.title,
+            dueDate: todayKey(new Date(t.createdAt)),
+            priority: 'medium',
+            status: t.done ? 'done' : 'todo',
+            area: 'personal',
+            isTopThree: false,
+            recurring: 'none',
+            estimatedMin: t.estimatedMinutes || 25,
+            focusSecondsSpent: 0,
+            subtasks: [],
+            scheduledSlot: null,
+            createdAt: t.createdAt,
+          })),
+      ];
+      if (
+        backfilledTasks.length !== patched.tasks.length ||
+        backfilledPlannerTasks.length !== patched.plannerTasks.length
+      ) {
+        patched = {
+          ...patched,
+          tasks: backfilledTasks,
+          plannerTasks: backfilledPlannerTasks,
+        };
+      }
+      setDb(patched);
+      setActiveNotificationSound(patched.settings.notificationSound ?? 'default');
+      setHydrated(true);
+      configureNotifications().catch(() => {});
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // 2. Debounced real-time persistence + Kotlin native rule sync
+  // Note: intentionally excludes timer.remainingSec so SQLite/localStorage isn't rewritten every second.
+  useEffect(() => {
+    if (!hydrated) return;
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      saveDatabaseSnapshot(db).catch(() => {});
+      const curTimer = timerRef.current;
+      const nowDt = new Date();
+      const curDay = nowDt.getDay();
+      const nowHHMM = `${String(nowDt.getHours()).padStart(2, '0')}:${String(nowDt.getMinutes()).padStart(2, '0')}`;
+      const activeTimetableBlock = db.timetableBlocks.find(
+        (b) => b.autoBlock && b.day === curDay && isTimeWithinWindow(b.startTime, b.endTime, nowDt)
+      );
+      const timetableSessionEndMs = activeTimetableBlock
+        ? Date.now() + Math.max(1, parseHHMM(activeTimetableBlock.endTime) - parseHHMM(nowHHMM)) * 60_000
+        : 0;
+      const timerActive = curTimer.isRunning && curTimer.phase === 'focus';
+      const todayKeyStr = todayKey(nowDt);
+      const todayFocusMinLive = Math.round(
+        db.sessions
+          .filter((s) => todayKey(new Date(s.startTime)) === todayKeyStr)
+          .reduce((acc, s) => acc + s.elapsedSec, 0) / 60
+      );
+      FocusLockNative.syncRules({
+        isDarkTheme: db.settings.theme === 'dark' || (db.settings.theme === 'system' && systemScheme !== 'light'),
+        personalMessage: db.settings.personalMessage ?? '',
+        allowOnlyMode: db.settings.allowOnlyMode,
+        newAppAutoBlock: db.settings.newAppAutoBlock,
+        autoBlockCategories: db.settings.autoBlockCategories ?? [],
+        todayFocusMin: todayFocusMinLive,
+        streakDays: db.streak.current,
+        chargerLockEnabled: db.settings.chargerLockEnabled,
+        settingsGuard: db.settings.settingsGuard,
+        splitScreenBlock: db.settings.splitScreenBlock,
+        inAppBrowserBlock: db.settings.inAppBrowserBlock,
+        lockdownActive: db.settings.lockdownActive,
+        sessionActive: timerActive || !!activeTimetableBlock || calendarBusyActiveRef.current,
+        sessionEndMs: timerActive ? Date.now() + curTimer.remainingSec * 1000 : timetableSessionEndMs,
+        blockedItems: db.blockedItems,
+      });
+    }, 320);
+    return () => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    };
+  }, [db, hydrated, timer.isRunning, timer.phase, systemScheme]);
+
+  // 3. Real-time battery & charging listeners (expo-battery)
+  useEffect(() => {
+    let subState: { remove: () => void } | null = null;
+    let subLevel: { remove: () => void } | null = null;
+    (async () => {
+      if (Platform.OS === 'web') return;
+      try {
+        const Battery = await import('expo-battery');
+        const [level, state] = await Promise.all([
+          Battery.getBatteryLevelAsync(),
+          Battery.getBatteryStateAsync(),
+        ]);
+        const charging =
+          state === Battery.BatteryState.CHARGING || state === Battery.BatteryState.FULL;
+        setEnv((prev) => ({
+          ...prev,
+          batteryLevel: level >= 0 ? level : null,
+          isCharging: charging,
+        }));
+        subState = Battery.addBatteryStateListener(({ batteryState }) => {
+          const isChg =
+            batteryState === Battery.BatteryState.CHARGING ||
+            batteryState === Battery.BatteryState.FULL;
+          setEnv((prev) => ({ ...prev, isCharging: isChg }));
+        });
+        subLevel = Battery.addBatteryLevelListener(({ batteryLevel }) => {
+          setEnv((prev) => ({ ...prev, batteryLevel: batteryLevel >= 0 ? batteryLevel : null }));
+        });
+      } catch {
+        // unsupported environment
+      }
+    })();
+    return () => {
+      subState?.remove();
+      subLevel?.remove();
+    };
+  }, []);
+
+  const hapticTap = useCallback(
+    (kind: 'light' | 'medium' | 'success' | 'warning' | 'error' = 'light') => {
+      if (!dbRef.current.settings.hapticsEnabled || Platform.OS === 'web') return;
+      try {
+        if (kind === 'light') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        else if (kind === 'medium') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        else if (kind === 'success') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        else if (kind === 'warning') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+        else Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      } catch {
+        // ignore
+      }
+    },
+    []
+  );
+
+  const setSoundPreset = useCallback((preset: SoundPreset) => {
+    setSoundPresetState(preset);
+    if (preset === 'off') soundEngine.stop();
+    else soundEngine.play(preset);
+  }, []);
+
+  const recordFocusCompletion = useCallback(
+    (session: ActiveTimerState, elapsedSec: number, completed: boolean) => {
+      const today = todayKey();
+      setDb((prev) => {
+        const focusMinEarnedBasis = Math.floor(elapsedSec / 60);
+        const ratioFocus = Math.max(1, prev.settings.earnRatioFocusMin);
+        const earnedMin = (focusMinEarnedBasis / ratioFocus) * prev.settings.earnRatioRewardMin;
+        const maxWalletSec = prev.settings.dailyWalletCapMin * 60;
+        const earnedSec = Math.round(earnedMin * 60);
+        const newWalletSec = Math.min(maxWalletSec, prev.settings.walletBalanceSec + earnedSec);
+
+        const newSession: SessionRecord = {
+          id: session.sessionId ?? generateId('sess'),
+          profileId: session.profileId,
+          taskId: session.taskId,
+          label: session.label,
+          mode: session.mode,
+          plannedMinutes: Math.round(session.totalSec / 60),
+          focusCycleMin: session.focusCycleMin,
+          breakCycleMin: session.breakCycleMin,
+          cyclesTarget: session.cyclesTarget,
+          cyclesCompleted: session.cyclesCompleted + (completed ? 1 : 0),
+          startTime: session.startedAt ?? Date.now() - elapsedSec * 1000,
+          endTime: Date.now(),
+          elapsedSec,
+          completed,
+          earnedWalletSec: earnedSec,
+        };
+
+        // Update streak real-time
+        const todayFocusSec =
+          prev.sessions
+            .filter((s) => todayKey(new Date(s.startTime)) === today)
+            .reduce((acc, s) => acc + s.elapsedSec, 0) + elapsedSec;
+        const goalSec = prev.settings.dailyGoalMinutes * 60;
+        let streak = prev.streak;
+        if (todayFocusSec >= Math.min(goalSec, 60 * 5) && streak.lastDate !== today) {
+          const yesterday = addDaysKey(today, -1);
+          const nextCurrent =
+            streak.lastDate === yesterday || streak.frozenDates.includes(yesterday)
+              ? streak.current + 1
+              : 1;
+          streak = {
+            ...streak,
+            current: nextCurrent,
+            best: Math.max(streak.best, nextCurrent),
+            lastDate: today,
+          };
+        }
+
+        // Auto-release vault notifications on completed session
+        const updatedVault = completed
+          ? prev.vaultNotifications.map((v) => ({ ...v, released: true }))
+          : prev.vaultNotifications;
+
+        const walletTx =
+          earnedSec > 0
+            ? [
+                {
+                  id: generateId('wtx'),
+                  deltaSec: earnedSec,
+                  reason: `Earned from ${session.label}`,
+                  timestamp: Date.now(),
+                },
+                ...prev.walletTransactions,
+              ]
+            : prev.walletTransactions;
+
+        return {
+          ...prev,
+          settings: { ...prev.settings, walletBalanceSec: newWalletSec },
+          sessions: [newSession, ...prev.sessions],
+          streak,
+          vaultNotifications: updatedVault,
+          walletTransactions: walletTx,
+        };
+      });
+    },
+    []
+  );
+
+  // 4. Master 1-second real-time ticker
+  useEffect(() => {
+    const id = setInterval(() => {
+      const now = Date.now();
+      // Battery Saver: skip JS UI ticks & bridge polling while app is backgrounded
+      // (Kotlin native AccessibilityService continues blocking independently).
+      if (!appActiveRef.current) return;
+      lastTickWallRef.current = now;
+      const curSettings = dbRef.current.settings;
+      const hasLiveCountdown =
+        (curSettings.quickBlockActive && !!curSettings.quickBlockUntil) ||
+        (curSettings.lockdownActive && !!curSettings.lockdownUntil) ||
+        timerRef.current.isRunning;
+      const minuteChanged = Math.floor(now / 60000) !== Math.floor(lastUiNowRef.current / 60000);
+      // Only push a React Context tick every 1s when a live countdown is visible;
+      // when idle, update once per minute — cutting idle re-renders by ~98%!
+      if (hasLiveCountdown || minuteChanged) {
+        lastUiNowRef.current = now;
+        setNowMs(now);
+      }
+      // Clock Tamper Guard: detect backwards system-clock jumps during Lockdown / Quick Block
+      if (
+        dbRef.current.settings.clockTamperGuard &&
+        (dbRef.current.settings.lockdownActive || dbRef.current.settings.quickBlockActive) &&
+        now + 10 * 60_000 < lastWallSeenRef.current
+      ) {
+        sendInstantNotification(
+          'Clock Change Detected',
+          'System clock moved backwards during an active Focus shield.'
+        ).catch(() => {});
+      }
+      if (now > lastWallSeenRef.current) lastWallSeenRef.current = now;
+
+      // On minute boundaries, sync native rules only if an Auto-Block timetable slot started/ended
+      if (minuteChanged) {
+        const dt = new Date(now);
+        const dow = dt.getDay();
+        const curBlock = dbRef.current.timetableBlocks.find(
+          (b) => b.autoBlock && b.day === dow && isTimeWithinWindow(b.startTime, b.endTime, dt)
+        );
+        cachedTtAutoActiveRef.current = !!curBlock;
+        const curId = curBlock?.id ?? null;
+
+        // Break Coach (20-20-20 eye rest) during active focus sessions
+        const s = dbRef.current.settings;
+        if (s.breakCoachEnabled && timerRef.current.isRunning && timerRef.current.phase === 'focus') {
+          const elapsedMin = Math.floor(timerRef.current.accumulatedFocusSec / 60);
+          const interval = Math.max(5, s.breakCoachIntervalMin || 20);
+          if (elapsedMin >= interval && elapsedMin % interval === 0 && elapsedMin !== lastBreakCoachMinRef.current) {
+            lastBreakCoachMinRef.current = elapsedMin;
+            sendInstantNotification('20-20-20 Eye Break', 'Look 20 feet away for 20 seconds to rest your eyes.').catch(() => {});
+          }
+        } else if (!timerRef.current.isRunning) {
+          lastBreakCoachMinRef.current = 0;
+        }
+
+        // Bedtime Wind-Down reminder once per night at windDownStart
+        if (s.windDownEnabled && s.windDownStart) {
+          const dateKey = todayKey(dt);
+          const curHHMM = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+          if (curHHMM === s.windDownStart && lastWindDownDateRef.current !== dateKey) {
+            lastWindDownDateRef.current = dateKey;
+            sendInstantNotification('Wind-Down Time', 'Wrap up screens and prepare for tomorrow.').catch(() => {});
+          }
+        }
+        // Scheduled Strictness Escalation (Morning -> Afternoon intent -> Night strict)
+        if (s.strictnessScheduleEnabled) {
+          const hr = dt.getHours();
+          const aftHr = s.strictnessAfternoonHour ?? 13;
+          const nightHr = s.strictnessNightHour ?? 21;
+          const shouldIntent = hr >= aftHr && hr < nightHr;
+          const shouldNightLock = hr >= nightHr || hr < 5;
+          if (shouldNightLock && (!s.intentPromptEnabled || !s.settingsGuard)) {
+            setDb((prev) => ({
+              ...prev,
+              settings: { ...prev.settings, intentPromptEnabled: true, settingsGuard: true },
+            }));
+          } else if (shouldIntent && !s.intentPromptEnabled) {
+            setDb((prev) => ({
+              ...prev,
+              settings: { ...prev.settings, intentPromptEnabled: true },
+            }));
+          }
+        }
+        // Real System Calendar Event Blocking (polls every 5 min, or 15 min under Battery-Saver Shield)
+        const battPct = envRef.current.batteryLevel !== null ? Math.round(envRef.current.batteryLevel * 100) : null;
+        const batterySaverActive =
+          Boolean(s.batterySaverShieldEnabled) &&
+          !envRef.current.isCharging &&
+          battPct !== null &&
+          battPct <= (s.batterySaverThresholdPct ?? 20);
+        const calendarPollIntervalMs = batterySaverActive ? 15 * 60_000 : 5 * 60_000;
+        if (s.calendarBlockingEnabled && Platform.OS !== 'web' && now - lastCalendarPollRef.current >= calendarPollIntervalMs) {
+          lastCalendarPollRef.current = now;
+          (async () => {
+            try {
+              const Cal = await import('expo-calendar');
+              const perm = await Cal.requestCalendarPermissionsAsync();
+              if (perm.status !== 'granted') {
+                calendarBusyActiveRef.current = false;
+                return;
+              }
+              const cals = await Cal.getCalendarsAsync(Cal.EntityTypes.EVENT);
+              const ids = cals.map((c) => c.id);
+              if (ids.length === 0) {
+                calendarBusyActiveRef.current = false;
+                return;
+              }
+              const events = await Cal.getEventsAsync(ids, new Date(now), new Date(now + 60_000));
+              calendarBusyActiveRef.current = events.some((ev) => !ev.allDay);
+            } catch {
+              calendarBusyActiveRef.current = false;
+            }
+          })();
+        } else if (!s.calendarBlockingEnabled) {
+          calendarBusyActiveRef.current = false;
+        }
+
+        if (curId !== lastAutoBlockIdRef.current) {
+          lastAutoBlockIdRef.current = curId;
+          const curTimer = timerRef.current;
+          const timerActive = curTimer.isRunning && curTimer.phase === 'focus';
+          const nowMinOfDay = dt.getHours() * 60 + dt.getMinutes();
+          const ttEndMs = curBlock
+            ? now + Math.max(1, parseHHMM(curBlock.endTime) - nowMinOfDay) * 60_000
+            : 0;
+          FocusLockNative.syncRules({
+            isDarkTheme:
+              dbRef.current.settings.theme === 'dark' ||
+              (dbRef.current.settings.theme === 'system' && systemScheme !== 'light'),
+            personalMessage: dbRef.current.settings.personalMessage ?? '',
+            allowOnlyMode: dbRef.current.settings.allowOnlyMode,
+            newAppAutoBlock: dbRef.current.settings.newAppAutoBlock,
+            chargerLockEnabled: dbRef.current.settings.chargerLockEnabled,
+            settingsGuard: dbRef.current.settings.settingsGuard,
+            splitScreenBlock: dbRef.current.settings.splitScreenBlock,
+            inAppBrowserBlock: dbRef.current.settings.inAppBrowserBlock,
+            lockdownActive: dbRef.current.settings.lockdownActive,
+            sessionActive: timerActive || !!curBlock,
+            sessionEndMs: timerActive ? now + curTimer.remainingSec * 1000 : ttEndMs,
+            blockedItems: dbRef.current.blockedItems,
+          });
+        }
+      }
+
+      // Active focus timer tick
+      setTimer((prev) => {
+        if (!prev.isRunning || prev.isPaused) return prev;
+        if (prev.remainingSec > 1) {
+          return {
+            ...prev,
+            remainingSec: prev.remainingSec - 1,
+            accumulatedFocusSec:
+              prev.phase === 'focus' ? prev.accumulatedFocusSec + 1 : prev.accumulatedFocusSec,
+          };
+        }
+        // Phase reached 0
+        if (prev.mode === 'pomodoro' && prev.phase === 'focus') {
+          const nextCyclesCompleted = prev.cyclesCompleted + 1;
+          if (nextCyclesCompleted < prev.cyclesTarget) {
+            hapticTap('success');
+            clearScheduledFinishNotif();
+            scheduleCountdownNotification(
+              'Break Over',
+              `Time to start focus cycle ${nextCyclesCompleted + 1} of ${prev.cyclesTarget}.`,
+              prev.breakCycleMin * 60
+            )
+              .then((id) => {
+                scheduledFinishNotifIdRef.current = id;
+              })
+              .catch(() => {});
+            sendInstantNotification('Focus cycle complete!', `Take a ${prev.breakCycleMin}m break.`).catch(() => {});
+            return {
+              ...prev,
+              phase: 'break',
+              cyclesCompleted: nextCyclesCompleted,
+              totalSec: prev.breakCycleMin * 60,
+              remainingSec: prev.breakCycleMin * 60,
+              accumulatedFocusSec: prev.accumulatedFocusSec + 1,
+            };
+          }
+        } else if (prev.mode === 'pomodoro' && prev.phase === 'break') {
+          hapticTap('medium');
+          clearScheduledFinishNotif();
+          scheduleCountdownNotification(
+            'Focus Cycle Complete!',
+            `${prev.label} — take a break.`,
+            prev.focusCycleMin * 60
+          )
+            .then((id) => {
+              scheduledFinishNotifIdRef.current = id;
+            })
+            .catch(() => {});
+          sendInstantNotification('Break over', 'Back to focus!').catch(() => {});
+          return {
+            ...prev,
+            phase: 'focus',
+            totalSec: prev.focusCycleMin * 60,
+            remainingSec: prev.focusCycleMin * 60,
+          };
+        }
+
+        // Complete entire session
+        const finalElapsed = prev.accumulatedFocusSec + (prev.phase === 'focus' ? 1 : 0);
+        setTimeout(() => {
+          clearScheduledFinishNotif();
+          recordFocusCompletion(prev, finalElapsed, true);
+          hapticTap('success');
+          const curDb = dbRef.current;
+          const minsDone = Math.max(1, Math.round(finalElapsed / 60));
+          const earnedMin = Math.round(
+            (Math.floor(finalElapsed / 60) / Math.max(1, curDb.settings.earnRatioFocusMin)) *
+              curDb.settings.earnRatioRewardMin
+          );
+          const todaySoFar = Math.round(
+            curDb.sessions
+              .filter((s) => todayKey(new Date(s.startTime)) === todayKey())
+              .reduce((acc, s) => acc + s.elapsedSec, 0) / 60
+          ) + minsDone;
+          sendInstantNotification(
+            `Peak · ${minsDone}m Complete`,
+            `${prev.label} finished · +${earnedMin}m earned · ${todaySoFar}m focused today · ${curDb.streak.current}d streak`
+          ).catch(() => {});
+        }, 0);
+        return {
+          ...IDLE_TIMER,
+          focusCycleMin: prev.focusCycleMin,
+          breakCycleMin: prev.breakCycleMin,
+          cyclesTarget: prev.cyclesTarget,
+          totalSec: prev.focusCycleMin * 60,
+          remainingSec: prev.focusCycleMin * 60,
+        };
+      });
+
+      const currentDb = dbRef.current;
+      // Auto-DND: engage Android Do Not Disturb when Focus / Quick Block / Auto-Block is active
+      // and restore the exact previous interruption filter when it ends.
+      // Reuses cachedTtAutoActiveRef (computed once per minute above) to avoid scanning blocks every second.
+      const timerFocusActive = timerRef.current.isRunning && timerRef.current.phase === 'focus';
+      const quickActive =
+        currentDb.settings.quickBlockActive &&
+        !!currentDb.settings.quickBlockUntil &&
+        currentDb.settings.quickBlockUntil > now;
+      const btTriggerActive =
+        currentDb.settings.bluetoothTriggerEnabled &&
+        envRef.current.nativeBridgeAvailable &&
+        FocusLockNative.isBluetoothAudioConnected(currentDb.settings.bluetoothDeviceName ?? '');
+      const shouldEnableDnd =
+        currentDb.settings.autoDndEnabled &&
+        (timerFocusActive ||
+          quickActive ||
+          cachedTtAutoActiveRef.current ||
+          calendarBusyActiveRef.current ||
+          btTriggerActive);
+      if (shouldEnableDnd !== lastAutoDndRef.current) {
+        lastAutoDndRef.current = shouldEnableDnd;
+        FocusLockNative.setDndEnabled(shouldEnableDnd);
+      }
+
+      // Quick Block & Lockdown auto-expiry + Delayed Changes execution + Native event drain
+      let changedSettings: Partial<SettingsRecord> | null = null;
+      if (
+        currentDb.settings.quickBlockActive &&
+        currentDb.settings.quickBlockUntil &&
+        currentDb.settings.quickBlockUntil <= now
+      ) {
+        changedSettings = { ...(changedSettings ?? {}), quickBlockActive: false, quickBlockUntil: null };
+        sendInstantNotification(
+          'Quick Block Complete',
+          'Your focus shield has lifted. Keep the momentum going!'
+        ).catch(() => {});
+      }
+      if (
+        currentDb.settings.lockdownActive &&
+        currentDb.settings.lockdownUntil &&
+        currentDb.settings.lockdownUntil <= now
+      ) {
+        changedSettings = { ...(changedSettings ?? {}), lockdownActive: false, lockdownUntil: null };
+      }
+
+      const dueChanges = currentDb.delayedChanges.filter(
+        (c) => !c.applied && !c.cancelled && c.executeAfter <= now
+      );
+      // Poll Kotlin event/vault/scroll queues every 4s instead of 1s (75% fewer bridge crossings)
+      let nativeEvents: ReturnType<typeof FocusLockNative.drainPendingBlockEvents> = [];
+      let nativeVault: ReturnType<typeof FocusLockNative.drainPendingVaultNotifications> = [];
+      let nativeScrolls = 0;
+      if (envRef.current.nativeBridgeAvailable && now - lastNativeDrainRef.current >= 4000) {
+        lastNativeDrainRef.current = now;
+        nativeEvents = FocusLockNative.drainPendingBlockEvents();
+        nativeVault = FocusLockNative.drainPendingVaultNotifications();
+        nativeScrolls = FocusLockNative.drainPendingScrollEvents();
+
+        // Auto-Pause Focus Timer during active phone calls or Maps navigation
+        if (timerRef.current.isRunning) {
+          const fg = FocusLockNative.getForegroundPackage().toLowerCase();
+          const isCallOrNav =
+            fg.includes('dialer') ||
+            fg.includes('telecom') ||
+            fg.includes('telephonyui') ||
+            fg.includes('maps') ||
+            fg.includes('waze');
+          if (isCallOrNav && !timerRef.current.isPaused) {
+            autoPausedForSafeAppRef.current = true;
+            setTimer((prev) => (prev.isRunning && !prev.isPaused ? { ...prev, isPaused: true } : prev));
+          } else if (!isCallOrNav && autoPausedForSafeAppRef.current && timerRef.current.isPaused) {
+            autoPausedForSafeAppRef.current = false;
+            setTimer((prev) => (prev.isRunning && prev.isPaused ? { ...prev, isPaused: false } : prev));
+          }
+        } else {
+          autoPausedForSafeAppRef.current = false;
+        }
+        const totalFocusHrs = dbRef.current.sessions.reduce((acc, s) => acc + s.elapsedSec, 0) / 3600;
+        const mProg = Math.min(1, totalFocusHrs / 10);
+        if (Math.abs(mProg - lastMountainProgressRef.current) >= 0.001) {
+          lastMountainProgressRef.current = mProg;
+          FocusLockNative.syncMountainProgress(mProg);
+        }
+      }
+
+      if (changedSettings || dueChanges.length > 0 || nativeEvents.length > 0 || nativeVault.length > 0 || nativeScrolls > 0) {
+        setDb((prev) => {
+          let nextSettings = changedSettings ? { ...prev.settings, ...changedSettings } : prev.settings;
+          if (nativeScrolls > 0) {
+            nextSettings = {
+              ...nextSettings,
+              totalScrollEvents: (nextSettings.totalScrollEvents || 0) + nativeScrolls,
+            };
+          }
+          let nextItems = prev.blockedItems;
+          let nextChanges = prev.delayedChanges;
+
+          if (dueChanges.length > 0) {
+            for (const ch of dueChanges) {
+              try {
+                const payload = JSON.parse(ch.payloadJson) as { itemId?: string; dailyLimitMin?: number };
+                if (ch.actionType === 'disable_item' && payload.itemId) {
+                  nextItems = nextItems.map((it) =>
+                    it.id === payload.itemId ? { ...it, isEnabled: false } : it
+                  );
+                } else if (ch.actionType === 'delete_item' && payload.itemId) {
+                  nextItems = nextItems.filter((it) => it.id !== payload.itemId);
+                } else if (ch.actionType === 'update_limit' && payload.itemId) {
+                  nextItems = nextItems.map((it) =>
+                    it.id === payload.itemId
+                      ? { ...it, dailyLimitMin: payload.dailyLimitMin ?? it.dailyLimitMin }
+                      : it
+                  );
+                } else if (ch.actionType === 'disable_lockdown') {
+                  nextSettings = { ...nextSettings, lockdownActive: false, lockdownUntil: null };
+                } else if (ch.actionType === 'reset_friction') {
+                  nextSettings = { ...nextSettings, risingFrictionCountToday: 0 };
+                }
+              } catch {
+                // ignore malformed payload
+              }
+            }
+            nextChanges = prev.delayedChanges.map((c) =>
+              dueChanges.some((d) => d.id === c.id) ? { ...c, applied: true } : c
+            );
+          }
+
+          const ingestedEvents: BlockEvent[] = nativeEvents.map((e) => ({
+            id: generateId('ev'),
+            itemId: e.itemId,
+            itemName: e.itemName,
+            itemType: e.itemType,
+            timestamp: e.timestamp,
+            unlocked: false,
+            unlockMethod: null,
+            reason: e.reason,
+            durationSec: 0,
+          }));
+
+          const ingestedVault: VaultNotification[] = nativeVault.map((n) => ({
+            id: generateId('vn'),
+            packageName: n.packageName,
+            appName: n.appName,
+            title: n.title,
+            body: n.body,
+            timestamp: n.timestamp,
+            released: false,
+          }));
+
+          return {
+            ...prev,
+            settings: nextSettings,
+            blockedItems: nextItems,
+            delayedChanges: nextChanges,
+            blockEvents: ingestedEvents.length > 0 ? [...ingestedEvents, ...prev.blockEvents] : prev.blockEvents,
+            vaultNotifications:
+              ingestedVault.length > 0 ? [...ingestedVault, ...prev.vaultNotifications] : prev.vaultNotifications,
+          };
+        });
+      }
+
+      // Check active schedule window
+      const nowDate = new Date(now);
+      const dayOfWeek = nowDate.getDay();
+      const matched = currentDb.schedules.find(
+        (s) => s.enabled && s.days.includes(dayOfWeek) && isTimeWithinWindow(s.startTime, s.endTime, nowDate)
+      );
+      setEnv((prev) => {
+        const nextId = matched?.id ?? null;
+        const nextName = matched?.name ?? null;
+        if (prev.activeScheduleId === nextId && prev.activeScheduleName === nextName) return prev;
+        return { ...prev, activeScheduleId: nextId, activeScheduleName: nextName };
+      });
+
+      // Real-time Automation Rule Evaluation (charging, battery threshold, time window)
+      const curEnv = envRef.current;
+      const triggeredRule = currentDb.automationRules.find((r) => {
+        if (!r.enabled) return false;
+        if (r.lastTriggeredAt && now - r.lastTriggeredAt < 5 * 60 * 1000) return false;
+        if (r.triggerType === 'charging') return curEnv.isCharging;
+        if (r.triggerType === 'battery' && curEnv.batteryLevel !== null) {
+          const pct = Math.round(curEnv.batteryLevel * 100);
+          const threshold = parseInt(r.triggerValue.replace(/[^0-9]/g, ''), 10);
+          return !Number.isNaN(threshold) && threshold > 0 && pct <= threshold;
+        }
+        if (r.triggerType === 'time' && r.triggerValue.includes('-')) {
+          const [start, end] = r.triggerValue.split('-').map((v) => v.trim());
+          return start && end ? isTimeWithinWindow(start, end, nowDate) : false;
+        }
+        if (r.triggerType === 'wifi' && curEnv.nativeBridgeAvailable) {
+          const currentSsid = FocusLockNative.getCurrentWifiSsid();
+          return (
+            !!currentSsid &&
+            currentSsid.toLowerCase() === r.triggerValue.trim().toLowerCase()
+          );
+        }
+        return false;
+      });
+      if (triggeredRule && currentDb.settings.activeProfileId !== triggeredRule.profileId) {
+        setDb((prev) => ({
+          ...prev,
+          settings: { ...prev.settings, activeProfileId: triggeredRule.profileId },
+          automationRules: prev.automationRules.map((r) =>
+            r.id === triggeredRule.id ? { ...r, lastTriggeredAt: now } : r
+          ),
+        }));
+      }
+
+      // Real-time Exam Countdown Auto-Tightening
+      if (currentDb.settings.examStrictnessAuto && currentDb.settings.examDate) {
+        const dLeft = daysUntilDate(currentDb.settings.examDate);
+        if (dLeft !== null && dLeft >= 0 && dLeft <= 14) {
+          const desiredMinFriction = dLeft <= 3 ? 3 : dLeft <= 7 ? 2 : 1;
+          if (
+            !currentDb.settings.risingFrictionEnabled ||
+            currentDb.settings.risingFrictionCountToday < desiredMinFriction
+          ) {
+            setDb((prev) => ({
+              ...prev,
+              settings: {
+                ...prev.settings,
+                risingFrictionEnabled: true,
+                risingFrictionCountToday: Math.max(
+                  prev.settings.risingFrictionCountToday,
+                  desiredMinFriction
+                ),
+              },
+            }));
+          }
+        }
+      }
+
+      // Real-time GPS Geofence Distance Watcher (every 60s when location rules exist)
+      const locRules = currentDb.automationRules.filter(
+        (r) => r.enabled && r.triggerType === 'location' && r.latitude !== null && r.longitude !== null
+      );
+      if (locRules.length > 0 && Platform.OS !== 'web' && now - lastGeoPollRef.current >= 60000) {
+        lastGeoPollRef.current = now;
+        (async () => {
+          try {
+            const Location = await import('expo-location');
+            const perm = await Location.getForegroundPermissionsAsync();
+            if (perm.status !== 'granted') return;
+            const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+            const matchedGeo = locRules.find((r) => {
+              const dist = haversineMeters(
+                pos.coords.latitude,
+                pos.coords.longitude,
+                r.latitude as number,
+                r.longitude as number
+              );
+              return dist <= r.radiusMeters;
+            });
+            if (matchedGeo && dbRef.current.settings.activeProfileId !== matchedGeo.profileId) {
+              setDb((prev) => ({
+                ...prev,
+                settings: { ...prev.settings, activeProfileId: matchedGeo.profileId },
+                automationRules: prev.automationRules.map((r) =>
+                  r.id === matchedGeo.id ? { ...r, lastTriggeredAt: Date.now() } : r
+                ),
+              }));
+            }
+          } catch {
+            // non-fatal GPS read guard
+          }
+        })();
+      }
+
+      // Real-time Android UsageStatsManager polling every 15s (native builds only)
+      const usagePollBattPct = curEnv.batteryLevel !== null ? Math.round(curEnv.batteryLevel * 100) : null;
+      const usagePollIntervalMs =
+        dbRef.current.settings.batterySaverShieldEnabled &&
+        !curEnv.isCharging &&
+        usagePollBattPct !== null &&
+        usagePollBattPct <= (dbRef.current.settings.batterySaverThresholdPct ?? 20)
+          ? 60_000
+          : 15_000;
+      if (curEnv.nativeBridgeAvailable && now - lastUsagePollRef.current >= usagePollIntervalMs) {
+        lastUsagePollRef.current = now;
+        const usageRows = FocusLockNative.getUsageStatsToday();
+        if (usageRows.length > 0) {
+          const usageMap = new Map(usageRows.map((u) => [u.packageName, Math.round(u.totalTimeMs / 1000)]));
+          setDb((prev) => ({
+            ...prev,
+            blockedItems: prev.blockedItems.map((it) => {
+              if (it.type !== 'app') return it;
+              const liveSec = usageMap.get(it.identifier);
+              return liveSec !== undefined && liveSec !== it.usedTodaySec
+                ? { ...it, usedTodaySec: liveSec }
+                : it;
+            }),
+          }));
+        }
+      }
+    }, 1000);
+
+    return () => clearInterval(id);
+  }, [hapticTap, recordFocusCompletion, clearScheduledFinishNotif]);
+
+  const theme = useMemo<FocusTheme>(() => {
+    const mode = db.settings.theme;
+    if (mode === 'light') return LightTheme;
+    if (mode === 'dark') return DarkTheme;
+    return systemScheme === 'light' ? LightTheme : DarkTheme;
+  }, [db.settings.theme, systemScheme]);
+
+  // Actions
+  const updateSettings = useCallback((patch: Partial<SettingsRecord>) => {
+    if (patch.notificationSound) {
+      setActiveNotificationSound(patch.notificationSound);
+    }
+    setDb((prev) => ({ ...prev, settings: { ...prev.settings, ...patch } }));
+  }, []);
+
+  const startQuickBlock = useCallback(
+    (minutes: number) => {
+      const until = Date.now() + minutes * 60 * 1000;
+      setDb((prev) => ({
+        ...prev,
+        settings: { ...prev.settings, quickBlockActive: true, quickBlockUntil: until },
+      }));
+      FocusLockNative.setQuickBlock(until);
+      scheduleCountdownNotification(
+        'Quick Block Finished',
+        'Your quick focus block has ended.',
+        minutes * 60
+      ).catch(() => {});
+      hapticTap('success');
+    },
+    [hapticTap]
+  );
+
+  const stopQuickBlock = useCallback(() => {
+    setDb((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, quickBlockActive: false, quickBlockUntil: null },
+    }));
+    FocusLockNative.setQuickBlock(0);
+    hapticTap('medium');
+  }, [hapticTap]);
+
+  const startLockdown = useCallback(
+    (minutes: number) => {
+      const until = Date.now() + minutes * 60 * 1000;
+      setDb((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          lockdownActive: true,
+          lockdownUntil: until,
+          quickBlockActive: true,
+          quickBlockUntil: Math.max(prev.settings.quickBlockUntil ?? 0, until),
+        },
+      }));
+      FocusLockNative.setQuickBlock(until);
+      hapticTap('warning');
+    },
+    [hapticTap]
+  );
+
+  const useStreakFreeze = useCallback((): boolean => {
+    const today = todayKey();
+    if (dbRef.current.settings.streakFreezesRemaining <= 0) return false;
+    setDb((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        streakFreezesRemaining: Math.max(0, prev.settings.streakFreezesRemaining - 1),
+      },
+      streak: {
+        ...prev.streak,
+        frozenDates: prev.streak.frozenDates.includes(today)
+          ? prev.streak.frozenDates
+          : [...prev.streak.frozenDates, today],
+      },
+    }));
+    hapticTap('success');
+    return true;
+  }, [hapticTap]);
+
+  const queueDelayedChange = useCallback(
+    (
+      change: Omit<DelayedChange, 'id' | 'applied' | 'cancelled' | 'createdAt' | 'executeAfter'> & {
+        delayHours?: number;
+      }
+    ) => {
+      const hours = change.delayHours ?? 24;
+      const entry: DelayedChange = {
+        id: generateId('dly'),
+        description: change.description,
+        actionType: change.actionType,
+        payloadJson: change.payloadJson,
+        executeAfter: Date.now() + hours * 60 * 60 * 1000,
+        applied: false,
+        cancelled: false,
+        createdAt: Date.now(),
+      };
+      setDb((prev) => ({ ...prev, delayedChanges: [entry, ...prev.delayedChanges] }));
+      hapticTap('warning');
+    },
+    [hapticTap]
+  );
+
+  const cancelDelayedChange = useCallback((id: string) => {
+    setDb((prev) => ({
+      ...prev,
+      delayedChanges: prev.delayedChanges.map((c) => (c.id === id ? { ...c, cancelled: true } : c)),
+    }));
+  }, []);
+
+  const addBlockedItem = useCallback(
+    (input: {
+      type: BlockedItemType;
+      name: string;
+      identifier: string;
+      category?: string;
+      dailyLimitMin?: number;
+      launchLimit?: number;
+      sessionCapMin?: number;
+      blockReels?: boolean;
+      blockExplore?: boolean;
+      isWhitelisted?: boolean;
+    }): BlockedItem => {
+      const normalizedId =
+        input.type === 'website' ? normalizeDomain(input.identifier) : input.identifier.trim();
+      const item: BlockedItem = {
+        id: generateId('item'),
+        type: input.type,
+        name: input.name.trim() || normalizedId,
+        identifier: normalizedId,
+        category: input.category ?? (input.type === 'website' ? 'Website' : input.type === 'keyword' ? 'Keyword' : 'App'),
+        dailyLimitMin: input.dailyLimitMin ?? 0,
+        usedTodaySec: 0,
+        lastUsageDate: todayKey(),
+        launchLimit: input.launchLimit ?? 0,
+        launchesToday: 0,
+        sessionCapMin: input.sessionCapMin ?? 0,
+        isWhitelisted: input.isWhitelisted ?? false,
+        blockReels: input.blockReels ?? false,
+        blockExplore: input.blockExplore ?? false,
+        swipeBudget: 0,
+        pauseSec: 10,
+        taperPercent: 0,
+        taperStartDay: Math.floor(Date.now() / 86400000),
+        isEnabled: true,
+        tempUnlockUntil: null,
+        installedAt: null,
+        createdAt: Date.now(),
+      };
+      setDb((prev) => {
+        const exists = prev.blockedItems.some(
+          (b) => b.type === item.type && b.identifier.toLowerCase() === item.identifier.toLowerCase()
+        );
+        if (exists) return prev;
+        return { ...prev, blockedItems: [item, ...prev.blockedItems] };
+      });
+      hapticTap('light');
+      return item;
+    },
+    [hapticTap]
+  );
+
+  const updateBlockedItem = useCallback((id: string, patch: Partial<BlockedItem>) => {
+    setDb((prev) => ({
+      ...prev,
+      blockedItems: prev.blockedItems.map((it) => (it.id === id ? { ...it, ...patch } : it)),
+    }));
+  }, []);
+
+  const removeBlockedItem = useCallback((id: string) => {
+    setDb((prev) => ({
+      ...prev,
+      blockedItems: prev.blockedItems.filter((it) => it.id !== id),
+    }));
+  }, []);
+
+  const logBlockEvent = useCallback((event: Omit<BlockEvent, 'id' | 'timestamp'>) => {
+    const entry: BlockEvent = {
+      id: generateId('ev'),
+      timestamp: Date.now(),
+      ...event,
+    };
+    setDb((prev) => ({ ...prev, blockEvents: [entry, ...prev.blockEvents] }));
+  }, []);
+
+  const grantTempUnlock = useCallback(
+    (id: string, minutes: number, method: UnlockMethod, reason: string) => {
+      const until = Date.now() + minutes * 60 * 1000;
+      const today = todayKey();
+      setDb((prev) => {
+        const target = prev.blockedItems.find((b) => b.id === id);
+        const event: BlockEvent = {
+          id: generateId('ev'),
+          itemId: target?.id ?? null,
+          itemName: target?.name ?? 'Blocked App',
+          itemType: target?.type ?? 'app',
+          timestamp: Date.now(),
+          unlocked: true,
+          unlockMethod: method,
+          reason,
+          durationSec: minutes * 60,
+        };
+        return {
+          ...prev,
+          settings: {
+            ...prev.settings,
+            risingFrictionCountToday:
+              prev.settings.risingFrictionLastDate === today
+                ? prev.settings.risingFrictionCountToday + 1
+                : 1,
+            risingFrictionLastDate: today,
+          },
+          blockedItems: prev.blockedItems.map((it) =>
+            it.id === id
+              ? { ...it, tempUnlockUntil: until, launchesToday: it.launchesToday + 1 }
+              : it
+          ),
+          blockEvents: [event, ...prev.blockEvents],
+        };
+      });
+      hapticTap('warning');
+    },
+    [hapticTap]
+  );
+
+  // Profiles, Schedules, Automation
+  const addProfile = useCallback((profile: Omit<FocusProfile, 'id' | 'createdAt' | 'isSystem'>) => {
+    const p: FocusProfile = { ...profile, id: generateId('prof'), isSystem: false, createdAt: Date.now() };
+    setDb((prev) => ({ ...prev, profiles: [...prev.profiles, p] }));
+  }, []);
+
+  const updateProfile = useCallback((id: string, patch: Partial<FocusProfile>) => {
+    setDb((prev) => ({
+      ...prev,
+      profiles: prev.profiles.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+    }));
+  }, []);
+
+  const deleteProfile = useCallback((id: string) => {
+    setDb((prev) => ({
+      ...prev,
+      profiles: prev.profiles.filter((p) => p.id !== id || p.isSystem),
+    }));
+  }, []);
+
+  const addSchedule = useCallback((sch: Omit<ScheduleRecord, 'id' | 'createdAt'>) => {
+    const entry: ScheduleRecord = { ...sch, id: generateId('sch'), createdAt: Date.now() };
+    setDb((prev) => ({ ...prev, schedules: [entry, ...prev.schedules] }));
+    // Schedule pre-start local reminders automatically (EAS native builds)
+    if (entry.enabled && entry.reminderMinutesBefore > 0) {
+      const startTotal = Math.max(0, parseHHMM(entry.startTime) - entry.reminderMinutesBefore);
+      const hr = Math.floor(startTotal / 60) % 24;
+      const min = startTotal % 60;
+      for (const day of entry.days) {
+        scheduleWeeklyReminderNotification(
+          `Starting soon: ${entry.name}`,
+          `Focus schedule begins in ${entry.reminderMinutesBefore} min.`,
+          day + 1, // expo-notifications uses 1=Sun..7=Sat
+          hr,
+          min
+        ).catch(() => {});
+      }
+    }
+    hapticTap('light');
+  }, [hapticTap]);
+
+  const updateSchedule = useCallback((id: string, patch: Partial<ScheduleRecord>) => {
+    setDb((prev) => ({
+      ...prev,
+      schedules: prev.schedules.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+    }));
+  }, []);
+
+  const deleteSchedule = useCallback((id: string) => {
+    setDb((prev) => ({ ...prev, schedules: prev.schedules.filter((s) => s.id !== id) }));
+  }, []);
+
+  const addAutomationRule = useCallback((rule: Omit<AutomationRule, 'id' | 'createdAt' | 'lastTriggeredAt'>) => {
+    const entry: AutomationRule = {
+      ...rule,
+      id: generateId('rule'),
+      lastTriggeredAt: null,
+      createdAt: Date.now(),
+    };
+    setDb((prev) => ({ ...prev, automationRules: [entry, ...prev.automationRules] }));
+    hapticTap('light');
+  }, [hapticTap]);
+
+  const updateAutomationRule = useCallback((id: string, patch: Partial<AutomationRule>) => {
+    setDb((prev) => ({
+      ...prev,
+      automationRules: prev.automationRules.map((r) => (r.id === id ? { ...r, ...patch } : r)),
+    }));
+  }, []);
+
+  const deleteAutomationRule = useCallback((id: string) => {
+    setDb((prev) => ({
+      ...prev,
+      automationRules: prev.automationRules.filter((r) => r.id !== id),
+    }));
+  }, []);
+
+  // Focus timer
+  const startFocusSession = useCallback(
+    (opts: {
+      label: string;
+      mode: 'custom' | 'pomodoro';
+      focusMin: number;
+      breakMin?: number;
+      cyclesTarget?: number;
+      taskId?: string | null;
+      profileId?: string | null;
+    }) => {
+      const totalSec = Math.max(60, Math.round(opts.focusMin * 60));
+      setTimer({
+        sessionId: generateId('sess'),
+        label: opts.label.trim() || 'Deep Focus',
+        mode: opts.mode,
+        phase: 'focus',
+        isRunning: true,
+        isPaused: false,
+        taskId: opts.taskId ?? null,
+        profileId: opts.profileId ?? null,
+        totalSec,
+        remainingSec: totalSec,
+        focusCycleMin: opts.focusMin,
+        breakCycleMin: opts.breakMin ?? 5,
+        cyclesTarget: opts.cyclesTarget ?? (opts.mode === 'pomodoro' ? 4 : 1),
+        cyclesCompleted: 0,
+        startedAt: Date.now(),
+        accumulatedFocusSec: 0,
+      });
+      clearScheduledFinishNotif();
+      scheduleCountdownNotification('Focus Complete!', `${opts.label} finished.`, totalSec)
+        .then((id) => {
+          scheduledFinishNotifIdRef.current = id;
+        })
+        .catch(() => {});
+      if (db.settings.liveLockTimerEnabled && Platform.OS !== 'web') {
+        sendInstantNotification(
+          `Focus Live · ${opts.focusMin}m`,
+          `${opts.label} — staying locked until complete.`
+        ).catch(() => {});
+      }
+      hapticTap('success');
+    },
+    [hapticTap, db.settings.liveLockTimerEnabled, clearScheduledFinishNotif]
+  );
+
+  const pauseFocusSession = useCallback(() => {
+    clearScheduledFinishNotif();
+    setTimer((prev) => ({ ...prev, isPaused: true }));
+    hapticTap('light');
+  }, [hapticTap, clearScheduledFinishNotif]);
+
+  const resumeFocusSession = useCallback(() => {
+    const cur = timerRef.current;
+    if (cur.isRunning && cur.remainingSec >= 2) {
+      clearScheduledFinishNotif();
+      scheduleCountdownNotification(
+        cur.phase === 'break' ? 'Break Over' : 'Focus Complete!',
+        cur.phase === 'break' ? 'Back to focus!' : `${cur.label} finished.`,
+        cur.remainingSec
+      )
+        .then((id) => {
+          scheduledFinishNotifIdRef.current = id;
+        })
+        .catch(() => {});
+    }
+    setTimer((prev) => ({ ...prev, isPaused: false }));
+    hapticTap('light');
+  }, [hapticTap, clearScheduledFinishNotif]);
+
+  const completeFocusSession = useCallback(() => {
+    clearScheduledFinishNotif();
+    const cur = timerRef.current;
+    if (cur.isRunning && cur.accumulatedFocusSec >= 5) {
+      recordFocusCompletion(cur, cur.accumulatedFocusSec, true);
+    }
+    setTimer({
+      ...IDLE_TIMER,
+      focusCycleMin: cur.focusCycleMin,
+      breakCycleMin: cur.breakCycleMin,
+      totalSec: cur.focusCycleMin * 60,
+      remainingSec: cur.focusCycleMin * 60,
+    });
+    hapticTap('success');
+  }, [hapticTap, recordFocusCompletion, clearScheduledFinishNotif]);
+
+  const cancelFocusSession = useCallback(() => {
+    clearScheduledFinishNotif();
+    const cur = timerRef.current;
+    if (cur.isRunning && cur.accumulatedFocusSec >= 30) {
+      recordFocusCompletion(cur, cur.accumulatedFocusSec, false);
+    }
+    setTimer({
+      ...IDLE_TIMER,
+      focusCycleMin: cur.focusCycleMin,
+      breakCycleMin: cur.breakCycleMin,
+      totalSec: cur.focusCycleMin * 60,
+      remainingSec: cur.focusCycleMin * 60,
+    });
+    hapticTap('medium');
+  }, [hapticTap, recordFocusCompletion, clearScheduledFinishNotif]);
+
+  // Tasks (synced two-way with Study Hub plannerTasks by shared id)
+  const addTask = useCallback((title: string, estimatedMinutes = 25, lockedToSession = false): TaskRecord => {
+    const id = generateId('task');
+    const cleanTitle = title.trim();
+    const nowMs = Date.now();
+    const t: TaskRecord = {
+      id,
+      title: cleanTitle,
+      done: false,
+      estimatedMinutes,
+      lockedToSession,
+      createdAt: nowMs,
+      completedAt: null,
+    };
+    const pt: PlannerTask = {
+      id,
+      title: cleanTitle,
+      dueDate: todayKey(new Date(nowMs)),
+      priority: 'medium',
+      status: 'todo',
+      area: 'personal',
+      isTopThree: false,
+      recurring: 'none',
+      estimatedMin: estimatedMinutes,
+      focusSecondsSpent: 0,
+      subtasks: [],
+      scheduledSlot: null,
+      createdAt: nowMs,
+    };
+    setDb((prev) => ({
+      ...prev,
+      tasks: [t, ...prev.tasks],
+      plannerTasks: [pt, ...prev.plannerTasks],
+    }));
+    hapticTap('light');
+    return t;
+  }, [hapticTap]);
+
+  const toggleTask = useCallback((id: string) => {
+    const nowMs = Date.now();
+    setDb((prev) => {
+      const target = prev.tasks.find((t) => t.id === id);
+      const nextDone = target ? !target.done : true;
+      return {
+        ...prev,
+        tasks: prev.tasks.map((t) =>
+          t.id === id ? { ...t, done: nextDone, completedAt: nextDone ? nowMs : null } : t
+        ),
+        plannerTasks: prev.plannerTasks.map((pt) =>
+          pt.id === id ? { ...pt, status: nextDone ? 'done' : 'todo' } : pt
+        ),
+      };
+    });
+    // If the task was locked to the active session, auto-complete and unlock!
+    if (timerRef.current.isRunning && timerRef.current.taskId === id) {
+      completeFocusSession();
+    } else {
+      hapticTap('success');
+    }
+  }, [completeFocusSession, hapticTap]);
+
+  const deleteTask = useCallback((id: string) => {
+    setDb((prev) => ({
+      ...prev,
+      tasks: prev.tasks.filter((t) => t.id !== id),
+      plannerTasks: prev.plannerTasks.filter((pt) => pt.id !== id),
+    }));
+  }, []);
+
+  // Habits & Time Blocks
+  const addHabit = useCallback((name: string, color = '#6366F1') => {
+    const h: HabitRecord = {
+      id: generateId('hab'),
+      name: name.trim(),
+      color,
+      targetPerDay: 1,
+      completedDates: [],
+      createdAt: Date.now(),
+    };
+    setDb((prev) => ({ ...prev, habits: [h, ...prev.habits] }));
+  }, []);
+
+  const toggleHabitToday = useCallback((id: string) => {
+    const today = todayKey();
+    setDb((prev) => ({
+      ...prev,
+      habits: prev.habits.map((h) => {
+        if (h.id !== id) return h;
+        const done = h.completedDates.includes(today);
+        return {
+          ...h,
+          completedDates: done
+            ? h.completedDates.filter((d) => d !== today)
+            : [...h.completedDates, today],
+        };
+      }),
+    }));
+    hapticTap('success');
+  }, [hapticTap]);
+
+  const deleteHabit = useCallback((id: string) => {
+    setDb((prev) => ({ ...prev, habits: prev.habits.filter((h) => h.id !== id) }));
+  }, []);
+
+  const addTimeBlock = useCallback((block: Omit<TimeBlockRecord, 'id' | 'createdAt' | 'done'>) => {
+    const tb: TimeBlockRecord = {
+      ...block,
+      id: generateId('tb'),
+      done: false,
+      createdAt: Date.now(),
+    };
+    setDb((prev) => ({
+      ...prev,
+      timeBlocks: [...prev.timeBlocks, tb].sort((a, b) => a.startTime.localeCompare(b.startTime)),
+    }));
+  }, []);
+
+  const toggleTimeBlock = useCallback((id: string) => {
+    setDb((prev) => ({
+      ...prev,
+      timeBlocks: prev.timeBlocks.map((b) => (b.id === id ? { ...b, done: !b.done } : b)),
+    }));
+  }, []);
+
+  const deleteTimeBlock = useCallback((id: string) => {
+    setDb((prev) => ({ ...prev, timeBlocks: prev.timeBlocks.filter((b) => b.id !== id) }));
+  }, []);
+
+  // Wallet & Vault
+  const addWalletSeconds = useCallback((deltaSec: number, reason: string) => {
+    setDb((prev) => {
+      const maxSec = prev.settings.dailyWalletCapMin * 60;
+      const next = Math.max(0, Math.min(maxSec, prev.settings.walletBalanceSec + deltaSec));
+      return {
+        ...prev,
+        settings: { ...prev.settings, walletBalanceSec: next },
+        walletTransactions: [
+          { id: generateId('wtx'), deltaSec, reason, timestamp: Date.now() },
+          ...prev.walletTransactions,
+        ],
+      };
+    });
+  }, []);
+
+  const spendWalletSeconds = useCallback((seconds: number, reason: string): boolean => {
+    if (dbRef.current.settings.walletBalanceSec < seconds) return false;
+    setDb((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, walletBalanceSec: Math.max(0, prev.settings.walletBalanceSec - seconds) },
+      walletTransactions: [
+        { id: generateId('wtx'), deltaSec: -seconds, reason, timestamp: Date.now() },
+        ...prev.walletTransactions,
+      ],
+    }));
+    return true;
+  }, []);
+
+  const releaseVaultNotifications = useCallback(() => {
+    setDb((prev) => ({
+      ...prev,
+      vaultNotifications: prev.vaultNotifications.map((v) => ({ ...v, released: true })),
+    }));
+    hapticTap('success');
+  }, [hapticTap]);
+
+  const clearVaultNotifications = useCallback(() => {
+    setDb((prev) => ({ ...prev, vaultNotifications: [] }));
+  }, []);
+
+  const pushVaultNotification = useCallback((n: Omit<VaultNotification, 'id' | 'timestamp' | 'released'>) => {
+    const entry: VaultNotification = {
+      ...n,
+      id: generateId('vn'),
+      timestamp: Date.now(),
+      released: false,
+    };
+    setDb((prev) => ({ ...prev, vaultNotifications: [entry, ...prev.vaultNotifications] }));
+  }, []);
+
+  // Real-time Pickup Counter via AppState foreground resumes + Battery-Saver flag
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      appActiveRef.current = next === 'active';
+      if (next === 'active') {
+        const now = Date.now();
+        const elapsedBgSec = Math.max(0, Math.floor((now - lastTickWallRef.current) / 1000));
+        lastTickWallRef.current = now;
+        lastNativeDrainRef.current = 0; // drain queued events immediately on return
+        setNowMs(now);
+
+        // Fast-forward active focus timer by real elapsed background seconds
+        if (elapsedBgSec > 1) {
+          setTimer((prev) => {
+            if (!prev.isRunning || prev.isPaused) return prev;
+            if (prev.remainingSec > elapsedBgSec) {
+              return {
+                ...prev,
+                remainingSec: prev.remainingSec - elapsedBgSec,
+                accumulatedFocusSec:
+                  prev.phase === 'focus'
+                    ? prev.accumulatedFocusSec + elapsedBgSec
+                    : prev.accumulatedFocusSec,
+              };
+            }
+            const usedSec = prev.remainingSec;
+            const totalFocused =
+              prev.accumulatedFocusSec + (prev.phase === 'focus' ? usedSec : 0);
+            setTimeout(() => {
+              recordFocusCompletion(prev, totalFocused, true);
+              sendInstantNotification('Focus Session Complete', 'Great work! Screen time earned.');
+            }, 0);
+            return {
+              ...IDLE_TIMER,
+              focusCycleMin: prev.focusCycleMin,
+              breakCycleMin: prev.breakCycleMin,
+              cyclesTarget: prev.cyclesTarget,
+              totalSec: prev.focusCycleMin * 60,
+              remainingSec: prev.focusCycleMin * 60,
+            };
+          });
+        }
+
+        const today = todayKey();
+        setDb((prev) => ({
+          ...prev,
+          settings: {
+            ...prev.settings,
+            pickupsToday: prev.settings.pickupsLastDate === today ? prev.settings.pickupsToday + 1 : 1,
+            pickupsLastDate: today,
+          },
+        }));
+      }
+    });
+    return () => sub.remove();
+  }, []);
+
+  const restoreSnapshot = useCallback(async (snapshot: FocusDatabaseSnapshot) => {
+    const base = createInitialSnapshot();
+    const merged: FocusDatabaseSnapshot = {
+      ...base,
+      ...snapshot,
+      settings: { ...base.settings, ...(snapshot.settings ?? {}) },
+      streak: { ...base.streak, ...(snapshot.streak ?? {}) },
+    };
+    setDb(merged);
+    await saveDatabaseSnapshot(merged);
+    hapticTap('success');
+  }, [hapticTap]);
+
+  const resetAllData = useCallback(async () => {
+    soundEngine.stop();
+    setSoundPresetState('off');
+    setTimer(IDLE_TIMER);
+    const fresh = await clearDatabase();
+    setDb(fresh);
+    FocusLockNative.setQuickBlock(0);
+    hapticTap('warning');
+  }, [hapticTap]);
+
+  const addProject = useCallback((name: string) => {
+    if (!name.trim()) return;
+    const proj: ProjectRecord = { id: generateId('prj'), name: name.trim(), totalFocusSec: 0, createdAt: Date.now() };
+    setDb((prev) => ({ ...prev, projects: [proj, ...prev.projects] }));
+    hapticTap('light');
+  }, [hapticTap]);
+
+  const addProjectFocusSeconds = useCallback((id: string, deltaSec: number) => {
+    setDb((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p) => (p.id === id ? { ...p, totalFocusSec: Math.max(0, p.totalFocusSec + deltaSec) } : p)),
+    }));
+  }, []);
+
+  const deleteProject = useCallback((id: string) => {
+    setDb((prev) => ({ ...prev, projects: prev.projects.filter((p) => p.id !== id) }));
+  }, []);
+
+  const addDistractionNote = useCallback((text: string) => {
+    if (!text.trim()) return;
+    const note: DistractionNote = { id: generateId('note'), text: text.trim(), resolved: false, createdAt: Date.now() };
+    setDb((prev) => ({ ...prev, distractionNotes: [note, ...prev.distractionNotes] }));
+    hapticTap('light');
+  }, [hapticTap]);
+
+  const toggleDistractionNote = useCallback((id: string) => {
+    setDb((prev) => ({
+      ...prev,
+      distractionNotes: prev.distractionNotes.map((n) => (n.id === id ? { ...n, resolved: !n.resolved } : n)),
+    }));
+  }, []);
+
+  const deleteDistractionNote = useCallback((id: string) => {
+    setDb((prev) => ({ ...prev, distractionNotes: prev.distractionNotes.filter((n) => n.id !== id) }));
+  }, []);
+
+  const saveDailyReview = useCallback((review: Omit<DailyReview, 'updatedAt'>) => {
+    const entry: DailyReview = { ...review, updatedAt: Date.now() };
+    setDb((prev) => ({
+      ...prev,
+      dailyReviews: [entry, ...prev.dailyReviews.filter((r) => r.date !== review.date)],
+    }));
+    hapticTap('success');
+  }, [hapticTap]);
+
+  // ---------- Section 6 Futuristic & Productive Actions ----------
+  const addFlashcard = useCallback((front: string, back: string) => {
+    if (!front.trim() || !back.trim()) return;
+    const card: FlashcardRecord = {
+      id: generateId('fc'),
+      front: front.trim(),
+      back: back.trim(),
+      intervalDays: 1,
+      nextReviewDate: todayKey(),
+      repetitions: 0,
+      createdAt: Date.now(),
+    };
+    setDb((prev) => ({ ...prev, flashcards: [card, ...prev.flashcards] }));
+    hapticTap('light');
+  }, [hapticTap]);
+
+  const reviewFlashcard = useCallback((id: string, remembered: boolean) => {
+    const LADDER = [1, 3, 7, 14];
+    const today = todayKey();
+    setDb((prev) => ({
+      ...prev,
+      flashcards: prev.flashcards.map((c) => {
+        if (c.id !== id) return c;
+        const nextReps = remembered ? Math.min(LADDER.length - 1, c.repetitions + 1) : 0;
+        const nextInterval = remembered ? LADDER[nextReps] : 1;
+        return {
+          ...c,
+          repetitions: nextReps,
+          intervalDays: nextInterval,
+          nextReviewDate: addDaysKey(today, nextInterval),
+        };
+      }),
+    }));
+    hapticTap(remembered ? 'success' : 'light');
+  }, [hapticTap]);
+
+  const deleteFlashcard = useCallback((id: string) => {
+    setDb((prev) => ({ ...prev, flashcards: prev.flashcards.filter((c) => c.id !== id) }));
+  }, []);
+
+  const addTimeCapsule = useCallback((title: string, message: string, targetFocusHours: number) => {
+    if (!title.trim() || !message.trim()) return;
+    const cap: TimeCapsuleRecord = {
+      id: generateId('cap'),
+      title: title.trim(),
+      message: message.trim(),
+      targetFocusHours: Math.max(1, targetFocusHours),
+      createdAt: Date.now(),
+      unlockedAt: null,
+    };
+    setDb((prev) => ({ ...prev, timeCapsules: [cap, ...prev.timeCapsules] }));
+    hapticTap('success');
+  }, [hapticTap]);
+
+  const unlockTimeCapsule = useCallback((id: string) => {
+    setDb((prev) => ({
+      ...prev,
+      timeCapsules: prev.timeCapsules.map((c) => (c.id === id ? { ...c, unlockedAt: Date.now() } : c)),
+    }));
+    hapticTap('success');
+  }, [hapticTap]);
+
+  const deleteTimeCapsule = useCallback((id: string) => {
+    setDb((prev) => ({ ...prev, timeCapsules: prev.timeCapsules.filter((c) => c.id !== id) }));
+  }, []);
+
+  const addSummitGoal = useCallback((title: string, campTitles: string[]) => {
+    if (!title.trim()) return;
+    const camps = campTitles
+      .map((t) => t.trim())
+      .filter(Boolean)
+      .map((t) => ({ id: generateId('cmp'), title: t, done: false }));
+    const goal: SummitGoalRecord = {
+      id: generateId('sum'),
+      title: title.trim(),
+      camps: camps.length > 0 ? camps : [{ id: generateId('cmp'), title: 'Base Camp', done: false }, { id: generateId('cmp'), title: 'Ridge Camp', done: false }, { id: generateId('cmp'), title: 'Summit', done: false }],
+      createdAt: Date.now(),
+    };
+    setDb((prev) => ({ ...prev, summitGoals: [goal, ...prev.summitGoals] }));
+    hapticTap('success');
+  }, [hapticTap]);
+
+  const toggleSummitCamp = useCallback((goalId: string, campId: string) => {
+    setDb((prev) => ({
+      ...prev,
+      summitGoals: prev.summitGoals.map((g) =>
+        g.id !== goalId
+          ? g
+          : { ...g, camps: g.camps.map((c) => (c.id === campId ? { ...c, done: !c.done } : c)) }
+      ),
+    }));
+    hapticTap('light');
+  }, [hapticTap]);
+
+  const deleteSummitGoal = useCallback((id: string) => {
+    setDb((prev) => ({ ...prev, summitGoals: prev.summitGoals.filter((g) => g.id !== id) }));
+  }, []);
+
+  const addLaunchpad = useCallback((input: Omit<LaunchpadRecord, 'id' | 'createdAt'>) => {
+    const lp: LaunchpadRecord = { ...input, id: generateId('lp'), createdAt: Date.now() };
+    setDb((prev) => ({ ...prev, launchpads: [lp, ...prev.launchpads] }));
+    hapticTap('light');
+  }, [hapticTap]);
+
+  const runLaunchpad = useCallback((id: string) => {
+    const lp = db.launchpads.find((l) => l.id === id);
+    if (!lp) return;
+    if (lp.profileId) updateSettings({ activeProfileId: lp.profileId });
+    startFocusSession({
+      label: lp.title,
+      mode: 'custom',
+      focusMin: Math.max(2, lp.focusMin),
+      taskId: lp.taskId,
+      profileId: lp.profileId,
+    });
+    if (lp.targetUrl && /^https?:\/\//i.test(lp.targetUrl.trim())) {
+      Linking.openURL(lp.targetUrl.trim()).catch(() => {});
+    }
+    hapticTap('success');
+  }, [db.launchpads, updateSettings, startFocusSession, hapticTap]);
+
+  const deleteLaunchpad = useCallback((id: string) => {
+    setDb((prev) => ({ ...prev, launchpads: prev.launchpads.filter((l) => l.id !== id) }));
+  }, []);
+
+  const addNfcStation = useCallback((input: Omit<NfcStationRecord, 'id' | 'createdAt'>) => {
+    const st: NfcStationRecord = { ...input, id: generateId('nfc'), createdAt: Date.now() };
+    setDb((prev) => ({ ...prev, nfcStations: [st, ...prev.nfcStations] }));
+    hapticTap('light');
+  }, [hapticTap]);
+
+  const deleteNfcStation = useCallback((id: string) => {
+    setDb((prev) => ({ ...prev, nfcStations: prev.nfcStations.filter((s) => s.id !== id) }));
+  }, []);
+
+  const rateSessionEnergy = useCallback((rating: number, sessionId: string | null = null) => {
+    const clamped = Math.max(1, Math.min(5, Math.round(rating)));
+    const entry: EnergyLogRecord = {
+      id: generateId('en'),
+      sessionId,
+      hour: new Date().getHours(),
+      rating: clamped,
+      timestamp: Date.now(),
+    };
+    setDb((prev) => ({
+      ...prev,
+      energyLogs: [entry, ...prev.energyLogs],
+      sessions: sessionId
+        ? prev.sessions.map((s) => (s.id === sessionId ? { ...s, energyRating: clamped } : s))
+        : prev.sessions,
+    }));
+    hapticTap('success');
+  }, [hapticTap]);
+
+  const saveShutdownRitual = useCallback((topThree: string[]): number => {
+    const today = todayKey();
+    const tomorrow = addDaysKey(today, 1);
+    const cleaned = topThree.map((t) => t.trim()).filter(Boolean).slice(0, 3);
+    const unfinished = db.tasks.filter((t) => !t.done).length;
+    const record: ShutdownRecord = {
+      id: generateId('sd'),
+      date: today,
+      movedCount: unfinished,
+      topThree: cleaned,
+      completedAt: Date.now(),
+    };
+    setDb((prev) => {
+      const nextBlocks = [...prev.timeBlocks];
+      cleaned.forEach((title, idx) => {
+        const startH = 9 + idx * 2;
+        nextBlocks.unshift({
+          id: generateId('tb'),
+          date: tomorrow,
+          startTime: `${String(startH).padStart(2, '0')}:00`,
+          endTime: `${String(startH + 1).padStart(2, '0')}:30`,
+          title,
+          profileId: prev.settings.activeProfileId,
+          color: '#FFFFFF',
+          done: false,
+          createdAt: Date.now(),
+        });
+      });
+      return {
+        ...prev,
+        timeBlocks: nextBlocks,
+        shutdownRecords: [record, ...prev.shutdownRecords.filter((r) => r.date !== today)],
+      };
+    });
+    hapticTap('success');
+    return cleaned.length;
+  }, [db.tasks, hapticTap]);
+
+  const autoScheduleTimeBlocks = useCallback((): number => {
+    const today = todayKey();
+    const openTasks = db.tasks
+      .filter((t) => !t.done)
+      .sort((a, b) => {
+        const order = { q1: 0, q2: 1, q3: 2, q4: 3 };
+        return (order[a.priority ?? 'q1'] ?? 4) - (order[b.priority ?? 'q1'] ?? 4);
+      });
+    if (openTasks.length === 0) return 0;
+
+    const existingTitles = new Set(db.timeBlocks.filter((b) => b.date === today).map((b) => b.title.toLowerCase()));
+    const candidates = openTasks.filter((t) => !existingTitles.has(t.title.toLowerCase())).slice(0, 5);
+    if (candidates.length === 0) return 0;
+
+    const curHour = Math.min(20, Math.max(8, new Date().getHours() + 1));
+    let cursorMin = curHour * 60;
+    const created: TimeBlockRecord[] = candidates.map((task) => {
+      const dur = Math.max(25, Math.min(120, task.estimatedMinutes || 45));
+      const sh = Math.floor(cursorMin / 60) % 24;
+      const sm = cursorMin % 60;
+      const endMin = cursorMin + dur;
+      const eh = Math.floor(endMin / 60) % 24;
+      const em = endMin % 60;
+      cursorMin = endMin + 15;
+      return {
+        id: generateId('tb'),
+        date: today,
+        startTime: `${String(sh).padStart(2, '0')}:${String(sm).padStart(2, '0')}`,
+        endTime: `${String(eh).padStart(2, '0')}:${String(em).padStart(2, '0')}`,
+        title: task.title,
+        profileId: db.settings.activeProfileId,
+        color: '#FFFFFF',
+        done: false,
+        createdAt: Date.now(),
+      };
+    });
+    setDb((prev) => ({ ...prev, timeBlocks: [...created, ...prev.timeBlocks] }));
+    hapticTap('success');
+    return created.length;
+  }, [db.tasks, db.timeBlocks, db.settings.activeProfileId, hapticTap]);
+
+  const incrementScrollEvents = useCallback((delta = 1) => {
+    setDb((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        totalScrollEvents: Math.max(0, (prev.settings.totalScrollEvents || 0) + delta),
+      },
+    }));
+  }, []);
+
+  const startTwoMinuteFocus = useCallback((label = 'Two-Minute Start') => {
+    startFocusSession({ label, mode: 'custom', focusMin: 2, breakMin: 1, cyclesTarget: 1 });
+  }, [startFocusSession]);
+
+  // Real-time Walk Guard step detector (safe on devices without pedometer)
+  useEffect(() => {
+    if (!db.settings.walkGuardEnabled || Platform.OS === 'web') {
+      setEnv((prev) => (prev.isWalking ? { ...prev, isWalking: false } : prev));
+      return;
+    }
+    let sub: { remove: () => void } | null = null;
+    let resetTimer: ReturnType<typeof setTimeout> | null = null;
+    (async () => {
+      try {
+        const Sensors = await import('expo-sensors');
+        const avail = await Sensors.Pedometer.isAvailableAsync();
+        if (!avail) return;
+        sub = Sensors.Pedometer.watchStepCount(() => {
+          setEnv((prev) => (prev.isWalking ? prev : { ...prev, isWalking: true }));
+          if (resetTimer) clearTimeout(resetTimer);
+          resetTimer = setTimeout(() => {
+            setEnv((prev) => (prev.isWalking ? { ...prev, isWalking: false } : prev));
+          }, 8000);
+        });
+      } catch {
+        // pedometer unavailable
+      }
+    })();
+    return () => {
+      sub?.remove();
+      if (resetTimer) clearTimeout(resetTimer);
+    };
+  }, [db.settings.walkGuardEnabled]);
+
+  // Real-time Ambient Light Sensor for Bed Guard & Sunrise Gate (safe fallback if missing)
+  useEffect(() => {
+    const needLight = db.settings.bedGuardEnabled || db.settings.sunriseGateEnabled;
+    if (!needLight || Platform.OS === 'web') {
+      setEnv((prev) => (prev.ambientLux !== null ? { ...prev, ambientLux: null } : prev));
+      return;
+    }
+    let sub: { remove: () => void } | null = null;
+    (async () => {
+      try {
+        const Sensors = await import('expo-sensors');
+        const avail = await Sensors.LightSensor.isAvailableAsync();
+        if (!avail) return;
+        Sensors.LightSensor.setUpdateInterval(2000);
+        sub = Sensors.LightSensor.addListener(({ illuminance }) => {
+          const rounded = Math.round(illuminance);
+          setEnv((prev) => (prev.ambientLux === rounded ? prev : { ...prev, ambientLux: rounded }));
+        });
+      } catch {
+        // light sensor unavailable on this device
+      }
+    })();
+    return () => sub?.remove();
+  }, [db.settings.bedGuardEnabled, db.settings.sunriseGateEnabled]);
+
+  // Real-time Gesture Start (double-flip accelerometer trigger when enabled)
+  const flipTimestampsRef = useRef<number[]>([]);
+  useEffect(() => {
+    if (!db.settings.gestureStartEnabled || Platform.OS === 'web' || timer.isRunning) return;
+    let sub: { remove: () => void } | null = null;
+    let lastDown = false;
+    (async () => {
+      try {
+        const Sensors = await import('expo-sensors');
+        Sensors.Accelerometer.setUpdateInterval(350);
+        sub = Sensors.Accelerometer.addListener(({ z }) => {
+          const isDown = z > 0.78;
+          if (isDown && !lastDown) {
+            const now = Date.now();
+            flipTimestampsRef.current = [...flipTimestampsRef.current.filter((t) => now - t < 4000), now];
+            if (flipTimestampsRef.current.length >= 2) {
+              flipTimestampsRef.current = [];
+              startFocusSession({ label: 'Gesture Focus', mode: 'pomodoro', focusMin: 25, breakMin: 5, cyclesTarget: 4 });
+            }
+          }
+          lastDown = isDown;
+        });
+      } catch {
+        // sensors unavailable
+      }
+    })();
+    return () => sub?.remove();
+  }, [db.settings.gestureStartEnabled, timer.isRunning, startFocusSession]);
+
+  // ---------- Section 7: Graduate Student Planner Actions ----------
+  const addTimetableBlock = useCallback((block: Omit<TimetableBlock, 'id' | 'createdAt'>) => {
+    const entry: TimetableBlock = { ...block, id: generateId('tt'), createdAt: Date.now() };
+    setDb((prev) => ({ ...prev, timetableBlocks: [...prev.timetableBlocks, entry] }));
+    hapticTap('light');
+  }, [hapticTap]);
+
+  const updateTimetableBlock = useCallback((id: string, patch: Partial<TimetableBlock>) => {
+    setDb((prev) => ({
+      ...prev,
+      timetableBlocks: prev.timetableBlocks.map((b) => (b.id === id ? { ...b, ...patch } : b)),
+    }));
+  }, []);
+
+  const deleteTimetableBlock = useCallback((id: string) => {
+    setDb((prev) => ({ ...prev, timetableBlocks: prev.timetableBlocks.filter((b) => b.id !== id) }));
+  }, []);
+
+  const updateSemesterConfig = useCallback((patch: Partial<SemesterConfig>) => {
+    setDb((prev) => ({ ...prev, semesterConfig: { ...prev.semesterConfig, ...patch } }));
+  }, []);
+
+  const addPlannerTask = useCallback(
+    (task: Omit<PlannerTask, 'id' | 'createdAt' | 'focusSecondsSpent'>): PlannerTask => {
+      const id = generateId('ptask');
+      const nowMs = Date.now();
+      const entry: PlannerTask = {
+        ...task,
+        id,
+        focusSecondsSpent: 0,
+        createdAt: nowMs,
+      };
+      const syncedTask: TaskRecord = {
+        id,
+        title: entry.title,
+        done: entry.status === 'done',
+        estimatedMinutes: entry.estimatedMin || 25,
+        lockedToSession: false,
+        createdAt: nowMs,
+        completedAt: entry.status === 'done' ? nowMs : null,
+      };
+      setDb((prev) => ({
+        ...prev,
+        plannerTasks: [entry, ...prev.plannerTasks],
+        tasks: [syncedTask, ...prev.tasks],
+      }));
+      hapticTap('light');
+      return entry;
+    },
+    [hapticTap]
+  );
+
+  const updatePlannerTask = useCallback((id: string, patch: Partial<PlannerTask>) => {
+    const nowMs = Date.now();
+    setDb((prev) => ({
+      ...prev,
+      plannerTasks: prev.plannerTasks.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+      tasks: prev.tasks.map((t) => {
+        if (t.id !== id) return t;
+        const nextDone = patch.status !== undefined ? patch.status === 'done' : t.done;
+        return {
+          ...t,
+          title: patch.title !== undefined ? patch.title : t.title,
+          estimatedMinutes: patch.estimatedMin !== undefined ? patch.estimatedMin : t.estimatedMinutes,
+          done: nextDone,
+          completedAt: patch.status !== undefined ? (nextDone ? nowMs : null) : t.completedAt,
+        };
+      }),
+    }));
+    if (patch.status === 'done' && timerRef.current.isRunning && timerRef.current.taskId === id) {
+      completeFocusSession();
+    }
+  }, [completeFocusSession]);
+
+  const deletePlannerTask = useCallback((id: string) => {
+    setDb((prev) => ({
+      ...prev,
+      plannerTasks: prev.plannerTasks.filter((t) => t.id !== id),
+      tasks: prev.tasks.filter((t) => t.id !== id),
+    }));
+  }, []);
+
+  const togglePlannerSubtask = useCallback((taskId: string, subtaskId: string) => {
+    setDb((prev) => ({
+      ...prev,
+      plannerTasks: prev.plannerTasks.map((t) =>
+        t.id === taskId
+          ? {
+              ...t,
+              subtasks: t.subtasks.map((s) => (s.id === subtaskId ? { ...s, done: !s.done } : s)),
+            }
+          : t
+      ),
+    }));
+  }, []);
+
+  const rescueMissedPlannerTasks = useCallback((): number => {
+    const today = todayKey();
+    const tomorrow = addDaysKey(today, 1);
+    let moved = 0;
+    setDb((prev) => ({
+      ...prev,
+      plannerTasks: prev.plannerTasks.map((t) => {
+        if (t.status !== 'done' && t.dueDate < today) {
+          moved += 1;
+          return { ...t, dueDate: tomorrow, scheduledSlot: 'Rescheduled' };
+        }
+        return t;
+      }),
+    }));
+    if (moved > 0) hapticTap('success');
+    return moved;
+  }, [hapticTap]);
+
+  const addThesisChapter = useCallback((input: Omit<ThesisChapter, 'id'>) => {
+    setDb((prev) => ({
+      ...prev,
+      thesisChapters: [...prev.thesisChapters, { ...input, id: generateId('chap') }],
+    }));
+    hapticTap('light');
+  }, [hapticTap]);
+
+  const updateThesisChapter = useCallback((id: string, patch: Partial<ThesisChapter>) => {
+    setDb((prev) => ({
+      ...prev,
+      thesisChapters: prev.thesisChapters.map((c) => (c.id === id ? { ...c, ...patch } : c)),
+    }));
+  }, []);
+
+  const deleteThesisChapter = useCallback((id: string) => {
+    setDb((prev) => ({ ...prev, thesisChapters: prev.thesisChapters.filter((c) => c.id !== id) }));
+  }, []);
+
+  const addMeetingNote = useCallback((note: Omit<MeetingNote, 'id' | 'createdAt'>) => {
+    setDb((prev) => ({
+      ...prev,
+      meetingNotes: [{ ...note, id: generateId('meet'), createdAt: Date.now() }, ...prev.meetingNotes],
+    }));
+    hapticTap('light');
+  }, [hapticTap]);
+
+  const convertMeetingActionToTask = useCallback((noteId: string, actionId: string) => {
+    const taskId = generateId('ptask');
+    setDb((prev) => {
+      const note = prev.meetingNotes.find((n) => n.id === noteId);
+      const action = note?.actions.find((a) => a.id === actionId);
+      if (!note || !action || action.convertedTaskId) return prev;
+      const newTask: PlannerTask = {
+        id: taskId,
+        title: action.text,
+        dueDate: addDaysKey(todayKey(), 1),
+        priority: 'high',
+        status: 'todo',
+        area: 'research',
+        isTopThree: false,
+        recurring: 'none',
+        estimatedMin: 30,
+        focusSecondsSpent: 0,
+        subtasks: [],
+        createdAt: Date.now(),
+      };
+      return {
+        ...prev,
+        plannerTasks: [newTask, ...prev.plannerTasks],
+        meetingNotes: prev.meetingNotes.map((n) =>
+          n.id === noteId
+            ? {
+                ...n,
+                actions: n.actions.map((a) =>
+                  a.id === actionId ? { ...a, convertedTaskId: taskId } : a
+                ),
+              }
+            : n
+        ),
+      };
+    });
+    hapticTap('success');
+  }, [hapticTap]);
+
+  const deleteMeetingNote = useCallback((id: string) => {
+    setDb((prev) => ({ ...prev, meetingNotes: prev.meetingNotes.filter((n) => n.id !== id) }));
+  }, []);
+
+  const addReadingItem = useCallback((item: Omit<ReadingItem, 'id' | 'createdAt'>) => {
+    setDb((prev) => ({
+      ...prev,
+      readingList: [{ ...item, id: generateId('read'), createdAt: Date.now() }, ...prev.readingList],
+    }));
+    hapticTap('light');
+  }, [hapticTap]);
+
+  const updateReadingItem = useCallback((id: string, patch: Partial<ReadingItem>) => {
+    setDb((prev) => ({
+      ...prev,
+      readingList: prev.readingList.map((r) => (r.id === id ? { ...r, ...patch } : r)),
+    }));
+  }, []);
+
+  const deleteReadingItem = useCallback((id: string) => {
+    setDb((prev) => ({ ...prev, readingList: prev.readingList.filter((r) => r.id !== id) }));
+  }, []);
+
+  const addApplicationEntry = useCallback((entry: Omit<ApplicationEntry, 'id' | 'createdAt'>) => {
+    setDb((prev) => ({
+      ...prev,
+      applications: [{ ...entry, id: generateId('app'), createdAt: Date.now() }, ...prev.applications],
+    }));
+    hapticTap('light');
+  }, [hapticTap]);
+
+  const updateApplicationEntry = useCallback((id: string, patch: Partial<ApplicationEntry>) => {
+    setDb((prev) => ({
+      ...prev,
+      applications: prev.applications.map((a) => (a.id === id ? { ...a, ...patch } : a)),
+    }));
+  }, []);
+
+  const deleteApplicationEntry = useCallback((id: string) => {
+    setDb((prev) => ({ ...prev, applications: prev.applications.filter((a) => a.id !== id) }));
+  }, []);
+
+  const addSkillEntry = useCallback((name: string, goalMin = 600) => {
+    if (!name.trim()) return;
+    setDb((prev) => ({
+      ...prev,
+      skills: [
+        ...prev.skills,
+        { id: generateId('skill'), name: name.trim(), minutesLogged: 0, goalMin, createdAt: Date.now() },
+      ],
+    }));
+    hapticTap('light');
+  }, [hapticTap]);
+
+  const logSkillMinutes = useCallback((id: string, deltaMin: number) => {
+    setDb((prev) => ({
+      ...prev,
+      skills: prev.skills.map((s) =>
+        s.id === id ? { ...s, minutesLogged: Math.max(0, s.minutesLogged + deltaMin) } : s
+      ),
+    }));
+    hapticTap('light');
+  }, [hapticTap]);
+
+  const deleteSkillEntry = useCallback((id: string) => {
+    setDb((prev) => ({ ...prev, skills: prev.skills.filter((s) => s.id !== id) }));
+  }, []);
+
+  const value = useMemo<FocusLockContextValue>(
+    () => ({
+      hydrated,
+      theme,
+      nowMs,
+      db,
+      timer,
+      env,
+      soundPreset,
+      setSoundPreset,
+      hapticTap,
+      updateSettings,
+      startQuickBlock,
+      stopQuickBlock,
+      startLockdown,
+      useStreakFreeze,
+      queueDelayedChange,
+      cancelDelayedChange,
+      addBlockedItem,
+      updateBlockedItem,
+      removeBlockedItem,
+      grantTempUnlock,
+      logBlockEvent,
+      addProfile,
+      updateProfile,
+      deleteProfile,
+      addSchedule,
+      updateSchedule,
+      deleteSchedule,
+      addAutomationRule,
+      updateAutomationRule,
+      deleteAutomationRule,
+      startFocusSession,
+      pauseFocusSession,
+      resumeFocusSession,
+      completeFocusSession,
+      cancelFocusSession,
+      addTask,
+      toggleTask,
+      deleteTask,
+      addHabit,
+      toggleHabitToday,
+      deleteHabit,
+      addTimeBlock,
+      toggleTimeBlock,
+      deleteTimeBlock,
+      addWalletSeconds,
+      spendWalletSeconds,
+      releaseVaultNotifications,
+      clearVaultNotifications,
+      pushVaultNotification,
+      addProject,
+      addProjectFocusSeconds,
+      deleteProject,
+      addDistractionNote,
+      toggleDistractionNote,
+      deleteDistractionNote,
+      saveDailyReview,
+      addFlashcard,
+      reviewFlashcard,
+      deleteFlashcard,
+      addTimeCapsule,
+      unlockTimeCapsule,
+      deleteTimeCapsule,
+      addSummitGoal,
+      toggleSummitCamp,
+      deleteSummitGoal,
+      addLaunchpad,
+      runLaunchpad,
+      deleteLaunchpad,
+      addNfcStation,
+      deleteNfcStation,
+      rateSessionEnergy,
+      saveShutdownRitual,
+      autoScheduleTimeBlocks,
+      incrementScrollEvents,
+      startTwoMinuteFocus,
+      addTimetableBlock,
+      updateTimetableBlock,
+      deleteTimetableBlock,
+      updateSemesterConfig,
+      addPlannerTask,
+      updatePlannerTask,
+      deletePlannerTask,
+      togglePlannerSubtask,
+      rescueMissedPlannerTasks,
+      addThesisChapter,
+      updateThesisChapter,
+      deleteThesisChapter,
+      addMeetingNote,
+      convertMeetingActionToTask,
+      deleteMeetingNote,
+      addReadingItem,
+      updateReadingItem,
+      deleteReadingItem,
+      addApplicationEntry,
+      updateApplicationEntry,
+      deleteApplicationEntry,
+      addSkillEntry,
+      logSkillMinutes,
+      deleteSkillEntry,
+      restoreSnapshot,
+      resetAllData,
+    }),
+    [
+      hydrated,
+      theme,
+      nowMs,
+      db,
+      timer,
+      env,
+      soundPreset,
+      setSoundPreset,
+      hapticTap,
+      updateSettings,
+      startQuickBlock,
+      stopQuickBlock,
+      startLockdown,
+      useStreakFreeze,
+      queueDelayedChange,
+      cancelDelayedChange,
+      addBlockedItem,
+      updateBlockedItem,
+      removeBlockedItem,
+      grantTempUnlock,
+      logBlockEvent,
+      addProfile,
+      updateProfile,
+      deleteProfile,
+      addSchedule,
+      updateSchedule,
+      deleteSchedule,
+      addAutomationRule,
+      updateAutomationRule,
+      deleteAutomationRule,
+      startFocusSession,
+      pauseFocusSession,
+      resumeFocusSession,
+      completeFocusSession,
+      cancelFocusSession,
+      addTask,
+      toggleTask,
+      deleteTask,
+      addHabit,
+      toggleHabitToday,
+      deleteHabit,
+      addTimeBlock,
+      toggleTimeBlock,
+      deleteTimeBlock,
+      addWalletSeconds,
+      spendWalletSeconds,
+      releaseVaultNotifications,
+      clearVaultNotifications,
+      pushVaultNotification,
+      addProject,
+      addProjectFocusSeconds,
+      deleteProject,
+      addDistractionNote,
+      toggleDistractionNote,
+      deleteDistractionNote,
+      saveDailyReview,
+      addFlashcard,
+      reviewFlashcard,
+      deleteFlashcard,
+      addTimeCapsule,
+      unlockTimeCapsule,
+      deleteTimeCapsule,
+      addSummitGoal,
+      toggleSummitCamp,
+      deleteSummitGoal,
+      addLaunchpad,
+      runLaunchpad,
+      deleteLaunchpad,
+      addNfcStation,
+      deleteNfcStation,
+      rateSessionEnergy,
+      saveShutdownRitual,
+      autoScheduleTimeBlocks,
+      incrementScrollEvents,
+      startTwoMinuteFocus,
+      addTimetableBlock,
+      updateTimetableBlock,
+      deleteTimetableBlock,
+      updateSemesterConfig,
+      addPlannerTask,
+      updatePlannerTask,
+      deletePlannerTask,
+      togglePlannerSubtask,
+      rescueMissedPlannerTasks,
+      addThesisChapter,
+      updateThesisChapter,
+      deleteThesisChapter,
+      addMeetingNote,
+      convertMeetingActionToTask,
+      deleteMeetingNote,
+      addReadingItem,
+      updateReadingItem,
+      deleteReadingItem,
+      addApplicationEntry,
+      updateApplicationEntry,
+      deleteApplicationEntry,
+      addSkillEntry,
+      logSkillMinutes,
+      deleteSkillEntry,
+      restoreSnapshot,
+      resetAllData,
+    ]
+  );
+
+  return <FocusLockContext.Provider value={value}>{children}</FocusLockContext.Provider>;
+};
+
+export function useFocusLock(): FocusLockContextValue {
+  const ctx = useContext(FocusLockContext);
+  if (!ctx) throw new Error('useFocusLock must be used inside FocusLockProvider');
+  return ctx;
+}
+
+export function useFocusStats() {
+  const { db, timer } = useFocusLock();
+  // Round live focus ticks to whole minutes so heatmaps & reports don't recompute 60x/min during sessions.
+  const liveFocusMinBucket =
+    timer.isRunning && timer.phase === 'focus' ? Math.floor(timer.accumulatedFocusSec / 60) : 0;
+
+  return useMemo(() => {
+    const today = todayKey();
+    const nowDt = new Date();
+    const curMonth = nowDt.getMonth();
+    const curYear = nowDt.getFullYear();
+
+    // Prepare 7-day lookup buckets so we never re-scan sessions/events 7×
+    const weekKeys = Array.from({ length: 7 }, (_, idx) => addDaysKey(today, idx - 6));
+    const weekFocusSecMap: Record<string, number> = {};
+    const weekBlocksMap: Record<string, number> = {};
+    for (const k of weekKeys) {
+      weekFocusSecMap[k] = 0;
+      weekBlocksMap[k] = 0;
+    }
+
+    // Single-pass aggregation over all sessions
+    let todayFocusBaseSec = 0;
+    let totalFocusBaseSec = 0;
+    let totalCompletedSessions = 0;
+    let monthlyFocusSec = 0;
+    let yearlyFocusSec = 0;
+    for (const s of db.sessions) {
+      const dt = new Date(s.startTime);
+      const dk = todayKey(dt);
+      const el = s.elapsedSec;
+      totalFocusBaseSec += el;
+      if (s.completed) totalCompletedSessions += 1;
+      if (dk === today) todayFocusBaseSec += el;
+      if (dk in weekFocusSecMap) weekFocusSecMap[dk] += el;
+      if (dt.getFullYear() === curYear) {
+        yearlyFocusSec += el;
+        if (dt.getMonth() === curMonth) monthlyFocusSec += el;
+      }
+    }
+    const todayFocusSec = todayFocusBaseSec + liveFocusMinBucket * 60;
+    const totalFocusSec = totalFocusBaseSec + liveFocusMinBucket * 60;
+    const monthlyFocusMin = Math.round(monthlyFocusSec / 60);
+    const yearlyFocusMin = Math.round(yearlyFocusSec / 60);
+
+    // Single-pass aggregation over all block events
+    let todayDeflected = 0;
+    let todayUnlocked = 0;
+    let totalDeflected = 0;
+    const heatmap: number[][] = Array.from({ length: 7 }, () => Array(24).fill(0));
+    let heatmapMax = 1;
+    const reasonCounts: Record<string, number> = {};
+    const appCounts: Record<string, number> = {};
+    const hourCounts: number[] = Array(24).fill(0);
+    for (const ev of db.blockEvents) {
+      const dt = new Date(ev.timestamp);
+      const dk = todayKey(dt);
+      const dow = dt.getDay();
+      const hr = dt.getHours();
+      if (dk in weekBlocksMap) weekBlocksMap[dk] += 1;
+      if (dk === today) {
+        if (ev.unlocked) todayUnlocked += 1;
+        else todayDeflected += 1;
+      }
+      if (ev.unlocked) {
+        const key = ev.reason || 'Other';
+        reasonCounts[key] = (reasonCounts[key] ?? 0) + 1;
+      } else {
+        totalDeflected += 1;
+      }
+      heatmap[dow][hr] += 1;
+      if (heatmap[dow][hr] > heatmapMax) heatmapMax = heatmap[dow][hr];
+      appCounts[ev.itemName] = (appCounts[ev.itemName] ?? 0) + 1;
+      hourCounts[hr] += 1;
+    }
+
+    const totalSavedMin = totalDeflected * 5;
+    const weeklyDays = weekKeys.map((dateKey) => ({
+      dateKey,
+      focusMin: Math.round(weekFocusSecMap[dateKey] / 60),
+      blocks: weekBlocksMap[dateKey],
+    }));
+
+    const unlockReasons = Object.entries(reasonCounts)
+      .map(([reason, count]) => ({ reason, count }))
+      .sort((a, b) => b.count - a.count);
+
+    // XP & Level (100 XP per 25 min of focus + 20 XP per deflected distraction)
+    const xp = Math.round((totalFocusSec / 60) * 4 + totalDeflected * 20);
+    const level = Math.max(1, Math.floor(xp / 250) + 1);
+    const levelProgress = (xp % 250) / 250;
+
+    const examDaysLeft = daysUntilDate(db.settings.examDate);
+    const pendingVaultCount = db.vaultNotifications.filter((v) => !v.released).length;
+    const pendingDelayedCount = db.delayedChanges.filter((c) => !c.applied && !c.cancelled).length;
+
+    const activeTodayScreenTimeSec = db.blockedItems.reduce((acc, it) => acc + it.usedTodaySec, 0);
+
+    // Focus Score (0..100): weighted goal progress + deflection discipline - unlocks
+    const goalRatio = Math.min(1, todayFocusSec / Math.max(60, db.settings.dailyGoalMinutes * 60));
+    const focusScore = Math.max(
+      0,
+      Math.min(100, Math.round(goalRatio * 75 + Math.min(25, todayDeflected * 5) - todayUnlocked * 8))
+    );
+
+    const topTriggerApp = Object.entries(appCounts).sort((a, b) => b[1] - a[1])[0] ?? null;
+    const peakHourIdx = hourCounts.reduce((best, val, idx) => (val > hourCounts[best] ? idx : best), 0);
+    const peakTriggerHour = hourCounts[peakHourIdx] > 0 ? peakHourIdx : null;
+
+    // Section 6 computed telemetry
+    const scrollAltitudeMeters = Number(((db.settings.totalScrollEvents || 0) * 0.14).toFixed(1));
+    const dueFlashcardsCount = db.flashcards.filter((c) => c.nextReviewDate <= today).length;
+    const energyBuckets: { sum: number; count: number }[] = Array.from({ length: 24 }, () => ({ sum: 0, count: 0 }));
+    for (const el of db.energyLogs) {
+      if (el.hour >= 0 && el.hour < 24) {
+        energyBuckets[el.hour].sum += el.rating;
+        energyBuckets[el.hour].count += 1;
+      }
+    }
+    const energyByHour = energyBuckets.map((b, h) => ({
+      hour: h,
+      avg: b.count > 0 ? Number((b.sum / b.count).toFixed(1)) : 0,
+      count: b.count,
+    }));
+    const bestEnergyEntry = energyByHour.filter((e) => e.count > 0).sort((a, b) => b.avg - a.avg)[0] ?? null;
+    const currentHour = new Date().getHours();
+    const dangerHourWarning =
+      db.settings.dangerHourShieldEnabled &&
+      peakTriggerHour !== null &&
+      (currentHour === peakTriggerHour || (currentHour + 1) % 24 === peakTriggerHour)
+        ? { hour: peakTriggerHour, count: hourCounts[peakTriggerHour] }
+        : null;
+
+    return {
+      todayFocusMin: Math.round(todayFocusSec / 60),
+      todayFocusSec,
+      todayDeflected,
+      todayUnlocked,
+      todayBlocksTotal: todayDeflected + todayUnlocked,
+      activeTodayScreenTimeMin: Math.round(activeTodayScreenTimeSec / 60),
+      totalFocusMin: Math.round(totalFocusSec / 60),
+      totalCompletedSessions,
+      totalDeflected,
+      totalSavedMin,
+      weeklyDays,
+      heatmap,
+      heatmapMax,
+      unlockReasons,
+      xp,
+      level,
+      levelProgress,
+      examDaysLeft,
+      pendingVaultCount,
+      pendingDelayedCount,
+      focusScore,
+      monthlyFocusMin,
+      yearlyFocusMin,
+      topTriggerApp: topTriggerApp ? { name: topTriggerApp[0], count: topTriggerApp[1] } : null,
+      peakTriggerHour,
+      pickupsToday: db.settings.pickupsToday,
+      scrollAltitudeMeters,
+      dueFlashcardsCount,
+      energyByHour,
+      bestEnergyHour: bestEnergyEntry ? bestEnergyEntry.hour : null,
+      dangerHourWarning,
+    };
+  }, [db, liveFocusMinBucket]);
+}

@@ -1,0 +1,298 @@
+import React, { useEffect, useState } from 'react';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
+import {
+  BatteryCharging,
+  Footprints,
+  Nfc,
+  QrCode,
+  RefreshCw,
+  X,
+} from 'lucide-react-native';
+import { useFocusLock } from '@/context/FocusLockContext';
+import { Card } from '@/components/ui/Card';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { SectionHeader } from '@/components/ui/ToggleRow';
+import { BentoPageHero } from '@/components/ui/BentoPageHero';
+import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel, RegistrationCorners, SegmentedMeter } from '@/components/ui/HudPrimitives';
+import { QrMatrix } from '@/components/ui/QrMatrix';
+import { FocusLockNative } from '@/modules/focuslock-blocker/src';
+import { generateQrSecret } from '@/utils/crypto';
+import { Radius, Spacing } from '@/constants/theme';
+
+export default function UnlockChallengeScreen() {
+  const router = useRouter();
+  const { theme, db, env, updateSettings, addWalletSeconds, hapticTap } = useFocusLock();
+
+  const [scanningQr, setScanningQr] = useState(false);
+  const [CameraComp, setCameraComp] = useState<React.ComponentType<{
+    style?: object;
+    barcodeScannerSettings?: { barcodeTypes: string[] };
+    onBarcodeScanned?: (event: { data: string }) => void;
+  }> | null>(null);
+
+  const [stepsCount, setStepsCount] = useState(0);
+  const [pedometerActive, setPedometerActive] = useState(false);
+  const [pedometerAvailable, setPedometerAvailable] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    if (!pedometerActive || Platform.OS === 'web') return;
+    let sub: { remove: () => void } | null = null;
+    (async () => {
+      try {
+        const Sensors = await import('expo-sensors');
+        const avail = await Sensors.Pedometer.isAvailableAsync();
+        setPedometerAvailable(avail);
+        if (!avail) {
+          setPedometerActive(false);
+          return;
+        }
+        sub = Sensors.Pedometer.watchStepCount((res) => {
+          setStepsCount(res.steps);
+          if (res.steps >= db.settings.stepTarget) {
+            addWalletSeconds(db.settings.stepRewardMin * 60, `Step unlock (${res.steps} steps)`);
+            hapticTap('success');
+            setPedometerActive(false);
+            Alert.alert('Steps Complete!', `Earned +${db.settings.stepRewardMin} min in your wallet.`);
+          }
+        });
+      } catch {
+        setPedometerAvailable(false);
+        setPedometerActive(false);
+      }
+    })();
+    return () => sub?.remove();
+  }, [pedometerActive, db.settings.stepTarget, db.settings.stepRewardMin, addWalletSeconds, hapticTap]);
+
+  const handleGenerateQr = async () => {
+    const secret = await generateQrSecret();
+    updateSettings({ qrKeySecret: secret });
+    hapticTap('success');
+  };
+
+  const handleStartQrScan = async () => {
+    try {
+      const Cam = await import('expo-camera');
+      const perms = await Cam.Camera.requestCameraPermissionsAsync();
+      if (perms.status !== 'granted') {
+        Alert.alert('Camera Needed', 'Allow camera permission to scan your physical QR unlock key.');
+        return;
+      }
+      setCameraComp(() => Cam.CameraView as never);
+      setScanningQr(true);
+    } catch {
+      Alert.alert('Camera Unavailable', 'QR scanning requires a device with camera support.');
+    }
+  };
+
+  const handleQrScanned = ({ data }: { data: string }) => {
+    setScanningQr(false);
+    if (!db.settings.qrKeySecret) {
+      updateSettings({ qrKeySecret: data });
+      Alert.alert('QR Key Saved', 'This QR code is now bound as your physical unlock key.');
+      return;
+    }
+    if (data.trim() === db.settings.qrKeySecret.trim()) {
+      addWalletSeconds(5 * 60, 'Physical QR Key scan');
+      hapticTap('success');
+      Alert.alert('QR Key Verified!', 'Added +5 min reward to your screen time wallet.');
+    } else {
+      hapticTap('error');
+      Alert.alert('Wrong QR Code', 'That code does not match your saved Peak QR key.');
+    }
+  };
+
+  const stepProgress = Math.min(1, stepsCount / Math.max(1, db.settings.stepTarget));
+
+  return (
+    <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
+      <GlassAmbientBackdrop />
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        <View style={styles.header}>
+          <View>
+            <IndexLabel index="KEY" label="REAL-WORLD VERIFICATION" />
+            <Text style={[styles.title, { color: theme.text, marginTop: 2 }]}>UNLOCK KEYS</Text>
+          </View>
+          <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))} style={[styles.closeBtn, { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border }]}>
+            <X size={18} color={theme.text} />
+          </Pressable>
+        </View>
+
+        <BentoPageHero
+          index="KEY"
+          eyebrow="VERIFICATION"
+          pillText={db.settings.qrKeySecret ? 'KEY BOUND' : 'SETUP'}
+          headline={`${stepsCount}/${db.settings.stepTarget}`}
+          subtitle="Steps toward your walking unlock reward"
+          inverted={pedometerActive}
+          progress={stepProgress}
+          stats={[
+            { label: 'QR KEY', value: db.settings.qrKeySecret ? 'SET' : 'NONE' },
+            { label: 'NFC', value: FocusLockNative.getNfcStatus().enabled ? 'ON' : 'OFF' },
+            { label: 'CHARGER', value: db.settings.chargerLockEnabled ? 'ON' : 'OFF' },
+            { label: 'REWARD', value: `+${db.settings.stepRewardMin}M` },
+          ]}
+        />
+
+        {/* QR Key */}
+        <SectionHeader title="Physical QR Key" />
+        <Card>
+          <DotGridBackdrop spacing={14} opacity={0.55} />
+          <View style={styles.row}>
+            <View style={[styles.iconBox, { backgroundColor: theme.primarySoft }]}>
+              <QrCode size={22} color={theme.accent} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.cardTitle, { color: theme.text }]}>QR Key</Text>
+              <Text style={[styles.cardSub, { color: theme.textSecondary }]}>
+                {db.settings.qrKeySecret
+                  ? `Key ID: ${db.settings.qrKeySecret}`
+                  : 'Generate a secret key to print & stick in another room.'}
+              </Text>
+            </View>
+          </View>
+          {db.settings.qrKeySecret && (
+            <View style={{ alignItems: 'center', marginTop: 14 }}>
+              <QrMatrix value={db.settings.qrKeySecret} size={140} />
+              <Text style={{ color: theme.textMuted, fontSize: 10, fontWeight: '700', letterSpacing: 0.8, marginTop: 8 }}>
+                PRINTABLE QR UNLOCK KEY
+              </Text>
+            </View>
+          )}
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
+            <Button
+              title={db.settings.qrKeySecret ? 'Scan Key' : 'Scan to Bind'}
+              compact
+              onPress={handleStartQrScan}
+              style={{ flex: 1 }}
+            />
+            <Button
+              title={db.settings.qrKeySecret ? 'Regenerate' : 'Generate Key'}
+              variant="secondary"
+              compact
+              icon={<RefreshCw size={14} color={theme.text} />}
+              onPress={handleGenerateQr}
+              style={{ flex: 1 }}
+            />
+          </View>
+          {scanningQr && CameraComp && (
+            <View style={styles.camWrap}>
+              <CameraComp
+                style={StyleSheet.absoluteFill}
+                barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+                onBarcodeScanned={handleQrScanned}
+              />
+              <RegistrationCorners color="#FFFFFF" size={18} inset={18} />
+              <Button
+                title="Cancel Scan"
+                compact
+                variant="danger"
+                onPress={() => setScanningQr(false)}
+                style={{ position: 'absolute', bottom: 12, alignSelf: 'center' }}
+              />
+            </View>
+          )}
+        </Card>
+
+        {/* Step Unlock */}
+        <SectionHeader title="Step Unlock (Live Pedometer)" />
+        <Card>
+          <View style={styles.row}>
+            <View style={[styles.iconBox, { backgroundColor: theme.emeraldSoft }]}>
+              <Footprints size={22} color={theme.emerald} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.cardTitle, { color: theme.text }]}>
+                {stepsCount} / {db.settings.stepTarget} steps
+              </Text>
+              <Text style={[styles.cardSub, { color: theme.textSecondary }]}>
+                Walk {db.settings.stepTarget} steps to earn +{db.settings.stepRewardMin} min
+              </Text>
+            </View>
+            <Badge label={pedometerActive ? 'COUNTING' : 'READY'} tone={pedometerActive ? 'emerald' : 'muted'} />
+          </View>
+          <SegmentedMeter value={stepProgress} segments={20} height={6} style={{ marginTop: 12 }} />
+          {pedometerAvailable === false && (
+            <Text style={{ color: theme.amber, fontSize: 11, marginTop: 8 }}>
+              Step counter sensor is unavailable on this device/browser.
+            </Text>
+          )}
+          <Button
+            title={pedometerActive ? 'Stop Counting' : 'Start Walking Counter'}
+            variant={pedometerActive ? 'secondary' : 'emerald'}
+            compact
+            fullWidth
+            onPress={() => {
+              setStepsCount(0);
+              setPedometerActive(!pedometerActive);
+            }}
+            style={{ marginTop: 12 }}
+          />
+        </Card>
+
+        {/* Seamless Ruled 1×2 Hardware Triggers */}
+        <SectionHeader title="Hardware Triggers" />
+        <Card flush style={{ flexDirection: 'row', alignItems: 'stretch' }}>
+          <View style={{ flex: 1, padding: 14, backgroundColor: theme.surface }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <IndexLabel index="03" label="NFC" />
+              <Nfc size={15} color={theme.text} />
+            </View>
+            <Text style={[styles.cardTitle, { color: theme.text, marginTop: 10 }]}>NFC Tag</Text>
+            <Text style={[styles.cardSub, { color: theme.textMuted }]}>
+              {(() => {
+                const nfc = FocusLockNative.getNfcStatus();
+                if (nfc.supported && nfc.enabled) return 'Reader ready';
+                if (nfc.supported && !nfc.enabled) return 'Enable in Settings';
+                return 'Not available';
+              })()}
+            </Text>
+          </View>
+          <View style={{ width: 1, backgroundColor: theme.border }} />
+          <View style={{ flex: 1, padding: 14, backgroundColor: db.settings.chargerLockEnabled ? theme.primary : theme.surface }}>
+            <DotGridBackdrop inverted={db.settings.chargerLockEnabled} spacing={12} opacity={0.5} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <IndexLabel
+                index="04"
+                label={db.settings.chargerLockEnabled ? 'ON' : 'OFF'}
+                inverted={db.settings.chargerLockEnabled}
+              />
+              <BatteryCharging size={15} color={db.settings.chargerLockEnabled ? theme.primaryText : theme.textMuted} />
+            </View>
+            <Text style={[styles.cardTitle, { color: db.settings.chargerLockEnabled ? theme.primaryText : theme.text, marginTop: 10 }]}>
+              {env.isCharging ? 'Charging' : 'Unplugged'}
+            </Text>
+            <Text
+              style={[
+                styles.cardSub,
+                { color: db.settings.chargerLockEnabled ? theme.primaryText : theme.textMuted, opacity: db.settings.chargerLockEnabled ? 0.68 : 1 },
+              ]}
+            >
+              {db.settings.chargerLockStart} – {db.settings.chargerLockEnd}
+            </Text>
+          </View>
+        </Card>
+
+        <View style={{ height: 40 }} />
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1 },
+  scroll: { paddingHorizontal: Spacing.md, paddingTop: Spacing.sm },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, paddingHorizontal: 2 },
+  title: { fontSize: 20, fontWeight: '900', letterSpacing: 2.2 },
+  sub: { fontSize: 12, marginTop: 2 },
+  closeBtn: { width: 40, height: 40, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  iconBox: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  cardTitle: { fontSize: 15, fontWeight: '700' },
+  cardSub: { fontSize: 12, marginTop: 2, lineHeight: 17 },
+  camWrap: { height: 220, borderRadius: Radius.lg, overflow: 'hidden', marginTop: 12, backgroundColor: '#000' },
+  track: { height: 8, borderRadius: 4, marginTop: 12, overflow: 'hidden' },
+  fill: { height: '100%', borderRadius: 4 },
+});

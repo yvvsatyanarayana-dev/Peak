@@ -1,0 +1,447 @@
+import React, { useEffect, useState } from 'react';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
+import {
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  ChevronRight,
+  Circle,
+  Lock,
+  ShieldCheck,
+  Smartphone,
+  Target,
+  WifiOff,
+} from 'lucide-react-native';
+import { useFocusLock } from '@/context/FocusLockContext';
+import { Card } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
+import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel, PulseDot, RegistrationCorners, SegmentedMeter } from '@/components/ui/HudPrimitives';
+import { ANDROID_APP_CATALOG } from '@/constants/catalog';
+import { FocusLockNative, NativePermissionStatus } from '@/modules/focuslock-blocker/src';
+import { Radius, Spacing } from '@/constants/theme';
+
+const TOTAL_STEPS = 4;
+
+export default function OnboardingScreen() {
+  const router = useRouter();
+  const { theme, db, updateSettings, addBlockedItem, hapticTap } = useFocusLock();
+  const [step, setStep] = useState(0);
+  const [goalMin, setGoalMin] = useState(db.settings.dailyGoalMinutes || 120);
+  const [selectedPkgs, setSelectedPkgs] = useState<string[]>([]);
+  const [perms, setPerms] = useState<NativePermissionStatus>(() => FocusLockNative.getPermissionStatus());
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      setPerms(FocusLockNative.getPermissionStatus());
+    }, 1500);
+    return () => clearInterval(id);
+  }, []);
+
+  const togglePkg = (pkg: string) => {
+    hapticTap('light');
+    setSelectedPkgs((prev) => (prev.includes(pkg) ? prev.filter((p) => p !== pkg) : [...prev, pkg]));
+  };
+
+  const finish = () => {
+    // Persist only the apps explicitly selected by the user during setup
+    for (const pkg of selectedPkgs) {
+      const tpl = ANDROID_APP_CATALOG.find((a) => a.identifier === pkg);
+      if (tpl) {
+        addBlockedItem({
+          type: 'app',
+          name: tpl.name,
+          identifier: tpl.identifier,
+          category: tpl.category,
+          dailyLimitMin: tpl.suggestedLimitMin,
+          blockReels: tpl.supportsReels,
+          blockExplore: tpl.supportsExplore,
+        });
+      }
+    }
+    updateSettings({ onboardingDone: true, dailyGoalMinutes: goalMin });
+    hapticTap('success');
+    router.replace('/(tabs)');
+  };
+
+  const permRows: {
+    key: keyof NativePermissionStatus;
+    title: string;
+    desc: string;
+    settingsType: 'accessibility' | 'usageStats' | 'overlay' | 'notificationListener' | 'deviceAdmin';
+  }[] = [
+    { key: 'accessibility', title: 'Accessibility Service', desc: 'Blocks apps, Reels/Shorts & browser URLs offline', settingsType: 'accessibility' },
+    { key: 'usageStats', title: 'Usage Access', desc: 'Reads real foreground screen time for limits & stats', settingsType: 'usageStats' },
+    { key: 'overlay', title: 'Display Over Apps', desc: 'Shows the monochrome shield screen over blocked apps', settingsType: 'overlay' },
+    { key: 'notificationListener', title: 'Notification Access', desc: 'Holds distracting alerts inside the Notification Vault', settingsType: 'notificationListener' },
+    { key: 'deviceAdmin', title: 'Uninstall Protection', desc: 'Optional Device Admin lock during strict sessions', settingsType: 'deviceAdmin' },
+  ];
+
+  const grantedCount = Object.values(perms).filter(Boolean).length;
+
+  return (
+    <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]}>
+      <GlassAmbientBackdrop />
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        {/* Hardware Progress Header */}
+        <View style={styles.topHeader}>
+          <View style={styles.topRow}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <PulseDot size={5} color={theme.text} />
+              <IndexLabel index={`0${step + 1}`} label={`0${TOTAL_STEPS} // INITIALIZE`} />
+            </View>
+            {step < TOTAL_STEPS - 1 && (
+              <Pressable onPress={() => setStep(TOTAL_STEPS - 1)}>
+                <Text style={[styles.skipTxt, { color: theme.textMuted }]}>SKIP</Text>
+              </Pressable>
+            )}
+          </View>
+          <SegmentedMeter value={(step + 1) / TOTAL_STEPS} segments={TOTAL_STEPS} height={4} style={{ gap: 6 }} />
+        </View>
+
+        {/* STEP 1 — Protocol Introduction */}
+        {step === 0 && (
+          <View style={styles.stepWrap}>
+            <Card style={{ width: '100%', alignItems: 'center', paddingVertical: 28, marginBottom: 14 }}>
+              <DotGridBackdrop spacing={14} opacity={0.85} />
+              <View
+                style={{
+                  width: 88,
+                  height: 88,
+                  borderRadius: 22,
+                  borderWidth: 1,
+                  borderColor: theme.isDark ? 'rgba(255,255,255,0.18)' : 'rgba(9,9,11,0.12)',
+                  overflow: 'hidden',
+                  backgroundColor: '#000000',
+                  marginBottom: 16,
+                }}
+              >
+                <Image
+                  source={require('../assets/images/icon.png')}
+                  style={{ width: '100%', height: '100%' }}
+                  resizeMode="cover"
+                />
+              </View>
+              <Text style={[styles.wordmark, { color: theme.text }]}>PEAK</Text>
+              <Text style={[styles.h1, { color: theme.text }]}>
+                Reclaim deep attention. Zero cloud.
+              </Text>
+              <Text style={[styles.p, { color: theme.textSecondary, paddingHorizontal: 8 }]}>
+                No AI. No account. No servers. Every rule, timer, unlock key, and statistic lives strictly on your phone.
+              </Text>
+            </Card>
+
+            {/* 2×2 Ruled Feature Housing */}
+            <View style={[styles.ruledHousing, { borderColor: theme.border, backgroundColor: theme.border }]}>
+              <View style={styles.ruledRow}>
+                <View style={[styles.ruledTile, { backgroundColor: theme.surface }]}>
+                  <WifiOff size={16} color={theme.text} />
+                  <Text style={[styles.bentoTitle, { color: theme.text }]}>100% OFFLINE</Text>
+                  <Text style={[styles.bentoSub, { color: theme.textMuted }]}>On-device storage</Text>
+                </View>
+                <View style={[styles.ruledTile, { backgroundColor: theme.surface }]}>
+                  <Smartphone size={16} color={theme.text} />
+                  <Text style={[styles.bentoTitle, { color: theme.text }]}>PRECISION</Text>
+                  <Text style={[styles.bentoSub, { color: theme.textMuted }]}>Block Reels & Shorts</Text>
+                </View>
+              </View>
+              <View style={styles.ruledRow}>
+                <View style={[styles.ruledTile, { backgroundColor: theme.surface }]}>
+                  <Lock size={16} color={theme.text} />
+                  <Text style={[styles.bentoTitle, { color: theme.text }]}>REAL KEYS</Text>
+                  <Text style={[styles.bentoSub, { color: theme.textMuted }]}>QR, Steps, NFC & PIN</Text>
+                </View>
+                <View style={[styles.ruledTile, { backgroundColor: theme.surface }]}>
+                  <ShieldCheck size={16} color={theme.text} />
+                  <Text style={[styles.bentoTitle, { color: theme.text }]}>SAFETY FIRST</Text>
+                  <Text style={[styles.bentoSub, { color: theme.textMuted }]}>Calls & SMS exempt</Text>
+                </View>
+              </View>
+            </View>
+          </View>
+        )}
+
+        {/* STEP 2 — Daily Focus Goal */}
+        {step === 1 && (
+          <View style={styles.stepWrap}>
+            <View style={[styles.heroEmblem, { backgroundColor: theme.surface, borderColor: theme.borderStrong }]}>
+              <RegistrationCorners size={10} inset={8} />
+              <Target size={42} color={theme.text} strokeWidth={1.8} />
+            </View>
+            <Text style={[styles.h1, { color: theme.text }]}>Set your daily target</Text>
+            <Text style={[styles.p, { color: theme.textSecondary }]}>
+              Hitting your daily focus target keeps your streak alive and fills your Earned Time Wallet.
+            </Text>
+
+            <View style={styles.goalGrid}>
+              {[60, 90, 120, 180, 240, 300].map((m) => {
+                const active = goalMin === m;
+                return (
+                  <Pressable
+                    key={m}
+                    onPress={() => {
+                      hapticTap('light');
+                      setGoalMin(m);
+                    }}
+                    style={[
+                      styles.goalTile,
+                      {
+                        backgroundColor: active ? theme.primary : theme.surface,
+                        borderColor: active ? theme.primary : theme.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        color: active ? theme.primaryText : theme.text,
+                        fontSize: 22,
+                        fontWeight: '800',
+                        fontVariant: ['tabular-nums'],
+                      }}
+                    >
+                      {m >= 60 ? `${m / 60}H` : `${m}M`}
+                    </Text>
+                    <Text
+                      style={{
+                        color: active ? theme.primaryText : theme.textMuted,
+                        fontSize: 10,
+                        fontWeight: '700',
+                        letterSpacing: 0.6,
+                        opacity: active ? 0.72 : 1,
+                        marginTop: 2,
+                      }}
+                    >
+                      {m} MIN / DAY
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Card style={{ width: '100%', marginTop: 14 }}>
+              <View style={styles.rowBetween}>
+                <IndexLabel index="RATIO" label="EARN TIME" />
+                <Text style={{ color: theme.text, fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'] }}>
+                  {db.settings.earnRatioFocusMin}M → +{db.settings.earnRatioRewardMin}M
+                </Text>
+              </View>
+            </Card>
+          </View>
+        )}
+
+        {/* STEP 3 — Optional First Block List Selection */}
+        {step === 2 && (
+          <View style={{ flex: 1, paddingTop: 6 }}>
+            <Text style={[styles.h1, { color: theme.text, textAlign: 'left' }]}>
+              Pick apps to guard
+            </Text>
+            <Text style={[styles.p, { color: theme.textSecondary, textAlign: 'left', marginBottom: 16 }]}>
+              Optional — select distractions you want configured immediately. You can edit limits, Reels/Shorts blocking, or add custom packages anytime.
+            </Text>
+
+            <View style={styles.appsGrid}>
+              {ANDROID_APP_CATALOG.map((app) => {
+                const selected = selectedPkgs.includes(app.identifier);
+                return (
+                  <Pressable
+                    key={app.identifier}
+                    onPress={() => togglePkg(app.identifier)}
+                    style={[
+                      styles.appTile,
+                      {
+                        backgroundColor: selected ? theme.primary : theme.surface,
+                        borderColor: selected ? theme.primary : theme.border,
+                      },
+                    ]}
+                  >
+                    <View style={styles.rowBetween}>
+                      <Text
+                        style={{
+                          fontSize: 13,
+                          fontWeight: '800',
+                          color: selected ? theme.primaryText : theme.text,
+                        }}
+                        numberOfLines={1}
+                      >
+                        {app.name}
+                      </Text>
+                      {selected ? (
+                        <Check size={14} color={theme.primaryText} strokeWidth={3} />
+                      ) : (
+                        <Circle size={13} color={theme.textMuted} />
+                      )}
+                    </View>
+                    <Text
+                      style={{
+                        fontSize: 9,
+                        fontWeight: '700',
+                        letterSpacing: 0.7,
+                        marginTop: 4,
+                        color: selected ? theme.primaryText : theme.textMuted,
+                        opacity: selected ? 0.7 : 1,
+                      }}
+                    >
+                      {app.supportsReels ? 'REELS / LIMIT' : app.category.toUpperCase()}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        )}
+
+        {/* STEP 4 — Live Android Permissions Setup */}
+        {step === 3 && (
+          <View style={{ flex: 1, paddingTop: 6 }}>
+            <View style={[styles.rowBetween, { marginBottom: 4 }]}>
+              <Text style={[styles.h1, { color: theme.text, textAlign: 'left', marginTop: 0 }]}>
+                System permissions
+              </Text>
+              <Text style={{ color: theme.textMuted, fontSize: 11, fontWeight: '800', fontVariant: ['tabular-nums'] }}>
+                {grantedCount}/5 READY
+              </Text>
+            </View>
+            <Text style={[styles.p, { color: theme.textSecondary, textAlign: 'left', marginBottom: 14 }]}>
+              {FocusLockNative.isAvailable()
+                ? 'Tap each item to grant access in Android Settings. On Android 13+, allow restricted settings in App Info first.'
+                : 'Tap each row to review the permissions Peak uses to keep distracting apps blocked offline.'}
+            </Text>
+
+            {permRows.map((row, idx) => {
+              const granted = perms[row.key];
+              return (
+                <Card
+                  key={row.key}
+                  style={{ marginBottom: 8, paddingVertical: 14 }}
+                  borderColor={granted ? theme.borderStrong : theme.border}
+                  onPress={() => FocusLockNative.openPermissionSettings(row.settingsType)}
+                >
+                  <View style={styles.permRow}>
+                    {granted ? (
+                      <CheckCircle2 size={20} color={theme.text} />
+                    ) : (
+                      <Circle size={20} color={theme.textMuted} />
+                    )}
+                    <View style={{ flex: 1 }}>
+                      <IndexLabel index={`0${idx + 1}`} label={granted ? 'GRANTED' : 'PENDING'} />
+                      <Text style={{ color: theme.text, fontWeight: '700', fontSize: 14, marginTop: 2 }}>
+                        {row.title}
+                      </Text>
+                      <Text style={{ color: theme.textMuted, fontSize: 11, marginTop: 2 }}>{row.desc}</Text>
+                    </View>
+                    <ChevronRight size={16} color={theme.textMuted} />
+                  </View>
+                </Card>
+              );
+            })}
+
+            <Card style={{ marginTop: 6 }} borderColor={theme.borderStrong}>
+              <Text style={{ color: theme.textSecondary, fontSize: 11, lineHeight: 16, fontWeight: '600' }}>
+                RESTRICTED SETTINGS: If Accessibility says &quot;Controlled by restricted setting&quot;, open App Info below → tap ⋮ (top right) → Allow restricted settings, then toggle Peak Blocking Engine ON.
+              </Text>
+              <Button
+                title="Open App Info (Allow Restricted Settings)"
+                variant="secondary"
+                compact
+                fullWidth
+                style={{ marginTop: 10 }}
+                onPress={() => FocusLockNative.openPermissionSettings('appInfo')}
+              />
+            </Card>
+
+            <Card style={{ marginTop: 8 }} borderColor={theme.border}>
+              <Text style={{ color: theme.textMuted, fontSize: 11, lineHeight: 16, fontWeight: '600' }}>
+                SAFETY PROTOCOL: Phone calls, SMS, and emergency apps are permanently exempt. You can revoke any permission in Android Settings at any time.
+              </Text>
+            </Card>
+          </View>
+        )}
+
+        {/* Footer Controls */}
+        <View style={styles.footer}>
+          {step < TOTAL_STEPS - 1 ? (
+            <Button
+              title={step === 2 && selectedPkgs.length > 0 ? `Continue (${selectedPkgs.length} Selected)` : 'Continue'}
+              fullWidth
+              icon={<ArrowRight size={16} color={theme.primaryText} />}
+              onPress={() => {
+                hapticTap('light');
+                setStep(step + 1);
+              }}
+            />
+          ) : (
+            <Button title="Launch Peak" fullWidth onPress={finish} />
+          )}
+          {step > 0 && (
+            <Button title="Back" variant="ghost" fullWidth compact onPress={() => setStep(step - 1)} />
+          )}
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1 },
+  scroll: { flexGrow: 1, paddingHorizontal: Spacing.lg, paddingVertical: Spacing.lg },
+  topHeader: { gap: 10, marginBottom: 20 },
+  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  skipTxt: { fontSize: 10, fontWeight: '800', letterSpacing: 1.2 },
+  stepWrap: { alignItems: 'center', flex: 1, paddingTop: 14 },
+  heroEmblem: {
+    width: 88,
+    height: 88,
+    borderRadius: 24,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 18,
+  },
+  wordmark: { fontSize: 14, fontWeight: '900', letterSpacing: 3.4, marginBottom: 6 },
+  h1: { fontSize: 26, fontWeight: '800', textAlign: 'center', letterSpacing: -0.8, marginTop: 6 },
+  p: { fontSize: 13, textAlign: 'center', lineHeight: 20, marginTop: 8 },
+  ruledHousing: {
+    width: '100%',
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    overflow: 'hidden',
+    gap: 1,
+  },
+  ruledRow: { flexDirection: 'row', gap: 1 },
+  ruledTile: { flex: 1, padding: 16, gap: 5 },
+  bentoGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    width: '100%',
+    marginTop: 22,
+  },
+  bentoTile: { width: '48.7%', padding: 14, gap: 6 },
+  bentoTitle: { fontSize: 11, fontWeight: '900', letterSpacing: 0.9, marginTop: 4 },
+  bentoSub: { fontSize: 11, lineHeight: 15 },
+  goalGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    width: '100%',
+    marginTop: 22,
+  },
+  goalTile: {
+    width: '31.5%',
+    paddingVertical: 16,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    alignItems: 'center',
+  },
+  appsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  appTile: {
+    width: '48.7%',
+    padding: 13,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+  },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  permRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  footer: { marginTop: 24, gap: 6 },
+});

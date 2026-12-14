@@ -1,0 +1,107 @@
+export function todayKey(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function dateKeyFromMs(ms: number): string {
+  return todayKey(new Date(ms));
+}
+
+export function addDaysKey(dateKey: string, delta: number): string {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() + delta);
+  return todayKey(dt);
+}
+
+export function formatClock(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const h = Math.floor(safe / 3600);
+  const m = Math.floor((safe % 3600) / 60);
+  const s = safe % 60;
+  if (h > 0) {
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+export function formatMinutesCompact(minutes: number): string {
+  const safe = Math.max(0, Math.round(minutes));
+  if (safe < 60) return `${safe}m`;
+  const h = Math.floor(safe / 60);
+  const m = safe % 60;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+}
+
+export function formatRemainingMs(untilMs: number | null, nowMs: number = Date.now()): string {
+  if (!untilMs || untilMs <= nowMs) return '00:00';
+  return formatClock(Math.ceil((untilMs - nowMs) / 1000));
+}
+
+export function parseHHMM(hhmm: string): number {
+  const [h, m] = hhmm.split(':').map((n) => parseInt(n, 10) || 0);
+  return h * 60 + m;
+}
+
+export function isTimeWithinWindow(startHHMM: string, endHHMM: string, now: Date = new Date()): boolean {
+  const cur = now.getHours() * 60 + now.getMinutes();
+  const start = parseHHMM(startHHMM);
+  const end = parseHHMM(endHHMM);
+  if (start === end) return false;
+  if (start < end) return cur >= start && cur < end;
+  // Overnight window (e.g. 22:00 - 07:00)
+  return cur >= start || cur < end;
+}
+
+export function daysUntilDate(isoDate: string | null): number | null {
+  if (!isoDate) return null;
+  const [y, m, d] = isoDate.split('-').map(Number);
+  if (!y || !m || !d) return null;
+  const target = new Date(y, m - 1, d);
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.ceil((target.getTime() - startOfToday.getTime()) / (24 * 60 * 60 * 1000));
+}
+
+export function getRisingFrictionSeconds(countToday: number): number {
+  // 30s -> 60s -> 300s (5m) -> 600s (10m) -> 900s (15m)
+  const ladder = [30, 60, 300, 600, 900];
+  return ladder[Math.min(Math.max(0, countToday), ladder.length - 1)];
+}
+
+export function generateId(prefix = 'id'): string {
+  const rand = Math.random().toString(36).slice(2, 10);
+  return `${prefix}_${Date.now().toString(36)}_${rand}`;
+}
+
+export function dayShortLabel(dateKey: string): string {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][dt.getDay()];
+}
+
+export function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export function isValidDomainOrKeyword(value: string): boolean {
+  return value.trim().length >= 2;
+}
+
+export function normalizeDomain(input: string): string {
+  return input
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/^www\./, '')
+    .split('/')[0];
+}

@@ -1,0 +1,442 @@
+import { Platform } from 'react-native';
+import { todayKey } from '@/utils/time';
+import {
+  ApplicationEntry,
+  AutomationRule,
+  BlockedItem,
+  BlockEvent,
+  DailyReview,
+  DelayedChange,
+  DistractionNote,
+  EnergyLogRecord,
+  FlashcardRecord,
+  FocusProfile,
+  HabitRecord,
+  LaunchpadRecord,
+  MeetingNote,
+  NfcStationRecord,
+  PlannerTask,
+  ProjectRecord,
+  ReadingItem,
+  ScheduleRecord,
+  SemesterConfig,
+  SessionRecord,
+  SettingsRecord,
+  ShutdownRecord,
+  SkillEntry,
+  StreakRecord,
+  SummitGoalRecord,
+  TaskRecord,
+  ThesisChapter,
+  TimeBlockRecord,
+  TimeCapsuleRecord,
+  TimetableBlock,
+  VaultNotification,
+  WalletTransaction,
+} from '@/types/models';
+
+export interface FocusDatabaseSnapshot {
+  settings: SettingsRecord;
+  blockedItems: BlockedItem[];
+  profiles: FocusProfile[];
+  schedules: ScheduleRecord[];
+  automationRules: AutomationRule[];
+  tasks: TaskRecord[];
+  sessions: SessionRecord[];
+  blockEvents: BlockEvent[];
+  streak: StreakRecord;
+  vaultNotifications: VaultNotification[];
+  habits: HabitRecord[];
+  timeBlocks: TimeBlockRecord[];
+  delayedChanges: DelayedChange[];
+  walletTransactions: WalletTransaction[];
+  projects: ProjectRecord[];
+  distractionNotes: DistractionNote[];
+  dailyReviews: DailyReview[];
+  // Section 6 Futuristic collections
+  flashcards: FlashcardRecord[];
+  timeCapsules: TimeCapsuleRecord[];
+  summitGoals: SummitGoalRecord[];
+  launchpads: LaunchpadRecord[];
+  nfcStations: NfcStationRecord[];
+  energyLogs: EnergyLogRecord[];
+  shutdownRecords: ShutdownRecord[];
+  // Section 7 Graduate Student Planner collections
+  timetableBlocks: TimetableBlock[];
+  semesterConfig: SemesterConfig;
+  plannerTasks: PlannerTask[];
+  thesisChapters: ThesisChapter[];
+  meetingNotes: MeetingNote[];
+  readingList: ReadingItem[];
+  applications: ApplicationEntry[];
+  skills: SkillEntry[];
+}
+
+export function createDefaultSettings(): SettingsRecord {
+  const today = todayKey();
+  return {
+    id: 1,
+    onboardingDone: false,
+    dailyGoalMinutes: 120,
+    theme: 'dark',
+    soundsEnabled: true,
+    hapticsEnabled: true,
+    pinHash: null,
+    quickBlockActive: false,
+    quickBlockUntil: null,
+    lockdownActive: false,
+    lockdownUntil: null,
+    allowOnlyMode: false,
+    newAppAutoBlock: false,
+    chargerLockEnabled: false,
+    chargerLockStart: '22:00',
+    chargerLockEnd: '07:00',
+    faceDownFocusEnabled: false,
+    uninstallProtection: false,
+    risingFrictionEnabled: true,
+    risingFrictionCountToday: 0,
+    risingFrictionLastDate: today,
+    delayedChangesEnabled: false,
+    intentPromptEnabled: true,
+    earnRatioFocusMin: 30,
+    earnRatioRewardMin: 5,
+    dailyWalletCapMin: 60,
+    walletBalanceSec: 0,
+    walletLastResetDate: today,
+    qrKeySecret: null,
+    nfcKeyId: null,
+    stepTarget: 200,
+    stepRewardMin: 5,
+    examTitle: null,
+    examDate: null,
+    examStrictnessAuto: false,
+    streakFreezesRemaining: 2,
+    activeProfileId: null,
+    rebootResume: true,
+    clockTamperGuard: true,
+    settingsGuard: false,
+    splitScreenBlock: true,
+    inAppBrowserBlock: true,
+    autoDndEnabled: false,
+    calendarBlockingEnabled: false,
+    bluetoothTriggerEnabled: false,
+    bluetoothDeviceName: null,
+    windDownEnabled: false,
+    windDownStart: '22:00',
+    breakCoachEnabled: true,
+    breakCoachIntervalMin: 20,
+    parentModeEnabled: false,
+    biometricLockEnabled: false,
+    minimalLauncherApps: [],
+    pickupsToday: 0,
+    pickupsLastDate: today,
+    personalMessage: null,
+    reclaimedGoalTitle: null,
+    reclaimedGoalHours: 10,
+    buddyName: null,
+    buddyFocusMin: 0,
+    buddyStreakDays: 0,
+    walkGuardEnabled: false,
+    bedGuardEnabled: false,
+    sunriseGateEnabled: false,
+    gestureStartEnabled: false,
+    dangerHourShieldEnabled: true,
+    deskModeEnabled: false,
+    liveLockTimerEnabled: true,
+    holdToUnlockSec: 60,
+    totalScrollEvents: 0,
+    bookKeyBarcode: null,
+    focusRoomCode: null,
+    focusRoomLabel: null,
+    dailyIntentText: null,
+    dailyIntentDate: null,
+    streakRecoveryActive: false,
+    streakRecoveryBest: 0,
+  };
+}
+
+export function createDefaultProfiles(): FocusProfile[] {
+  const now = Date.now();
+  return [
+    { id: 'prof_study', name: 'Study', mode: 'block', icon: 'book', color: '#FFFFFF', isSystem: true, strict: false, itemIds: [], createdAt: now },
+    { id: 'prof_work', name: 'Work', mode: 'block', icon: 'briefcase', color: '#E4E4E7', isSystem: true, strict: false, itemIds: [], createdAt: now },
+    { id: 'prof_sleep', name: 'Sleep', mode: 'allow_only', icon: 'moon', color: '#A1A1AA', isSystem: true, strict: true, itemIds: [], createdAt: now },
+    { id: 'prof_exam', name: 'Exam', mode: 'block', icon: 'shield', color: '#E5484D', isSystem: true, strict: true, itemIds: [], createdAt: now },
+  ];
+}
+
+export function createInitialSnapshot(): FocusDatabaseSnapshot {
+  return {
+    settings: createDefaultSettings(),
+    blockedItems: [],
+    profiles: createDefaultProfiles(),
+    schedules: [],
+    automationRules: [],
+    tasks: [],
+    sessions: [],
+    blockEvents: [],
+    streak: { id: 1, current: 0, best: 0, lastDate: null, frozenDates: [] },
+    vaultNotifications: [],
+    habits: [],
+    timeBlocks: [],
+    delayedChanges: [],
+    walletTransactions: [],
+    projects: [],
+    distractionNotes: [],
+    dailyReviews: [],
+    flashcards: [],
+    timeCapsules: [],
+    summitGoals: [],
+    launchpads: [],
+    nfcStations: [],
+    energyLogs: [],
+    shutdownRecords: [],
+    timetableBlocks: [],
+    semesterConfig: {
+      name: 'Current Semester',
+      startDate: todayKey(),
+      endDate: todayKey(),
+      examWeeksLabel: '',
+      holidaysLabel: '',
+    },
+    plannerTasks: [],
+    thesisChapters: [],
+    meetingNotes: [],
+    readingList: [],
+    applications: [],
+    skills: [],
+  };
+}
+
+import { getNativeSqliteDb } from '@/services/sqliteClient';
+
+const WEB_STORAGE_KEY = 'focuslock_sqlite_snapshot_v1';
+
+const getSqliteDb = getNativeSqliteDb;
+
+export async function loadDatabaseSnapshot(): Promise<FocusDatabaseSnapshot> {
+  const initial = createInitialSnapshot();
+  if (Platform.OS === 'web') {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const raw = localStorage.getItem(WEB_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as Partial<FocusDatabaseSnapshot>;
+          return {
+            ...initial,
+            ...parsed,
+            settings: { ...initial.settings, ...(parsed.settings ?? {}) },
+            streak: { ...initial.streak, ...(parsed.streak ?? {}) },
+            profiles: parsed.profiles && parsed.profiles.length > 0 ? parsed.profiles : initial.profiles,
+          };
+        }
+      }
+    } catch {
+      // fall through
+    }
+    return initial;
+  }
+
+  const db = await getSqliteDb();
+  if (!db) return initial;
+
+  try {
+    const kvRows = await db.getAllAsync<{ key: string; value: string }>(
+      'SELECT key, value FROM kv_store WHERE key = ?',
+      ['snapshot_collections']
+    );
+    const settingsRows = await db.getAllAsync<{ data: string }>('SELECT data FROM settings WHERE id = 1');
+    const streakRows = await db.getAllAsync<{ data: string }>('SELECT data FROM streak WHERE id = 1');
+    const itemRows = await db.getAllAsync<{ data: string }>('SELECT data FROM blocked_items');
+    const profileRows = await db.getAllAsync<{ data: string }>('SELECT data FROM profiles');
+    const scheduleRows = await db.getAllAsync<{ data: string }>('SELECT data FROM schedules');
+    const taskRows = await db.getAllAsync<{ data: string }>('SELECT data FROM tasks');
+    const sessionRows = await db.getAllAsync<{ data: string }>(
+      'SELECT data FROM sessions ORDER BY start_time DESC'
+    );
+    const eventRows = await db.getAllAsync<{ data: string }>(
+      'SELECT data FROM block_events ORDER BY timestamp DESC'
+    );
+
+    const extra = kvRows[0]?.value ? JSON.parse(kvRows[0].value) : {};
+
+    return {
+      settings: settingsRows[0]?.data
+        ? { ...initial.settings, ...JSON.parse(settingsRows[0].data) }
+        : initial.settings,
+      streak: streakRows[0]?.data
+        ? { ...initial.streak, ...JSON.parse(streakRows[0].data) }
+        : initial.streak,
+      blockedItems: itemRows.map((r) => JSON.parse(r.data) as BlockedItem),
+      profiles: profileRows.length > 0
+        ? profileRows.map((r) => JSON.parse(r.data) as FocusProfile)
+        : initial.profiles,
+      schedules: scheduleRows.map((r) => JSON.parse(r.data) as ScheduleRecord),
+      tasks: taskRows.map((r) => JSON.parse(r.data) as TaskRecord),
+      sessions: sessionRows.map((r) => JSON.parse(r.data) as SessionRecord),
+      blockEvents: eventRows.map((r) => JSON.parse(r.data) as BlockEvent),
+      automationRules: extra.automationRules ?? [],
+      vaultNotifications: extra.vaultNotifications ?? [],
+      habits: extra.habits ?? [],
+      timeBlocks: extra.timeBlocks ?? [],
+      delayedChanges: extra.delayedChanges ?? [],
+      walletTransactions: extra.walletTransactions ?? [],
+      projects: extra.projects ?? [],
+      distractionNotes: extra.distractionNotes ?? [],
+      dailyReviews: extra.dailyReviews ?? [],
+      flashcards: extra.flashcards ?? [],
+      timeCapsules: extra.timeCapsules ?? [],
+      summitGoals: extra.summitGoals ?? [],
+      launchpads: extra.launchpads ?? [],
+      nfcStations: extra.nfcStations ?? [],
+      energyLogs: extra.energyLogs ?? [],
+      shutdownRecords: extra.shutdownRecords ?? [],
+      timetableBlocks: extra.timetableBlocks ?? [],
+      semesterConfig: extra.semesterConfig
+        ? { ...initial.semesterConfig, ...extra.semesterConfig }
+        : initial.semesterConfig,
+      plannerTasks: extra.plannerTasks ?? [],
+      thesisChapters: extra.thesisChapters ?? [],
+      meetingNotes: extra.meetingNotes ?? [],
+      readingList: extra.readingList ?? [],
+      applications: extra.applications ?? [],
+      skills: extra.skills ?? [],
+    };
+  } catch {
+    return initial;
+  }
+}
+
+export async function saveDatabaseSnapshot(snapshot: FocusDatabaseSnapshot): Promise<void> {
+  if (Platform.OS === 'web') {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(WEB_STORAGE_KEY, JSON.stringify(snapshot));
+      }
+    } catch {
+      // ignore quota errors
+    }
+    return;
+  }
+
+  const db = await getSqliteDb();
+  if (!db) return;
+
+  try {
+    const bulkInsert = async (
+      table: string,
+      columns: string,
+      rows: (string | number)[][]
+    ) => {
+      if (rows.length === 0) return;
+      const colCount = rows[0].length;
+      const placeholderGroup = `(${Array(colCount).fill('?').join(',')})`;
+      const chunkSize = 50;
+      for (let i = 0; i < rows.length; i += chunkSize) {
+        const chunk = rows.slice(i, i + chunkSize);
+        const sql = `INSERT INTO ${table} (${columns}) VALUES ${chunk.map(() => placeholderGroup).join(',')}`;
+        const params: (string | number)[] = [];
+        for (const r of chunk) params.push(...r);
+        await db.runAsync(sql, params);
+      }
+    };
+
+    await db.execAsync('BEGIN TRANSACTION;');
+    try {
+      await db.runAsync('INSERT OR REPLACE INTO settings (id, data) VALUES (1, ?)', [
+        JSON.stringify(snapshot.settings),
+      ]);
+      await db.runAsync('INSERT OR REPLACE INTO streak (id, data) VALUES (1, ?)', [
+        JSON.stringify(snapshot.streak),
+      ]);
+
+      await db.execAsync('DELETE FROM blocked_items;');
+      await bulkInsert(
+        'blocked_items',
+        'id, type, identifier, data',
+        snapshot.blockedItems.map((it) => [it.id, it.type, it.identifier, JSON.stringify(it)])
+      );
+
+      await db.execAsync('DELETE FROM profiles;');
+      await bulkInsert(
+        'profiles',
+        'id, name, mode, data',
+        snapshot.profiles.map((p) => [p.id, p.name, p.mode, JSON.stringify(p)])
+      );
+
+      await db.execAsync('DELETE FROM schedules;');
+      await bulkInsert(
+        'schedules',
+        'id, profile_id, data',
+        snapshot.schedules.map((s) => [s.id, s.profileId, JSON.stringify(s)])
+      );
+
+      await db.execAsync('DELETE FROM tasks;');
+      await bulkInsert(
+        'tasks',
+        'id, done, data',
+        snapshot.tasks.map((t) => [t.id, t.done ? 1 : 0, JSON.stringify(t)])
+      );
+
+      await db.execAsync('DELETE FROM sessions;');
+      await bulkInsert(
+        'sessions',
+        'id, start_time, completed, data',
+        snapshot.sessions.map((s) => [s.id, s.startTime, s.completed ? 1 : 0, JSON.stringify(s)])
+      );
+
+      await db.execAsync('DELETE FROM block_events;');
+      await bulkInsert(
+        'block_events',
+        'id, timestamp, unlocked, data',
+        snapshot.blockEvents.slice(0, 500).map((ev) => [ev.id, ev.timestamp, ev.unlocked ? 1 : 0, JSON.stringify(ev)])
+      );
+
+      await db.runAsync(
+        'INSERT OR REPLACE INTO kv_store (key, value, updated_at) VALUES (?, ?, ?)',
+        [
+          'snapshot_collections',
+          JSON.stringify({
+            automationRules: snapshot.automationRules,
+            vaultNotifications: snapshot.vaultNotifications.slice(0, 200),
+            habits: snapshot.habits,
+            timeBlocks: snapshot.timeBlocks,
+            delayedChanges: snapshot.delayedChanges,
+            walletTransactions: snapshot.walletTransactions.slice(0, 300),
+            projects: snapshot.projects,
+            distractionNotes: snapshot.distractionNotes.slice(0, 200),
+            dailyReviews: snapshot.dailyReviews.slice(0, 120),
+            flashcards: snapshot.flashcards.slice(0, 500),
+            timeCapsules: snapshot.timeCapsules.slice(0, 100),
+            summitGoals: snapshot.summitGoals.slice(0, 50),
+            launchpads: snapshot.launchpads.slice(0, 50),
+            nfcStations: snapshot.nfcStations.slice(0, 50),
+            energyLogs: snapshot.energyLogs.slice(0, 500),
+            shutdownRecords: snapshot.shutdownRecords.slice(0, 120),
+            timetableBlocks: snapshot.timetableBlocks.slice(0, 200),
+            semesterConfig: snapshot.semesterConfig,
+            plannerTasks: snapshot.plannerTasks.slice(0, 500),
+            thesisChapters: snapshot.thesisChapters.slice(0, 100),
+            meetingNotes: snapshot.meetingNotes.slice(0, 200),
+            readingList: snapshot.readingList.slice(0, 300),
+            applications: snapshot.applications.slice(0, 200),
+            skills: snapshot.skills.slice(0, 100),
+          }),
+          Date.now(),
+        ]
+      );
+      await db.execAsync('COMMIT;');
+    } catch (txErr) {
+      await db.execAsync('ROLLBACK;').catch(() => {});
+      throw txErr;
+    }
+  } catch {
+    // non-fatal persistence guard
+  }
+}
+
+export async function clearDatabase(): Promise<FocusDatabaseSnapshot> {
+  const fresh = createInitialSnapshot();
+  await saveDatabaseSnapshot(fresh);
+  return fresh;
+}

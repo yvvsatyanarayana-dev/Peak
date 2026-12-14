@@ -1,0 +1,583 @@
+import React, { useEffect, useState } from 'react';
+import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import {
+  ArrowLeft,
+  BookOpen,
+  Fingerprint,
+  Keyboard,
+  KeyRound,
+  Lock,
+  QrCode,
+  Wallet,
+} from 'lucide-react-native';
+import { useFocusLock } from '@/context/FocusLockContext';
+import { Card } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
+import { DotGridBackdrop, IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
+import { INTENT_REASONS, TYPING_CHALLENGE_PARAGRAPHS } from '@/constants/catalog';
+import { verifyPin } from '@/utils/crypto';
+import { formatClock, formatRemainingMs, getRisingFrictionSeconds } from '@/utils/time';
+import { Radius, Spacing } from '@/constants/theme';
+
+export default function BlockInterventionScreen() {
+  const router = useRouter();
+  const { itemId } = useLocalSearchParams<{ itemId?: string }>();
+  const {
+    theme,
+    db,
+    nowMs,
+    grantTempUnlock,
+    logBlockEvent,
+    spendWalletSeconds,
+    reviewFlashcard,
+    hapticTap,
+  } = useFocusLock();
+
+  const item = db.blockedItems.find((b) => b.id === itemId) ?? db.blockedItems[0] ?? null;
+
+  const [unlockMode, setUnlockMode] = useState<'none' | 'friction' | 'typing' | 'pin' | 'hold' | 'flashcard'>('none');
+  const [selectedReason, setSelectedReason] = useState<string>(INTENT_REASONS[0]);
+  const [unlockMinutes, setUnlockMinutes] = useState(5);
+
+  // Inline Hold-to-Unlock state
+  const holdTargetSec = db.settings.holdToUnlockSec || 60;
+  const [holding, setHolding] = useState(false);
+  const [holdElapsed, setHoldElapsed] = useState(0);
+
+  // Inline 3-Flashcard Unlock state
+  const [fcIdx, setFcIdx] = useState(0);
+  const [fcFlipped, setFcFlipped] = useState(false);
+  const unlockCards = React.useMemo(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    const sorted = [...db.flashcards].sort((a, b) =>
+      a.nextReviewDate <= today && b.nextReviewDate > today ? -1 : 1
+    );
+    return sorted.slice(0, 3);
+  }, [db.flashcards]);
+
+  const frictionTotal = db.settings.risingFrictionEnabled
+    ? getRisingFrictionSeconds(db.settings.risingFrictionCountToday)
+    : 10;
+  const [frictionLeft, setFrictionLeft] = useState(frictionTotal);
+
+  const [challengeIdx] = useState(() => Math.floor(Math.random() * TYPING_CHALLENGE_PARAGRAPHS.length));
+  const targetParagraph = TYPING_CHALLENGE_PARAGRAPHS[challengeIdx];
+  const [typedText, setTypedText] = useState('');
+  const [pinInput, setPinInput] = useState('');
+  const [intentionNote, setIntentionNote] = useState('');
+  const [pinFailures, setPinFailures] = useState(0);
+  const [pinLockUntil, setPinLockUntil] = useState(0);
+
+  useEffect(() => {
+    if (unlockMode !== 'friction') return;
+    const id = setInterval(() => {
+      setFrictionLeft((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [unlockMode, frictionTotal]);
+
+  const finishUnlock = React.useCallback(
+    (method: 'timer' | 'typing' | 'pin' | 'wallet' | 'hold' | 'flashcard') => {
+      const finalReason = intentionNote.trim()
+        ? `${selectedReason}: "${intentionNote.trim()}"`
+        : selectedReason;
+      if (item) {
+        grantTempUnlock(item.id, unlockMinutes, method, finalReason);
+      } else {
+        logBlockEvent({
+          itemId: null,
+          itemName: 'Shield Intervention',
+          itemType: 'app',
+          unlocked: true,
+          unlockMethod: method,
+          reason: finalReason,
+          durationSec: unlockMinutes * 60,
+        });
+      }
+      Alert.alert('Temporary Unlock Granted', `Unlocked for ${unlockMinutes} minutes.`);
+      if (router.canGoBack()) router.back();
+      else router.replace('/(tabs)');
+    },
+    [item, grantTempUnlock, unlockMinutes, selectedReason, intentionNote, logBlockEvent, router]
+  );
+
+  // Live Hold-to-Unlock ticker
+  useEffect(() => {
+    if (unlockMode !== 'hold' || !holding) {
+      return;
+    }
+    const id = setInterval(() => {
+      setHoldElapsed((prev) => {
+        const next = Number((prev + 0.1).toFixed(1));
+        if (next >= holdTargetSec) {
+          setHolding(false);
+          hapticTap('success');
+          finishUnlock('hold');
+          return 0;
+        }
+        return next;
+      });
+    }, 100);
+    return () => clearInterval(id);
+  }, [unlockMode, holding, holdTargetSec, hapticTap, finishUnlock]);
+
+  const handleGoBackSafe = () => {
+    logBlockEvent({
+      itemId: item?.id ?? null,
+      itemName: item?.name ?? 'Blocked App',
+      itemType: item?.type ?? 'app',
+      unlocked: false,
+      unlockMethod: null,
+      reason: 'Stepped back safely',
+      durationSec: 0,
+    });
+    hapticTap('success');
+    if (router.canGoBack()) router.back();
+    else router.replace('/(tabs)');
+  };
+
+  const handleSpendWallet = () => {
+    const needed = unlockMinutes * 60;
+    const ok = spendWalletSeconds(needed, `Unlocked ${item?.name ?? 'app'} for ${unlockMinutes}m`);
+    if (!ok) {
+      Alert.alert('Insufficient Wallet Time', `Focus more to earn ${unlockMinutes}m of screen time.`);
+      return;
+    }
+    finishUnlock('wallet');
+  };
+
+  const handleVerifyPin = async () => {
+    const now = Date.now();
+    if (pinLockUntil > now) {
+      const waitSec = Math.ceil((pinLockUntil - now) / 1000);
+      Alert.alert('PIN Locked', `Too many wrong attempts. Try again in ${waitSec}s.`);
+      return;
+    }
+    const ok = await verifyPin(pinInput, db.settings.pinHash);
+    if (!ok) {
+      const nextFails = pinFailures + 1;
+      setPinFailures(nextFails);
+      setPinInput('');
+      hapticTap('error');
+      if (nextFails >= 5) {
+        setPinLockUntil(Date.now() + 60_000);
+        setPinFailures(0);
+        Alert.alert('PIN Locked (60s)', '5 wrong attempts detected. Please wait 60 seconds.');
+      } else {
+        Alert.alert('Wrong Partner PIN', `${5 - nextFails} attempts left before temporary lockout.`);
+      }
+      return;
+    }
+    setPinFailures(0);
+    setPinLockUntil(0);
+    finishUnlock('pin');
+  };
+
+  const typingMatches = typedText.trim() === targetParagraph;
+
+  return (
+    <View style={[styles.container, { backgroundColor: theme.bg }]}>
+      <SafeAreaView style={{ flex: 1 }}>
+        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+          <Card style={styles.centerHero}>
+            <DotGridBackdrop spacing={14} opacity={0.85} />
+            <Image
+              source={require('../assets/images/icon.png')}
+              style={{ width: 74, height: 74, borderRadius: 20, marginBottom: 14 }}
+            />
+            <IndexLabel index="SHIELD" label="PAUSE & REFLECT" />
+            <Text style={[styles.title, { color: theme.text }]}>
+              {item ? `${item.name} is Blocked` : 'Stay Focused'}
+            </Text>
+            <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
+              {db.settings.lockdownActive && db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs
+                ? `Lockdown active · ${formatRemainingMs(db.settings.lockdownUntil, nowMs)} left`
+                : 'Pause before opening this distraction. Returning keeps your streak safe.'}
+            </Text>
+          </Card>
+
+          <Button
+            title="Go Back (Keep Streak Safe)"
+            variant="emerald"
+            fullWidth
+            icon={<ArrowLeft size={17} color={theme.primaryText} />}
+            onPress={handleGoBackSafe}
+          />
+
+          {/* App-Launch Mirror Prompt (#3) */}
+          {item && (
+            <Card flush style={{ marginTop: 14, overflow: 'hidden' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'stretch' }}>
+                <View style={{ flex: 1, alignItems: 'center', paddingVertical: 11 }}>
+                  <Text style={{ fontSize: 8, fontWeight: '800', letterSpacing: 1.1, color: theme.textMuted }}>
+                    OPENED TODAY
+                  </Text>
+                  <Text style={{ fontSize: 16, fontWeight: '900', color: theme.text, marginTop: 2, fontVariant: ['tabular-nums'] }}>
+                    {item.launchesToday}×
+                  </Text>
+                </View>
+                <View style={{ width: 1, backgroundColor: theme.border }} />
+                <View style={{ flex: 1, alignItems: 'center', paddingVertical: 11 }}>
+                  <Text style={{ fontSize: 8, fontWeight: '800', letterSpacing: 1.1, color: theme.textMuted }}>
+                    TIME USED
+                  </Text>
+                  <Text style={{ fontSize: 16, fontWeight: '900', color: theme.text, marginTop: 2, fontVariant: ['tabular-nums'] }}>
+                    {Math.floor(item.usedTodaySec / 60)}m
+                  </Text>
+                </View>
+              </View>
+            </Card>
+          )}
+
+          {/* Message From Yourself */}
+          {db.settings.personalMessage ? (
+            <Card style={{ marginTop: 14, borderColor: theme.borderStrong }}>
+              <IndexLabel index="NOTE" label="MESSAGE FROM YOURSELF" />
+              <Text style={{ color: theme.text, fontSize: 15, fontWeight: '700', lineHeight: 22, marginTop: 6 }}>
+                “{db.settings.personalMessage}”
+              </Text>
+            </Card>
+          ) : null}
+
+          {/* Intent Prompt */}
+          {db.settings.intentPromptEnabled && (
+            <Card style={{ marginTop: 18 }}>
+              <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>INTENT PROMPT · WHY OPEN?</Text>
+              <View style={styles.reasonWrap}>
+                {INTENT_REASONS.map((r) => {
+                  const active = selectedReason === r;
+                  return (
+                    <Pressable
+                      key={r}
+                      onPress={() => setSelectedReason(r)}
+                      style={[
+                        styles.chip,
+                        {
+                          backgroundColor: active ? theme.primary : theme.surfaceAlt,
+                          borderColor: active ? theme.primary : theme.border,
+                        },
+                      ]}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: active ? theme.primaryText : theme.textSecondary }}>
+                        {r}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <View style={[styles.reasonWrap, { marginTop: 10 }]}>
+                {[2, 5, 10, 15].map((m) => (
+                  <Pressable
+                    key={m}
+                    onPress={() => setUnlockMinutes(m)}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: unlockMinutes === m ? theme.primary : theme.surfaceAlt,
+                        borderColor: unlockMinutes === m ? theme.primary : theme.border,
+                      },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: unlockMinutes === m ? theme.primaryText : theme.textSecondary }}>
+                      {m} min
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              <TextInput
+                value={intentionNote}
+                onChangeText={setIntentionNote}
+                placeholder='One sentence: why are you opening this? (e.g. "reply to mom")'
+                placeholderTextColor={theme.textMuted}
+                style={[
+                  styles.input,
+                  {
+                    marginTop: 10,
+                    backgroundColor: theme.surfaceAlt,
+                    color: theme.text,
+                    borderColor: theme.border,
+                    fontSize: 12,
+                  },
+                ]}
+              />
+            </Card>
+          )}
+
+          {/* Indexed 2×2 Bento Unlock Options */}
+          <View style={styles.optionsGrid}>
+            <Card onPress={handleSpendWallet} style={styles.optCard}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <IndexLabel index="01" label="WALLET" />
+                <Wallet size={15} color={theme.text} />
+              </View>
+              <Text style={[styles.optTitle, { color: theme.text }]}>Spend Wallet</Text>
+              <Text style={[styles.optSub, { color: theme.textMuted }]}>
+                Bal: {formatClock(db.settings.walletBalanceSec)}
+              </Text>
+            </Card>
+
+            <Card onPress={() => setUnlockMode('friction')} style={styles.optCard}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <IndexLabel index="02" label="WAIT" />
+                <Lock size={15} color={theme.text} />
+              </View>
+              <Text style={[styles.optTitle, { color: theme.text }]}>Wait & Unlock</Text>
+              <Text style={[styles.optSub, { color: theme.textMuted }]}>
+                {frictionTotal}s friction
+              </Text>
+            </Card>
+
+            <Card onPress={() => setUnlockMode('typing')} style={styles.optCard}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <IndexLabel index="03" label="TYPE" />
+                <Keyboard size={15} color={theme.text} />
+              </View>
+              <Text style={[styles.optTitle, { color: theme.text }]}>Typing Test</Text>
+              <Text style={[styles.optSub, { color: theme.textMuted }]}>Exact paragraph</Text>
+            </Card>
+
+            <Card onPress={() => router.push('/unlock-challenge')} style={styles.optCard}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <IndexLabel index="04" label="KEY" />
+                <QrCode size={15} color={theme.text} />
+              </View>
+              <Text style={[styles.optTitle, { color: theme.text }]}>QR / Steps / NFC</Text>
+              <Text style={[styles.optSub, { color: theme.textMuted }]}>Real-world key</Text>
+            </Card>
+          </View>
+
+          {db.settings.pinHash && (
+            <Button
+              title="Unlock with Partner PIN"
+              variant="secondary"
+              fullWidth
+              icon={<KeyRound size={15} color={theme.text} />}
+              onPress={() => setUnlockMode('pin')}
+              style={{ marginTop: 10 }}
+            />
+          )}
+
+          {/* Inline Futuristic Unlocks: Hold 60s & 3-Flashcard Unlock */}
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+            <Button
+              title={`Hold ${holdTargetSec}s Unlock`}
+              variant={unlockMode === 'hold' ? 'primary' : 'secondary'}
+              compact
+              icon={<Fingerprint size={14} color={unlockMode === 'hold' ? theme.primaryText : theme.text} />}
+              style={{ flex: 1 }}
+              onPress={() => {
+                setHolding(false);
+                setHoldElapsed(0);
+                setUnlockMode(unlockMode === 'hold' ? 'none' : 'hold');
+              }}
+            />
+            <Button
+              title={`Flashcards (${unlockCards.length})`}
+              variant={unlockMode === 'flashcard' ? 'primary' : 'secondary'}
+              compact
+              icon={<BookOpen size={14} color={unlockMode === 'flashcard' ? theme.primaryText : theme.text} />}
+              style={{ flex: 1 }}
+              onPress={() => {
+                setFcIdx(0);
+                setFcFlipped(false);
+                setUnlockMode(unlockMode === 'flashcard' ? 'none' : 'flashcard');
+              }}
+            />
+          </View>
+
+          {unlockMode === 'hold' && (
+            <Card style={{ marginTop: 14, alignItems: 'center', paddingVertical: 18 }}>
+              <IndexLabel index="HOLD" label={`KEEP PRESSED ${holdTargetSec}S`} />
+              <Pressable
+                onPressIn={() => setHolding(true)}
+                onPressOut={() => setHolding(false)}
+                style={{
+                  width: 120,
+                  height: 120,
+                  borderRadius: 60,
+                  borderWidth: 2,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginTop: 14,
+                  backgroundColor: holding ? theme.primary : theme.surfaceAlt,
+                  borderColor: holding ? theme.primary : theme.borderStrong,
+                }}
+              >
+                <Fingerprint size={32} color={holding ? theme.primaryText : theme.text} />
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontWeight: '900',
+                    marginTop: 6,
+                    color: holding ? theme.primaryText : theme.text,
+                  }}
+                >
+                  {holding ? `${(holdTargetSec - holdElapsed).toFixed(1)}S` : 'HOLD'}
+                </Text>
+              </Pressable>
+              <SegmentedMeter value={holdElapsed / holdTargetSec} segments={20} height={5} style={{ marginTop: 14 }} />
+            </Card>
+          )}
+
+          {unlockMode === 'flashcard' && (
+            <Card style={{ marginTop: 14 }}>
+              <IndexLabel
+                index={unlockCards.length > 0 ? `${fcIdx + 1}/${unlockCards.length}` : '0/0'}
+                label="FLASHCARD UNLOCK"
+              />
+              {unlockCards.length === 0 ? (
+                <View style={{ marginTop: 10, gap: 8 }}>
+                  <Text style={{ color: theme.textSecondary, fontSize: 12 }}>
+                    No flashcards added yet. Create cards in Peak Labs → Mind to use Flashcard Unlock.
+                  </Text>
+                  <Button title="Open Peak Labs" compact onPress={() => router.push('/futuristic')} />
+                </View>
+              ) : (
+                <View style={{ marginTop: 10, gap: 10 }}>
+                  <Pressable
+                    onPress={() => setFcFlipped(!fcFlipped)}
+                    style={{
+                      padding: 14,
+                      borderRadius: Radius.md,
+                      borderWidth: 1,
+                      borderColor: theme.borderStrong,
+                      backgroundColor: theme.surfaceAlt,
+                    }}
+                  >
+                    <Text style={{ fontSize: 10, fontWeight: '800', color: theme.textMuted, letterSpacing: 1 }}>
+                      {fcFlipped ? 'ANSWER' : 'TAP TO REVEAL ANSWER'}
+                    </Text>
+                    <Text style={{ color: theme.text, fontSize: 15, fontWeight: '700', marginTop: 6 }}>
+                      {fcFlipped ? unlockCards[fcIdx].back : unlockCards[fcIdx].front}
+                    </Text>
+                  </Pressable>
+                  <Button
+                    title={fcIdx + 1 >= unlockCards.length ? 'Got It & Unlock App' : 'Got It → Next Card'}
+                    fullWidth
+                    compact
+                    onPress={() => {
+                      reviewFlashcard(unlockCards[fcIdx].id, true);
+                      if (fcIdx + 1 >= unlockCards.length) {
+                        finishUnlock('flashcard');
+                      } else {
+                        setFcIdx(fcIdx + 1);
+                        setFcFlipped(false);
+                      }
+                    }}
+                  />
+                </View>
+              )}
+            </Card>
+          )}
+
+          {unlockMode === 'friction' && (
+            <Card style={{ marginTop: 14, alignItems: 'center' }} borderColor={theme.amber}>
+              <Text style={{ color: theme.amber, fontSize: 12, fontWeight: '700' }}>
+                RISING FRICTION COOLDOWN
+              </Text>
+              <Text style={{ color: theme.text, fontSize: 36, fontWeight: '800', marginVertical: 10, fontVariant: ['tabular-nums'] }}>
+                {formatClock(frictionLeft)}
+              </Text>
+              <Button
+                title={frictionLeft > 0 ? 'Waiting...' : `Unlock for ${unlockMinutes}m`}
+                disabled={frictionLeft > 0}
+                fullWidth
+                onPress={() => finishUnlock('timer')}
+              />
+            </Card>
+          )}
+
+          {unlockMode === 'typing' && (
+            <Card style={{ marginTop: 14 }} borderColor={theme.primary}>
+              <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>TYPE THIS EXACTLY</Text>
+              <Text style={{ color: theme.textSecondary, fontSize: 13, lineHeight: 19, marginBottom: 10 }}>
+                {targetParagraph}
+              </Text>
+              <TextInput
+                value={typedText}
+                onChangeText={setTypedText}
+                multiline
+                placeholder="Start typing here..."
+                placeholderTextColor={theme.textMuted}
+                style={[styles.textArea, { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: typingMatches ? theme.emerald : theme.border }]}
+              />
+              <Button
+                title={typingMatches ? `Unlock for ${unlockMinutes}m` : 'Match paragraph to unlock'}
+                disabled={!typingMatches}
+                fullWidth
+                onPress={() => finishUnlock('typing')}
+                style={{ marginTop: 10 }}
+              />
+            </Card>
+          )}
+
+          {unlockMode === 'pin' && (
+            <Card style={{ marginTop: 14 }} borderColor={theme.danger}>
+              <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>ENTER PARTNER PIN</Text>
+              <TextInput
+                value={pinInput}
+                onChangeText={setPinInput}
+                secureTextEntry
+                keyboardType="number-pad"
+                placeholder="Enter PIN"
+                placeholderTextColor={theme.textMuted}
+                style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border }]}
+              />
+              <Button title="Verify & Unlock" fullWidth onPress={handleVerifyPin} style={{ marginTop: 10 }} />
+            </Card>
+          )}
+
+          <Text style={[styles.safetyNote, { color: theme.textMuted }]}>
+            Safety guarantee: Calls, SMS, and emergency apps are never blocked.
+          </Text>
+        </ScrollView>
+      </SafeAreaView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  scroll: { paddingHorizontal: Spacing.xl, paddingVertical: Spacing.xl, paddingBottom: 40 },
+  centerHero: { alignItems: 'center', marginBottom: 14, marginTop: 4, paddingVertical: 22 },
+  shieldCircle: {
+    width: 78,
+    height: 78,
+    borderRadius: 24,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+  },
+  title: { fontSize: 30, fontWeight: '800', letterSpacing: -1, marginTop: 14, textAlign: 'center' },
+  subtitle: { fontSize: 13, textAlign: 'center', marginTop: 6, lineHeight: 19 },
+  sectionLabel: { fontSize: 10, fontWeight: '700', letterSpacing: 1.4, marginBottom: 8 },
+  reasonWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  chip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: Radius.pill, borderWidth: 1 },
+  optionsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 14 },
+  optCard: { width: '48.3%', padding: 14, gap: 4 },
+  optTitle: { fontSize: 14, fontWeight: '700', marginTop: 4 },
+  optSub: { fontSize: 11 },
+  textArea: {
+    minHeight: 88,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    padding: 12,
+    fontSize: 13,
+    textAlignVertical: 'top',
+  },
+  input: {
+    height: 44,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    fontSize: 16,
+  },
+  safetyNote: {
+    fontSize: 11,
+    textAlign: 'center',
+    marginTop: 22,
+  },
+});

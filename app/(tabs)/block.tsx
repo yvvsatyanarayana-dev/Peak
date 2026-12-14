@@ -1,0 +1,1348 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Alert,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import {
+  BellOff,
+  CheckCircle2,
+  Film,
+  Globe,
+  Plus,
+  Search,
+  Shield,
+  ShieldCheck,
+  SlidersHorizontal,
+  Smartphone,
+  Trash2,
+  X,
+} from 'lucide-react-native';
+import { useFocusLock, useFocusStats } from '@/context/FocusLockContext';
+import { Card } from '@/components/ui/Card';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { SectionHeader } from '@/components/ui/ToggleRow';
+import { BentoPageHero } from '@/components/ui/BentoPageHero';
+import { MotionView } from '@/components/ui/MotionView';
+import { GlassAmbientBackdrop, IndexLabel } from '@/components/ui/HudPrimitives';
+import { ANDROID_APP_CATALOG } from '@/constants/catalog';
+import { FocusLockNative, InstalledAppInfo } from '@/modules/focuslock-blocker/src';
+import { APP_CATEGORIES, AppCategoryId, detectAppCategory } from '@/constants/appCategories';
+import { Radius, Spacing } from '@/constants/theme';
+import { formatRemainingMs, isValidDomainOrKeyword } from '@/utils/time';
+
+type BlockTab = 'apps' | 'web' | 'vault';
+
+type AppKind = 'browser' | 'youtube' | 'social' | 'standard';
+
+function getAppCapabilities(identifier: string): {
+  kind: AppKind;
+  hasReels: boolean;
+  reelsLabel: string;
+  hasExplore: boolean;
+  hasSwipeCap: boolean;
+  isBrowser: boolean;
+} {
+  const pkg = identifier.toLowerCase();
+  if (
+    pkg.includes('chrome') ||
+    pkg.includes('firefox') ||
+    pkg.includes('brave') ||
+    pkg.includes('emmx') ||
+    pkg.includes('opera') ||
+    pkg.includes('sbrowser') ||
+    pkg.includes('duckduckgo')
+  ) {
+    return {
+      kind: 'browser',
+      hasReels: false,
+      reelsLabel: '',
+      hasExplore: false,
+      hasSwipeCap: false,
+      isBrowser: true,
+    };
+  }
+  if (pkg.includes('youtube')) {
+    return {
+      kind: 'youtube',
+      hasReels: true,
+      reelsLabel: 'SHORTS',
+      hasExplore: false,
+      hasSwipeCap: true,
+      isBrowser: false,
+    };
+  }
+  if (
+    pkg.includes('instagram') ||
+    pkg.includes('musically') ||
+    pkg.includes('tiktok') ||
+    pkg.includes('facebook') ||
+    pkg.includes('snapchat') ||
+    pkg.includes('threads') ||
+    pkg.includes('twitter') ||
+    pkg.includes('reddit') ||
+    pkg.includes('pinterest')
+  ) {
+    return {
+      kind: 'social',
+      hasReels: true,
+      reelsLabel: 'REELS / SHORTS',
+      hasExplore: true,
+      hasSwipeCap: true,
+      isBrowser: false,
+    };
+  }
+  return {
+    kind: 'standard',
+    hasReels: false,
+    reelsLabel: '',
+    hasExplore: false,
+    hasSwipeCap: false,
+    isBrowser: false,
+  };
+}
+
+export default function BlockScreen() {
+  const router = useRouter();
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const {
+    theme,
+    db,
+    nowMs,
+    updateSettings,
+    addBlockedItem,
+    updateBlockedItem,
+    removeBlockedItem,
+    queueDelayedChange,
+    releaseVaultNotifications,
+    clearVaultNotifications,
+    hapticTap,
+  } = useFocusLock();
+  const stats = useFocusStats();
+
+  const [tab, setTab] = useState<BlockTab>(
+    params.tab === 'vault' || params.tab === 'web' ? params.tab : 'apps'
+  );
+  const [prevParamTab, setPrevParamTab] = useState(params.tab);
+  if (params.tab !== prevParamTab) {
+    setPrevParamTab(params.tab);
+    if (params.tab === 'vault' || params.tab === 'web' || params.tab === 'apps') {
+      setTab(params.tab);
+    }
+  }
+  const [searchQuery, setSearchQuery] = useState('');
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [appName, setAppName] = useState('');
+  const [appPackage, setAppPackage] = useState('');
+  const [dailyLimit, setDailyLimit] = useState('30');
+  const [launchLimit, setLaunchLimit] = useState('0');
+  const [sessionCap, setSessionCap] = useState('0');
+  const [installedApps, setInstalledApps] = useState<InstalledAppInfo[]>([]);
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [editDailyLimit, setEditDailyLimit] = useState('0');
+  const [editLaunchLimit, setEditLaunchLimit] = useState('0');
+  const [editSessionCap, setEditSessionCap] = useState('0');
+  const [editSwipeBudget, setEditSwipeBudget] = useState('0');
+  const [webInput, setWebInput] = useState('');
+  const [webType, setWebType] = useState<'website' | 'keyword'>('website');
+
+  const q = searchQuery.trim().toLowerCase();
+  const appItems = useMemo(
+    () =>
+      db.blockedItems.filter(
+        (i) => i.type === 'app' && (!q || i.name.toLowerCase().includes(q) || i.identifier.toLowerCase().includes(q))
+      ),
+    [db.blockedItems, q]
+  );
+  const webItems = useMemo(
+    () =>
+      db.blockedItems.filter(
+        (i) =>
+          (i.type === 'website' || i.type === 'keyword') &&
+          (!q || i.name.toLowerCase().includes(q) || i.identifier.toLowerCase().includes(q))
+      ),
+    [db.blockedItems, q]
+  );
+  const pendingVault = useMemo(
+    () => db.vaultNotifications.filter((v) => !v.released),
+    [db.vaultNotifications]
+  );
+  const releasedVault = useMemo(
+    () => db.vaultNotifications.filter((v) => v.released),
+    [db.vaultNotifications]
+  );
+
+  // Single-pass summary counts for hero (avoids 5 separate .filter() scans per render)
+  const blockCounts = useMemo(() => {
+    let activeGuard = 0;
+    let enabledTotal = 0;
+    let enabledApps = 0;
+    let enabledWeb = 0;
+    let whitelisted = 0;
+    for (const item of db.blockedItems) {
+      if (item.isWhitelisted) whitelisted += 1;
+      if (item.isEnabled) {
+        enabledTotal += 1;
+        if (!item.isWhitelisted) activeGuard += 1;
+        if (item.type === 'app') enabledApps += 1;
+        else enabledWeb += 1;
+      }
+    }
+    return { activeGuard, enabledTotal, enabledApps, enabledWeb, whitelisted };
+  }, [db.blockedItems]);
+
+  const isLocked =
+    db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
+
+  const handleDeleteItem = (id: string, name: string) => {
+    if (isLocked) {
+      Alert.alert('Lockdown Active', 'Rules cannot be deleted until your lockdown timer finishes.');
+      return;
+    }
+    if (db.settings.delayedChangesEnabled) {
+      queueDelayedChange({
+        description: `Remove "${name}" from block list`,
+        actionType: 'delete_item',
+        payloadJson: JSON.stringify({ itemId: id }),
+        delayHours: 24,
+      });
+      Alert.alert('24h Delay Queued', `Removing "${name}" will take effect after 24 hours.`);
+      return;
+    }
+    removeBlockedItem(id);
+  };
+
+  const handleToggleItem = (id: string, name: string, currentlyEnabled: boolean) => {
+    if (isLocked && currentlyEnabled) {
+      Alert.alert('Lockdown Active', 'You cannot disable blocking rules during lockdown.');
+      return;
+    }
+    if (db.settings.delayedChangesEnabled && currentlyEnabled) {
+      queueDelayedChange({
+        description: `Disable block rule for "${name}"`,
+        actionType: 'disable_item',
+        payloadJson: JSON.stringify({ itemId: id }),
+        delayHours: 24,
+      });
+      Alert.alert('24h Delay Queued', `Disabling "${name}" will apply in 24 hours.`);
+      return;
+    }
+    updateBlockedItem(id, { isEnabled: !currentlyEnabled });
+  };
+
+  const handleScanDeviceApps = () => {
+    const list = FocusLockNative.getInstalledApps();
+    if (list.length === 0) {
+      Alert.alert(
+        'Native Android Required',
+        'App scanning requires Android app access permissions on a physical device.'
+      );
+      return;
+    }
+    setInstalledApps(list);
+  };
+
+  const handleSaveNewApp = () => {
+    if (!appName.trim() || !appPackage.trim()) return;
+    addBlockedItem({
+      type: 'app',
+      name: appName.trim(),
+      identifier: appPackage.trim(),
+      dailyLimitMin: parseInt(dailyLimit, 10) || 0,
+      launchLimit: parseInt(launchLimit, 10) || 0,
+      sessionCapMin: parseInt(sessionCap, 10) || 0,
+      blockReels: false,
+      blockExplore: false,
+    });
+    setAppName('');
+    setAppPackage('');
+    setAddModalOpen(false);
+  };
+
+  const openEditLimits = (item: (typeof db.blockedItems)[number]) => {
+    setEditingItemId(item.id);
+    setEditDailyLimit(String(item.dailyLimitMin));
+    setEditLaunchLimit(String(item.launchLimit));
+    setEditSessionCap(String(item.sessionCapMin));
+    setEditSwipeBudget(String(item.swipeBudget || 0));
+  };
+
+  const autoCategorySet = useMemo(
+    () => new Set(db.settings.autoBlockCategories ?? []),
+    [db.settings.autoBlockCategories]
+  );
+  const hasAnyApp = useMemo(
+    () => db.blockedItems.some((i) => i.type === 'app'),
+    [db.blockedItems]
+  );
+
+  const handleToggleAutoCategory = (cat: AppCategoryId) => {
+    const cur = db.settings.autoBlockCategories ?? [];
+    const exists = cur.includes(cat);
+    const next = exists ? cur.filter((c) => c !== cat) : [...cur, cat];
+    if (isLocked && exists) {
+      Alert.alert('Lockdown Active', 'You cannot disable category blocking during lockdown.');
+      return;
+    }
+    updateSettings({ autoBlockCategories: next });
+    if (!exists) {
+      // Immediately enable blocking on existing matching apps
+      let matched = 0;
+      for (const item of db.blockedItems) {
+        if (item.type !== 'app' || item.isWhitelisted) continue;
+        const detected = detectAppCategory(item.identifier, item.name);
+        if (detected === cat && !item.isEnabled) {
+          updateBlockedItem(item.id, { isEnabled: true, category: cat });
+          matched++;
+        }
+      }
+      if (matched > 0) {
+        Alert.alert(`${cat} Auto-Block ON`, `Enabled blocking on ${matched} matching app${matched === 1 ? '' : 's'}. New ${cat.toLowerCase()} installs will auto-block.`);
+      }
+    }
+    hapticTap('medium');
+  };
+
+  const handleSaveEditedLimits = () => {
+    if (!editingItemId) return;
+    const current = db.blockedItems.find((i) => i.id === editingItemId);
+    const nextDaily = Math.max(0, parseInt(editDailyLimit, 10) || 0);
+    const nextLaunch = Math.max(0, parseInt(editLaunchLimit, 10) || 0);
+    const nextCap = Math.max(0, parseInt(editSessionCap, 10) || 0);
+    const nextSwipe = Math.max(0, parseInt(editSwipeBudget, 10) || 0);
+    if (isLocked && current && nextDaily > current.dailyLimitMin && current.dailyLimitMin === 0) {
+      Alert.alert('Lockdown Active', 'You cannot loosen a Full Block rule during lockdown.');
+      return;
+    }
+    updateBlockedItem(editingItemId, {
+      dailyLimitMin: nextDaily,
+      launchLimit: nextLaunch,
+      sessionCapMin: nextCap,
+      swipeBudget: nextSwipe,
+    });
+    hapticTap('success');
+    setEditingItemId(null);
+  };
+
+  const handleAddWebOrKeyword = () => {
+    if (!isValidDomainOrKeyword(webInput)) return;
+    addBlockedItem({
+      type: webType,
+      name: webInput.trim(),
+      identifier: webInput.trim(),
+      category: webType === 'website' ? 'Website' : 'Keyword',
+    });
+    setWebInput('');
+  };
+
+  return (
+    <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
+      <GlassAmbientBackdrop />
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        showsVerticalScrollIndicator={false}
+        removeClippedSubviews={Platform.OS === 'android'}
+      >
+        <View style={styles.header}>
+          <View>
+            <Text style={[styles.title, { color: theme.text }]}>BLOCKLIST</Text>
+            <Text style={[styles.subtitle, { color: theme.textMuted }]}>
+              {appItems.length} APPS · {webItems.length} WEB · {stats.pendingVaultCount} HELD
+            </Text>
+          </View>
+          {tab === 'apps' && (
+            <Pressable
+              onPress={() => {
+                hapticTap('light');
+                setAddModalOpen(true);
+              }}
+              style={[styles.addBtn, { backgroundColor: theme.primary }]}
+            >
+              <Plus size={18} color={theme.primaryText} />
+            </Pressable>
+          )}
+        </View>
+
+        {/* Recessed Instrument Well Segmented Tabs */}
+        <View
+          style={[
+            styles.segment,
+            {
+              backgroundColor: theme.isDark ? '#0D0D10' : '#EAEAEF',
+              borderColor: theme.border,
+            },
+          ]}
+        >
+          {[
+            { id: 'apps' as const, label: `APPS · ${appItems.length}`, icon: Smartphone },
+            { id: 'web' as const, label: `WEB · ${webItems.length}`, icon: Globe },
+            { id: 'vault' as const, label: `VAULT · ${stats.pendingVaultCount}`, icon: BellOff },
+          ].map((item) => {
+            const active = tab === item.id;
+            const Icon = item.icon;
+            return (
+              <Pressable
+                key={item.id}
+                onPress={() => {
+                  hapticTap('light');
+                  setTab(item.id);
+                }}
+                style={[
+                  styles.segItem,
+                  active && { backgroundColor: theme.primary, borderColor: theme.primary },
+                ]}
+              >
+                <Icon size={13} color={active ? theme.primaryText : theme.textMuted} />
+                <Text
+                  style={[
+                    styles.segLabel,
+                    { color: active ? theme.primaryText : theme.textSecondary },
+                  ]}
+                >
+                  {item.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <BentoPageHero
+          index="SHIELD"
+          eyebrow="ACTIVE RULES"
+          pillText={db.settings.allowOnlyMode ? 'ALLOW-ONLY' : 'BLOCK MODE'}
+          headline={String(blockCounts.activeGuard)}
+          subtitle="Rules guarding your focus right now"
+          progress={
+            db.blockedItems.length > 0
+              ? blockCounts.enabledTotal / db.blockedItems.length
+              : 0
+          }
+          stats={[
+            { label: 'APPS', value: String(blockCounts.enabledApps) },
+            { label: 'WEB', value: String(blockCounts.enabledWeb) },
+            { label: 'VAULT', value: String(stats.pendingVaultCount) },
+            { label: 'WHITELIST', value: String(blockCounts.whitelisted) },
+          ]}
+        />
+
+        {tab === 'apps' && (
+          <MotionView delay={40} distance={8}>
+            {/* Seamless Ruled 1×2 Bento Global Shield Strip */}
+            <View style={[styles.ruledHousing, { borderColor: theme.border, backgroundColor: theme.border, marginTop: 8 }]}>
+              <View style={styles.ruledRow}>
+                <Pressable
+                  onPress={() => {
+                    if (isLocked && db.settings.allowOnlyMode) return;
+                    hapticTap('light');
+                    updateSettings({ allowOnlyMode: !db.settings.allowOnlyMode });
+                  }}
+                  style={[
+                    styles.ruledCell,
+                    { backgroundColor: db.settings.allowOnlyMode ? theme.primary : theme.surface },
+                  ]}
+                >
+                  <View style={styles.rowBetween}>
+                    <IndexLabel index="01" label={db.settings.allowOnlyMode ? 'ON' : 'OFF'} inverted={db.settings.allowOnlyMode} />
+                    <ShieldCheck size={14} color={db.settings.allowOnlyMode ? theme.primaryText : theme.textMuted} />
+                  </View>
+                  <Text style={[styles.bentoTileTitle, { color: db.settings.allowOnlyMode ? theme.primaryText : theme.text }]}>
+                    Allow-Only
+                  </Text>
+                  <Text style={[styles.bentoTileSub, { color: db.settings.allowOnlyMode ? theme.primaryText : theme.textMuted, opacity: db.settings.allowOnlyMode ? 0.68 : 1 }]}>
+                    Whitelist-only sessions
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => {
+                    hapticTap('light');
+                    updateSettings({ newAppAutoBlock: !db.settings.newAppAutoBlock });
+                  }}
+                  style={[
+                    styles.ruledCell,
+                    { backgroundColor: db.settings.newAppAutoBlock ? theme.primary : theme.surface },
+                  ]}
+                >
+                  <View style={styles.rowBetween}>
+                    <IndexLabel index="02" label={db.settings.newAppAutoBlock ? 'ON' : 'OFF'} inverted={db.settings.newAppAutoBlock} />
+                    <Shield size={14} color={db.settings.newAppAutoBlock ? theme.primaryText : theme.textMuted} />
+                  </View>
+                  <Text style={[styles.bentoTileTitle, { color: db.settings.newAppAutoBlock ? theme.primaryText : theme.text }]}>
+                    24h Auto-Block
+                  </Text>
+                  <Text style={[styles.bentoTileSub, { color: db.settings.newAppAutoBlock ? theme.primaryText : theme.textMuted, opacity: db.settings.newAppAutoBlock ? 0.68 : 1 }]}>
+                    Lock newly installed apps
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+
+            {/* Auto-Block by App Category */}
+            <View style={{ marginTop: 10, gap: 6 }}>
+              <Text style={{ fontSize: 9.5, fontWeight: '800', letterSpacing: 1, color: theme.textMuted }}>
+                AUTO-BLOCK CATEGORIES (CATCHES NEW INSTALLS)
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 5 }}>
+                {APP_CATEGORIES.map((cat) => {
+                  const on = autoCategorySet.has(cat.id);
+                  return (
+                    <Pressable
+                      key={cat.id}
+                      onPress={() => handleToggleAutoCategory(cat.id)}
+                      style={{
+                        flex: 1,
+                        paddingVertical: 8,
+                        borderRadius: 8,
+                        borderWidth: 1,
+                        borderColor: on ? theme.primary : theme.border,
+                        backgroundColor: on ? theme.primary : theme.surface,
+                        alignItems: 'center',
+                      }}
+                    >
+                      <Text style={{ fontSize: 9.5, fontWeight: '900', letterSpacing: 0.4, color: on ? theme.primaryText : theme.textSecondary }}>
+                        {cat.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            <SectionHeader title="Configured Apps" actionLabel="+ Add App" onAction={() => setAddModalOpen(true)} />
+
+            {hasAnyApp && (
+              <View
+                style={[
+                  styles.input,
+                  {
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 8,
+                    backgroundColor: theme.surface,
+                    borderColor: theme.border,
+                    marginBottom: 10,
+                  },
+                ]}
+              >
+                <Search size={14} color={theme.textMuted} />
+                <TextInput
+                  value={searchQuery}
+                  onChangeText={setSearchQuery}
+                  placeholder="Search apps or packages..."
+                  placeholderTextColor={theme.textMuted}
+                  style={{ flex: 1, color: theme.text, fontSize: 13, paddingVertical: 0 }}
+                />
+                {searchQuery.length > 0 && (
+                  <Pressable onPress={() => setSearchQuery('')} hitSlop={8}>
+                    <X size={15} color={theme.textMuted} />
+                  </Pressable>
+                )}
+              </View>
+            )}
+
+            {appItems.length === 0 ? (
+              <Card style={styles.emptyCard}>
+                <Smartphone size={28} color={theme.textMuted} />
+                <Text style={[styles.emptyTitle, { color: theme.text }]}>No apps added yet</Text>
+                <Text style={[styles.emptySub, { color: theme.textSecondary }]}>
+                  Add distracting apps to set daily limits, Reels/Shorts blocking, launch caps, or whitelist rules.
+                </Text>
+                <Button title="Add First App" compact onPress={() => setAddModalOpen(true)} />
+              </Card>
+            ) : (
+              appItems.map((item) => {
+                const tempActive = !!item.tempUnlockUntil && item.tempUnlockUntil > nowMs;
+                const caps = getAppCapabilities(item.identifier);
+                const isFullBlock = !item.isWhitelisted && item.dailyLimitMin === 0;
+                const subControlsDisabled = item.isWhitelisted || isFullBlock;
+                return (
+                  <Card key={item.id} style={{ marginBottom: 10 }}>
+                    <View style={styles.appTop}>
+                      <View style={[styles.appIcon, { backgroundColor: item.isWhitelisted ? theme.emeraldSoft : theme.primarySoft }]}>
+                        <Text style={{ color: item.isWhitelisted ? theme.emerald : theme.accent, fontWeight: '800', fontSize: 16 }}>
+                          {item.name.slice(0, 1).toUpperCase()}
+                        </Text>
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <Text style={[styles.appName, { color: theme.text }]}>{item.name}</Text>
+                          {item.isWhitelisted && <Badge label="WHITELIST" tone="emerald" />}
+                          {tempActive && <Badge label={formatRemainingMs(item.tempUnlockUntil, nowMs)} tone="amber" />}
+                        </View>
+                        <Text style={[styles.appPkg, { color: theme.textMuted }]}>{item.identifier}</Text>
+                      </View>
+                      <Pressable
+                        onPress={() => {
+                          hapticTap('light');
+                          openEditLimits(item);
+                        }}
+                        style={{ padding: 6 }}
+                      >
+                        <SlidersHorizontal size={16} color={theme.textSecondary} />
+                      </Pressable>
+                      <Pressable onPress={() => handleDeleteItem(item.id, item.name)} style={{ padding: 6 }}>
+                        <Trash2 size={16} color={theme.textMuted} />
+                      </Pressable>
+                    </View>
+
+                    {/* Badges row (tap to edit limits) */}
+                    <Pressable onPress={() => openEditLimits(item)} style={styles.metaChips}>
+                      {item.isWhitelisted ? (
+                        <Badge label="Always Allowed · Blocking Off" tone="emerald" />
+                      ) : (
+                        <>
+                          <Badge
+                            label={
+                              item.dailyLimitMin > 0
+                                ? `Limit ${Math.floor(item.usedTodaySec / 60)}/${item.dailyLimitMin}m today`
+                                : 'Full Block'
+                            }
+                            tone={item.dailyLimitMin > 0 ? 'cyan' : 'primary'}
+                          />
+                          {item.launchLimit > 0 && (
+                            <Badge label={`${item.launchesToday}/${item.launchLimit} opens`} tone="amber" />
+                          )}
+                          {item.sessionCapMin > 0 && (
+                            <Badge label={`Cap ${item.sessionCapMin}m/open`} tone="violet" />
+                          )}
+                        </>
+                      )}
+                    </Pressable>
+
+                    {/* App-Aware Precision Switchboard */}
+                    <View style={[styles.ruledHousing, { borderColor: theme.border, backgroundColor: theme.border, borderRadius: 12, marginTop: 12 }]}>
+                      {(caps.hasReels || caps.hasExplore) && (
+                        <View style={styles.ruledRow}>
+                          {caps.hasReels && (
+                            <Pressable
+                              disabled={subControlsDisabled}
+                              onPress={() => {
+                                hapticTap('light');
+                                updateBlockedItem(item.id, { blockReels: !item.blockReels });
+                              }}
+                              style={[
+                                styles.bentoControl,
+                                {
+                                  backgroundColor: !subControlsDisabled && item.blockReels ? theme.primary : theme.surfaceAlt,
+                                  opacity: subControlsDisabled ? 0.4 : 1,
+                                },
+                              ]}
+                            >
+                              <Film size={12} color={!subControlsDisabled && item.blockReels ? theme.primaryText : theme.textMuted} />
+                              <Text style={[styles.bentoControlTxt, { color: !subControlsDisabled && item.blockReels ? theme.primaryText : theme.textSecondary }]}>
+                                {caps.reelsLabel}
+                              </Text>
+                            </Pressable>
+                          )}
+                          {caps.hasExplore ? (
+                            <Pressable
+                              disabled={subControlsDisabled}
+                              onPress={() => {
+                                hapticTap('light');
+                                updateBlockedItem(item.id, { blockExplore: !item.blockExplore });
+                              }}
+                              style={[
+                                styles.bentoControl,
+                                {
+                                  backgroundColor: !subControlsDisabled && item.blockExplore ? theme.primary : theme.surfaceAlt,
+                                  opacity: subControlsDisabled ? 0.4 : 1,
+                                },
+                              ]}
+                            >
+                              <Search size={12} color={!subControlsDisabled && item.blockExplore ? theme.primaryText : theme.textMuted} />
+                              <Text style={[styles.bentoControlTxt, { color: !subControlsDisabled && item.blockExplore ? theme.primaryText : theme.textSecondary }]}>
+                                EXPLORE FEED
+                              </Text>
+                            </Pressable>
+                          ) : (
+                            <Pressable
+                              disabled={subControlsDisabled}
+                              onPress={() => {
+                                hapticTap('light');
+                                updateBlockedItem(item.id, { swipeBudget: item.swipeBudget > 0 ? 0 : 60 });
+                              }}
+                              style={[
+                                styles.bentoControl,
+                                {
+                                  backgroundColor: !subControlsDisabled && item.swipeBudget > 0 ? theme.primary : theme.surfaceAlt,
+                                  opacity: subControlsDisabled ? 0.4 : 1,
+                                },
+                              ]}
+                            >
+                              <Text style={[styles.bentoControlTxt, { color: !subControlsDisabled && item.swipeBudget > 0 ? theme.primaryText : theme.textSecondary }]}>
+                                {!subControlsDisabled && item.swipeBudget > 0 ? `${item.swipeBudget} SWIPES` : 'SWIPE CAP'}
+                              </Text>
+                            </Pressable>
+                          )}
+                        </View>
+                      )}
+
+                      <View style={styles.ruledRow}>
+                        <Pressable
+                          onPress={() => {
+                            hapticTap('light');
+                            const nextWhitelist = !item.isWhitelisted;
+                            updateBlockedItem(
+                              item.id,
+                              nextWhitelist
+                                ? { isWhitelisted: true, blockReels: false, blockExplore: false, swipeBudget: 0 }
+                                : { isWhitelisted: false }
+                            );
+                          }}
+                          style={[
+                            styles.bentoControl,
+                            { backgroundColor: item.isWhitelisted ? theme.primary : theme.surfaceAlt },
+                          ]}
+                        >
+                          <CheckCircle2 size={12} color={item.isWhitelisted ? theme.primaryText : theme.textMuted} />
+                          <Text style={[styles.bentoControlTxt, { color: item.isWhitelisted ? theme.primaryText : theme.textSecondary }]}>
+                            {item.isWhitelisted ? 'WHITELISTED' : 'WHITELIST'}
+                          </Text>
+                        </Pressable>
+
+                        {caps.isBrowser ? (
+                          <Pressable
+                            onPress={() => {
+                              hapticTap('light');
+                              setTab('web');
+                            }}
+                            style={[styles.bentoControl, { backgroundColor: theme.surfaceAlt }]}
+                          >
+                            <Globe size={12} color={theme.textSecondary} />
+                            <Text style={[styles.bentoControlTxt, { color: theme.textSecondary }]}>
+                              WEB FILTER
+                            </Text>
+                          </Pressable>
+                        ) : caps.hasExplore && caps.hasSwipeCap ? (
+                          <Pressable
+                            disabled={subControlsDisabled}
+                            onPress={() => {
+                              hapticTap('light');
+                              updateBlockedItem(item.id, { swipeBudget: item.swipeBudget > 0 ? 0 : 60 });
+                            }}
+                            style={[
+                              styles.bentoControl,
+                              {
+                                backgroundColor: !subControlsDisabled && item.swipeBudget > 0 ? theme.primary : theme.surfaceAlt,
+                                opacity: subControlsDisabled ? 0.4 : 1,
+                              },
+                            ]}
+                          >
+                            <Text style={[styles.bentoControlTxt, { color: !subControlsDisabled && item.swipeBudget > 0 ? theme.primaryText : theme.textSecondary }]}>
+                              {!subControlsDisabled && item.swipeBudget > 0 ? `${item.swipeBudget} SWIPES` : 'SWIPE CAP'}
+                            </Text>
+                          </Pressable>
+                        ) : (
+                          <Pressable
+                            onPress={() => {
+                              hapticTap('light');
+                              openEditLimits(item);
+                            }}
+                            style={[styles.bentoControl, { backgroundColor: theme.surfaceAlt }]}
+                          >
+                            <SlidersHorizontal size={12} color={theme.textSecondary} />
+                            <Text style={[styles.bentoControlTxt, { color: theme.textSecondary }]}>
+                              EDIT LIMITS
+                            </Text>
+                          </Pressable>
+                        )}
+                      </View>
+                    </View>
+                    {isFullBlock && (caps.hasReels || caps.hasExplore) && (
+                      <Text style={{ fontSize: 10, fontWeight: '600', color: theme.textMuted, marginTop: 6 }}>
+                        Full Block is active — set a Daily Limit above 0m to block only specific feeds.
+                      </Text>
+                    )}
+
+                    <View style={[styles.appFooter, { borderTopColor: theme.border }]}>
+                      <Pressable
+                        onPress={() => {
+                          if (item.isWhitelisted) {
+                            updateBlockedItem(item.id, { isWhitelisted: false, isEnabled: true });
+                            return;
+                          }
+                          handleToggleItem(item.id, item.name, item.isEnabled);
+                        }}
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+                      >
+                        <View
+                          style={[
+                            styles.statusDot,
+                            {
+                              backgroundColor: item.isWhitelisted
+                                ? theme.textMuted
+                                : item.isEnabled
+                                  ? theme.emerald
+                                  : theme.textMuted,
+                            },
+                          ]}
+                        />
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: '700',
+                            color: item.isWhitelisted
+                              ? theme.textMuted
+                              : item.isEnabled
+                                ? theme.emerald
+                                : theme.textMuted,
+                          }}
+                        >
+                          {item.isWhitelisted
+                            ? 'Allowed (Tap to Block)'
+                            : item.isEnabled
+                              ? 'Rule Active'
+                              : 'Paused'}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() =>
+                          router.push({ pathname: '/block-screen', params: { itemId: item.id } })
+                        }
+                      >
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: theme.accent }}>
+                          Open Shield →
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </Card>
+                );
+              })
+            )}
+          </MotionView>
+        )}
+
+        {tab === 'web' && (
+          <MotionView delay={40} distance={8}>
+            <Card style={{ marginTop: Spacing.md }}>
+              <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+                Block a website domain or keyword in supported browsers
+              </Text>
+              <View style={styles.typeRow}>
+                <Pressable
+                  onPress={() => setWebType('website')}
+                  style={[
+                    styles.miniToggle,
+                    {
+                      backgroundColor: webType === 'website' ? theme.primarySoft : theme.surfaceAlt,
+                      borderColor: webType === 'website' ? theme.primary : theme.border,
+                    },
+                  ]}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: webType === 'website' ? theme.accent : theme.textSecondary }}>
+                    Website Domain
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setWebType('keyword')}
+                  style={[
+                    styles.miniToggle,
+                    {
+                      backgroundColor: webType === 'keyword' ? theme.cyanSoft : theme.surfaceAlt,
+                      borderColor: webType === 'keyword' ? theme.cyan : theme.border,
+                    },
+                  ]}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: webType === 'keyword' ? theme.cyan : theme.textSecondary }}>
+                    Keyword Match
+                  </Text>
+                </Pressable>
+              </View>
+              <View style={styles.inlineAdd}>
+                <TextInput
+                  value={webInput}
+                  onChangeText={setWebInput}
+                  placeholder={webType === 'website' ? 'e.g. reddit.com' : 'e.g. shorts'}
+                  placeholderTextColor={theme.textMuted}
+                  autoCapitalize="none"
+                  style={[
+                    styles.input,
+                    { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border, flex: 1 },
+                  ]}
+                />
+                <Button title="Add" compact onPress={handleAddWebOrKeyword} />
+              </View>
+            </Card>
+
+            <SectionHeader title="Blocked Websites & Keywords" />
+            {webItems.length === 0 ? (
+              <Card style={styles.emptyCard}>
+                <Globe size={28} color={theme.textMuted} />
+                <Text style={[styles.emptyTitle, { color: theme.text }]}>No domains or keywords yet</Text>
+                <Text style={[styles.emptySub, { color: theme.textSecondary }]}>
+                  Blocks matching URLs and search keywords offline in Chrome, Firefox, Brave, and Edge.
+                </Text>
+              </Card>
+            ) : (
+              webItems.map((w) => (
+                <Card key={w.id} style={{ marginBottom: 8 }}>
+                  <View style={styles.appTop}>
+                    <Badge label={w.type.toUpperCase()} tone={w.type === 'website' ? 'cyan' : 'violet'} />
+                    <Text style={[styles.appName, { color: theme.text, flex: 1, marginLeft: 8 }]}>
+                      {w.identifier}
+                    </Text>
+                    <Pressable onPress={() => handleToggleItem(w.id, w.identifier, w.isEnabled)} style={{ paddingHorizontal: 8 }}>
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: w.isEnabled ? theme.emerald : theme.textMuted }}>
+                        {w.isEnabled ? 'ON' : 'OFF'}
+                      </Text>
+                    </Pressable>
+                    <Pressable onPress={() => handleDeleteItem(w.id, w.identifier)} style={{ padding: 4 }}>
+                      <Trash2 size={16} color={theme.textMuted} />
+                    </Pressable>
+                  </View>
+                </Card>
+              ))
+            )}
+          </MotionView>
+        )}
+
+        {tab === 'vault' && (
+          <MotionView delay={40} distance={8}>
+            <View style={styles.bentoPair}>
+              <Card style={styles.bentoTile}>
+                <IndexLabel index="01" label="HELD NOW" />
+                <Text style={{ color: theme.text, fontSize: 28, fontWeight: '900', fontVariant: ['tabular-nums'], marginTop: 4 }}>
+                  {pendingVault.length}
+                </Text>
+              </Card>
+              <Card style={styles.bentoTile}>
+                <IndexLabel index="02" label="RELEASED" />
+                <Text style={{ color: theme.text, fontSize: 28, fontWeight: '900', fontVariant: ['tabular-nums'], marginTop: 4 }}>
+                  {releasedVault.length}
+                </Text>
+              </Card>
+            </View>
+            <View style={[styles.vaultActions, { marginTop: 8 }]}>
+              <Button
+                title={`Release All (${pendingVault.length})`}
+                compact
+                variant="emerald"
+                disabled={pendingVault.length === 0}
+                onPress={releaseVaultNotifications}
+                style={{ flex: 1 }}
+              />
+              <Button
+                title="Clear Vault"
+                compact
+                variant="secondary"
+                disabled={db.vaultNotifications.length === 0}
+                onPress={clearVaultNotifications}
+                style={{ flex: 1 }}
+              />
+            </View>
+
+            <SectionHeader title="Held Notifications" />
+            {pendingVault.length === 0 ? (
+              <Card style={styles.emptyCard}>
+                <BellOff size={28} color={theme.textMuted} />
+                <Text style={[styles.emptyTitle, { color: theme.text }]}>Vault is clean</Text>
+                <Text style={[styles.emptySub, { color: theme.textSecondary }]}>
+                  Notifications from blocked apps are held here silently and released automatically after your focus session ends.
+                </Text>
+              </Card>
+            ) : (
+              pendingVault.map((n) => (
+                <Card key={n.id} style={{ marginBottom: 8 }}>
+                  <View style={styles.rowBetween}>
+                    <Badge label={n.appName} tone="amber" />
+                    <Text style={{ fontSize: 11, color: theme.textMuted }}>
+                      {new Date(n.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </Text>
+                  </View>
+                  <Text style={[styles.appName, { color: theme.text, marginTop: 6 }]}>{n.title || 'Notification'}</Text>
+                  {n.body ? <Text style={[styles.appPkg, { color: theme.textSecondary }]}>{n.body}</Text> : null}
+                </Card>
+              ))
+            )}
+
+            {releasedVault.length > 0 && (
+              <>
+                <SectionHeader title="Released After Session" />
+                {releasedVault.slice(0, 10).map((n) => (
+                  <Card key={n.id} style={{ marginBottom: 8, opacity: 0.75 }}>
+                    <Text style={[styles.appName, { color: theme.text }]}>{n.appName}: {n.title}</Text>
+                    {n.body ? <Text style={[styles.appPkg, { color: theme.textSecondary }]}>{n.body}</Text> : null}
+                  </Card>
+                ))}
+              </>
+            )}
+          </MotionView>
+        )}
+
+        <View style={{ height: 116 }} />
+      </ScrollView>
+
+      {/* Add App Modal */}
+      <Modal visible={addModalOpen} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalSheet, { backgroundColor: theme.bgElevated, borderColor: theme.border }]}>
+            <View style={styles.rowBetween}>
+              <Text style={[styles.modalTitle, { color: theme.text }]}>Add App to Block List</Text>
+              <Pressable onPress={() => setAddModalOpen(false)}>
+                <X size={22} color={theme.textSecondary} />
+              </Pressable>
+            </View>
+
+            <ScrollView style={{ maxHeight: 460 }} showsVerticalScrollIndicator={false}>
+              <Text style={[styles.inputLabel, { color: theme.textSecondary, marginTop: 12 }]}>
+                Quick-pick Android package template
+              </Text>
+              <View style={styles.catalogWrap}>
+                {ANDROID_APP_CATALOG.map((tpl) => (
+                  <Pressable
+                    key={tpl.identifier}
+                    onPress={() => {
+                      setAppName(tpl.name);
+                      setAppPackage(tpl.identifier);
+                      setDailyLimit(String(tpl.suggestedLimitMin));
+                    }}
+                    style={[styles.catalogChip, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '600', color: theme.text }}>{tpl.name}</Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              <Button
+                title="Scan Installed Apps"
+                variant="secondary"
+                compact
+                fullWidth
+                onPress={handleScanDeviceApps}
+                style={{ marginTop: 12 }}
+              />
+
+              {installedApps.length > 0 && (
+                <View style={{ marginTop: 10 }}>
+                  {installedApps.slice(0, 12).map((ia) => (
+                    <Pressable
+                      key={ia.packageName}
+                      onPress={() => {
+                        setAppName(ia.name);
+                        setAppPackage(ia.packageName);
+                      }}
+                      style={[styles.scannedRow, { borderBottomColor: theme.border }]}
+                    >
+                      <Text style={{ color: theme.text, fontWeight: '600' }}>{ia.name}</Text>
+                      <Text style={{ color: theme.textMuted, fontSize: 11 }}>{ia.packageName}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
+
+              <Text style={[styles.inputLabel, { color: theme.textSecondary, marginTop: 14 }]}>App Name</Text>
+              <TextInput
+                value={appName}
+                onChangeText={setAppName}
+                placeholder="e.g. Instagram"
+                placeholderTextColor={theme.textMuted}
+                style={[styles.input, { backgroundColor: theme.surface, color: theme.text, borderColor: theme.border }]}
+              />
+
+              <Text style={[styles.inputLabel, { color: theme.textSecondary, marginTop: 10 }]}>App ID (Android package)</Text>
+              <TextInput
+                value={appPackage}
+                onChangeText={setAppPackage}
+                placeholder="e.g. com.instagram.android"
+                autoCapitalize="none"
+                placeholderTextColor={theme.textMuted}
+                style={[styles.input, { backgroundColor: theme.surface, color: theme.text, borderColor: theme.border }]}
+              />
+
+              <View style={styles.tripleRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Daily Min</Text>
+                  <TextInput
+                    value={dailyLimit}
+                    onChangeText={setDailyLimit}
+                    keyboardType="number-pad"
+                    style={[styles.input, { backgroundColor: theme.surface, color: theme.text, borderColor: theme.border }]}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Opens/Day</Text>
+                  <TextInput
+                    value={launchLimit}
+                    onChangeText={setLaunchLimit}
+                    keyboardType="number-pad"
+                    style={[styles.input, { backgroundColor: theme.surface, color: theme.text, borderColor: theme.border }]}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Cap Min</Text>
+                  <TextInput
+                    value={sessionCap}
+                    onChangeText={setSessionCap}
+                    keyboardType="number-pad"
+                    style={[styles.input, { backgroundColor: theme.surface, color: theme.text, borderColor: theme.border }]}
+                  />
+                </View>
+              </View>
+            </ScrollView>
+
+            <Button title="Save Rule" fullWidth onPress={handleSaveNewApp} style={{ marginTop: 14 }} />
+          </View>
+        </View>
+      </Modal>
+
+      {/* Edit App Limits Modal */}
+      <Modal visible={editingItemId !== null} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalSheet, { backgroundColor: theme.bgElevated, borderColor: theme.border }]}>
+            <View style={styles.rowBetween}>
+              <Text style={[styles.modalTitle, { color: theme.text }]}>
+                Edit Limits · {db.blockedItems.find((i) => i.id === editingItemId)?.name ?? 'App'}
+              </Text>
+              <Pressable onPress={() => setEditingItemId(null)}>
+                <X size={22} color={theme.textSecondary} />
+              </Pressable>
+            </View>
+
+            <Text style={[styles.inputLabel, { color: theme.textSecondary, marginTop: 12 }]}>
+              Quick preset (0 = Full Block immediately)
+            </Text>
+            <View style={styles.catalogWrap}>
+              {[
+                { label: 'Full Block', val: '0' },
+                { label: '15m/day', val: '15' },
+                { label: '30m/day', val: '30' },
+                { label: '45m/day', val: '45' },
+                { label: '60m/day', val: '60' },
+              ].map((p) => {
+                const active = editDailyLimit === p.val;
+                return (
+                  <Pressable
+                    key={p.val}
+                    onPress={() => {
+                      hapticTap('light');
+                      setEditDailyLimit(p.val);
+                    }}
+                    style={[
+                      styles.catalogChip,
+                      {
+                        backgroundColor: active ? theme.primary : theme.surfaceAlt,
+                        borderColor: active ? theme.primary : theme.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: '700',
+                        color: active ? theme.primaryText : theme.text,
+                      }}
+                    >
+                      {p.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <View style={styles.tripleRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Daily Min</Text>
+                <TextInput
+                  value={editDailyLimit}
+                  onChangeText={setEditDailyLimit}
+                  keyboardType="number-pad"
+                  style={[styles.input, { backgroundColor: theme.surface, color: theme.text, borderColor: theme.border }]}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Opens/Day</Text>
+                <TextInput
+                  value={editLaunchLimit}
+                  onChangeText={setEditLaunchLimit}
+                  keyboardType="number-pad"
+                  style={[styles.input, { backgroundColor: theme.surface, color: theme.text, borderColor: theme.border }]}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Cap Min</Text>
+                <TextInput
+                  value={editSessionCap}
+                  onChangeText={setEditSessionCap}
+                  keyboardType="number-pad"
+                  style={[styles.input, { backgroundColor: theme.surface, color: theme.text, borderColor: theme.border }]}
+                />
+              </View>
+            </View>
+
+            {/* Smart Scroll & Reels Budget */}
+            <View style={{ marginTop: 12, gap: 6 }}>
+              <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+                Daily Reels / Swipe Budget (0 = unlimited)
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+                <TextInput
+                  value={editSwipeBudget}
+                  onChangeText={setEditSwipeBudget}
+                  keyboardType="number-pad"
+                  placeholder="0"
+                  placeholderTextColor={theme.textMuted}
+                  style={[styles.input, { backgroundColor: theme.surface, color: theme.text, borderColor: theme.border, width: 78 }]}
+                />
+                {[
+                  { label: 'OFF', v: '0' },
+                  { label: '10', v: '10' },
+                  { label: '25', v: '25' },
+                  { label: '50', v: '50' },
+                  { label: '100', v: '100' },
+                ].map((preset) => {
+                  const active = editSwipeBudget === preset.v;
+                  return (
+                    <Pressable
+                      key={preset.label}
+                      onPress={() => setEditSwipeBudget(preset.v)}
+                      style={{
+                        flex: 1,
+                        height: 36,
+                        borderRadius: 8,
+                        borderWidth: 1,
+                        borderColor: active ? theme.primary : theme.border,
+                        backgroundColor: active ? theme.primary : theme.surface,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Text style={{ fontSize: 10, fontWeight: '800', color: active ? theme.primaryText : theme.textSecondary }}>
+                        {preset.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            <Button title="Save Limits" fullWidth onPress={handleSaveEditedLimits} style={{ marginTop: 16 }} />
+          </View>
+        </View>
+      </Modal>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1 },
+  scroll: { paddingHorizontal: Spacing.md, paddingTop: Spacing.sm },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.md,
+    paddingHorizontal: 2,
+  },
+  title: { fontSize: 20, fontWeight: '900', letterSpacing: 2.2 },
+  subtitle: { fontSize: 10, fontWeight: '700', letterSpacing: 1.0, marginTop: 3 },
+  addBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segment: {
+    flexDirection: 'row',
+    padding: 4,
+    borderRadius: 14,
+    borderWidth: 1,
+    gap: 4,
+  },
+  segItem: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 9,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  segLabel: { fontSize: 10, fontWeight: '800', letterSpacing: 0.8 },
+  sep: { height: StyleSheet.hairlineWidth, marginVertical: 4 },
+  emptyCard: { alignItems: 'center', paddingVertical: 28, gap: 10 },
+  emptyTitle: { fontSize: 16, fontWeight: '700' },
+  emptySub: { fontSize: 12, textAlign: 'center', lineHeight: 18, paddingHorizontal: 12 },
+  appTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  appIcon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  appName: { fontSize: 15, fontWeight: '700' },
+  appPkg: { fontSize: 11, marginTop: 2 },
+  metaChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
+  bentoPair: { flexDirection: 'row', gap: 8, marginTop: 8 },
+  ruledHousing: { borderRadius: Radius.lg, borderWidth: 1, overflow: 'hidden', gap: 1 },
+  ruledRow: { flexDirection: 'row', gap: 1 },
+  ruledCell: { flex: 1, padding: 14 },
+  bentoTile: { flex: 1, padding: 14 },
+  bentoTileTitle: { fontSize: 14, fontWeight: '800', marginTop: 10, letterSpacing: -0.2 },
+  bentoTileSub: { fontSize: 10, fontWeight: '600', marginTop: 2 },
+  controlsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 12 },
+  bentoControl: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+  },
+  bentoControlTxt: { fontSize: 9, fontWeight: '800', letterSpacing: 0.7 },
+  controlsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
+  miniToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+  },
+  appFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  statusDot: { width: 7, height: 7, borderRadius: 4 },
+  inputLabel: { fontSize: 12, fontWeight: '600', marginBottom: 6 },
+  typeRow: { flexDirection: 'row', gap: 8, marginBottom: 10 },
+  inlineAdd: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  input: {
+    height: 42,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    fontSize: 14,
+  },
+  vaultActions: { flexDirection: 'row', gap: 10 },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.68)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    borderTopWidth: 1,
+    padding: Spacing.xl,
+    paddingBottom: 34,
+  },
+  modalTitle: { fontSize: 18, fontWeight: '800' },
+  catalogWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  catalogChip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: Radius.pill, borderWidth: 1 },
+  scannedRow: { paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth },
+  tripleRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
+});

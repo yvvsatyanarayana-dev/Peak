@@ -1,0 +1,830 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Alert,
+  AppState,
+  Image,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
+import {
+  ArrowRight,
+  Bell,
+  BookOpen,
+  Check,
+  DatabaseBackup,
+  KeyRound,
+  Moon,
+  ShieldCheck,
+  Smartphone,
+  Sun,
+  Trash2,
+  Upload,
+  Volume2,
+  X,
+} from 'lucide-react-native';
+import { useFocusLock } from '@/context/FocusLockContext';
+import { Card } from '@/components/ui/Card';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { SectionHeader, ToggleRow } from '@/components/ui/ToggleRow';
+import { BentoPageHero } from '@/components/ui/BentoPageHero';
+import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel } from '@/components/ui/HudPrimitives';
+import { FocusLockNative } from '@/modules/focuslock-blocker/src';
+import { buildBackupJson, parseBackupJson, pickTextFile, shareTextFile } from '@/services/exportService';
+import { promptBiometricAuth, verifyPinWithGuard } from '@/services/authGuard';
+import {
+  NOTIFICATION_SOUND_OPTIONS,
+  NotificationSoundId,
+  sendTestNotification,
+} from '@/services/notificationService';
+import { hashPin } from '@/utils/crypto';
+import { Radius, Spacing, ThemeMode } from '@/constants/theme';
+
+export default function SettingsScreen() {
+  const router = useRouter();
+  const {
+    theme,
+    db,
+    updateSettings,
+    restoreSnapshot,
+    resetAllData,
+    hapticTap,
+  } = useFocusLock();
+
+  const [pinInput, setPinInput] = useState('');
+  const [backupPass, setBackupPass] = useState('');
+  const [goalInput, setGoalInput] = useState(String(db.settings.dailyGoalMinutes));
+  const [ratioFocus, setRatioFocus] = useState(String(db.settings.earnRatioFocusMin));
+  const [ratioReward, setRatioReward] = useState(String(db.settings.earnRatioRewardMin));
+  const [bankCapInput, setBankCapInput] = useState(String(db.settings.focusBankCapMin ?? 120));
+  const [personalMsg, setPersonalMsg] = useState(db.settings.personalMessage ?? '');
+  const [gatePin, setGatePin] = useState('');
+  const [unlocked, setUnlocked] = useState(
+    () => !(db.settings.biometricLockEnabled || (db.settings.parentModeEnabled && !!db.settings.pinHash))
+  );
+  const autoPromptedRef = useRef(false);
+  const [perms, setPerms] = useState(() => FocusLockNative.getPermissionStatus());
+
+  // Immediately pop up native Android/iOS fingerprint dialog on mount (no extra tap!)
+  useEffect(() => {
+    if (unlocked || !db.settings.biometricLockEnabled || autoPromptedRef.current) return;
+    autoPromptedRef.current = true;
+    const t = setTimeout(() => {
+      promptBiometricAuth('Unlock Peak Settings')
+        .then((res) => {
+          if (res.ok) {
+            hapticTap('success');
+            setUnlocked(true);
+          }
+        })
+        .catch(() => {});
+    }, 120);
+    return () => clearTimeout(t);
+  }, [unlocked, db.settings.biometricLockEnabled, hapticTap]);
+
+  // Refresh live Android permission status only when returning to Settings
+  // (avoids synchronous native bridge calls on every keystroke/re-render)
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        setPerms(FocusLockNative.getPermissionStatus());
+      }
+    });
+    return () => sub.remove();
+  }, []);
+
+  const handleSavePin = async () => {
+    const clean = pinInput.trim();
+    if (!/^\d{4,12}$/.test(clean)) {
+      Alert.alert('Invalid PIN', 'Enter 4 to 12 digits for Partner PIN.');
+      return;
+    }
+    const allSame = /^(\d)\1+$/.test(clean);
+    const weakSeq = new Set(['0123', '1234', '2345', '3456', '4567', '5678', '6789', '9876', '4321', '123456', '654321']);
+    if (allSame || weakSeq.has(clean)) {
+      Alert.alert('Weak PIN', 'Avoid easy PINs like 0000 or 1234. Choose a stronger PIN.');
+      return;
+    }
+    const hashed = await hashPin(clean);
+    updateSettings({ pinHash: hashed });
+    setPinInput('');
+    hapticTap('success');
+    Alert.alert('Partner PIN Set', 'Saved with v3 salted encryption on your phone.');
+  };
+
+  const handleBackup = async () => {
+    try {
+      const json = await buildBackupJson(db, backupPass.trim() || undefined);
+      await shareTextFile(
+        `peak-backup-${Date.now()}.json`,
+        json,
+        'application/json'
+      );
+      hapticTap('success');
+    } catch {
+      Alert.alert('Backup Error', 'Failed to create backup file.');
+    }
+  };
+
+  const handleRestore = async () => {
+    try {
+      const raw = await pickTextFile();
+      if (!raw) return;
+      const parsed = await parseBackupJson(raw, backupPass.trim() || undefined);
+      await restoreSnapshot(parsed);
+      Alert.alert('Restore Complete', 'Your Peak database has been restored offline.');
+    } catch (e) {
+      Alert.alert('Restore Failed', e instanceof Error ? e.message : 'Invalid backup file.');
+    }
+  };
+
+  const handleReset = () => {
+    Alert.alert(
+      'Reset All Data?',
+      'This deletes all apps, schedules, sessions, streaks, and stats from this device.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Reset Everything',
+          style: 'destructive',
+          onPress: () => resetAllData(),
+        },
+      ]
+    );
+  };
+
+  const handleUnlockBiometric = async () => {
+    const res = await promptBiometricAuth('Unlock Peak Settings');
+    if (res.ok) {
+      hapticTap('success');
+      setUnlocked(true);
+    } else if (res.reason) {
+      Alert.alert('Authentication Failed', res.reason);
+    }
+  };
+
+  const handleUnlockPin = async () => {
+    if (!db.settings.pinHash) return;
+    const res = await verifyPinWithGuard(gatePin.trim(), db.settings.pinHash);
+    if (res.ok) {
+      hapticTap('success');
+      setGatePin('');
+      setUnlocked(true);
+    } else {
+      hapticTap('error');
+      Alert.alert('Access Denied', res.reason ?? 'Enter the correct Partner PIN to open Settings.');
+    }
+  };
+
+  if (!unlocked) {
+    return (
+      <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg, justifyContent: 'center', padding: 20 }]}>
+        <Card style={{ gap: 12, padding: 20 }}>
+          <IndexLabel index="LOCK" label="SETTINGS PROTECTED" />
+          <Text style={{ color: theme.text, fontSize: 22, fontWeight: '900' }}>
+            Verify to Continue
+          </Text>
+          <Text style={{ color: theme.textSecondary, fontSize: 13 }}>
+            {db.settings.biometricLockEnabled
+              ? 'Biometric lock is enabled for Settings.'
+              : 'Parent Mode requires your Partner PIN.'}
+          </Text>
+          {db.settings.biometricLockEnabled && (
+            <Button
+              title="Unlock with Fingerprint"
+              fullWidth
+              onPress={handleUnlockBiometric}
+            />
+          )}
+          {db.settings.pinHash && (
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+              <TextInput
+                value={gatePin}
+                onChangeText={setGatePin}
+                placeholder="Enter Partner PIN"
+                placeholderTextColor={theme.textMuted}
+                secureTextEntry
+                keyboardType="number-pad"
+                style={[styles.input, { flex: 1, backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border }]}
+              />
+              <Button title="Unlock" compact onPress={handleUnlockPin} />
+            </View>
+          )}
+          <Button title="Go Back" variant="secondary" fullWidth onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))} />
+        </Card>
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
+      <GlassAmbientBackdrop />
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        showsVerticalScrollIndicator={false}
+        removeClippedSubviews={Platform.OS === 'android'}
+      >
+        <View style={styles.header}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <Image
+              source={require('../assets/images/icon.png')}
+              style={{ width: 32, height: 32, borderRadius: 9 }}
+            />
+            <View>
+              <IndexLabel index="SYS" label="CONFIGURATION" />
+              <Text style={[styles.title, { color: theme.text, marginTop: 2 }]}>SETTINGS</Text>
+            </View>
+          </View>
+          <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))} style={[styles.closeBtn, { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border }]}>
+            <X size={18} color={theme.text} />
+          </Pressable>
+        </View>
+
+        <BentoPageHero
+          index="SYS"
+          eyebrow="CONFIGURATION"
+          pillText={FocusLockNative.isAvailable() ? 'ACTIVE' : 'STANDBY'}
+          headline={db.settings.theme.toUpperCase()}
+          subtitle={`Goal ${db.settings.dailyGoalMinutes}m · ${db.settings.earnRatioFocusMin}:${db.settings.earnRatioRewardMin} earn ratio`}
+          inverted={FocusLockNative.isAvailable()}
+          stats={[
+            { label: 'ENGINE', value: FocusLockNative.isAvailable() ? 'ON' : 'OFF' },
+            { label: 'PIN', value: db.settings.pinHash ? 'SET' : 'NONE' },
+            { label: 'HAPTICS', value: db.settings.hapticsEnabled ? 'ON' : 'OFF' },
+            { label: 'SOUNDS', value: db.settings.soundsEnabled ? 'ON' : 'OFF' },
+          ]}
+        />
+
+        {/* App Guide */}
+        <Pressable
+          onPress={() => {
+            hapticTap('light');
+            router.push('/guide' as never);
+          }}
+          style={{
+            marginTop: 10,
+            padding: 14,
+            borderRadius: Radius.lg,
+            borderWidth: 1,
+            borderColor: theme.border,
+            backgroundColor: theme.surface,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+          }}
+        >
+          <View
+            style={{
+              width: 38,
+              height: 38,
+              borderRadius: 11,
+              backgroundColor: theme.primary,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <BookOpen size={17} color={theme.primaryText} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 14, fontWeight: '800', color: theme.text }}>
+              App Guide & How-To
+            </Text>
+            <Text style={{ fontSize: 12, color: theme.textSecondary, marginTop: 2 }}>
+              Simple step-by-step instructions for every feature
+            </Text>
+          </View>
+          <ArrowRight size={17} color={theme.textMuted} />
+        </Pressable>
+
+        {/* Appearance */}
+        <SectionHeader title="Appearance" />
+        <Card>
+          <View style={styles.themeRow}>
+            {([
+              { id: 'dark', label: 'Dark', icon: Moon },
+              { id: 'light', label: 'Light', icon: Sun },
+              { id: 'system', label: 'System', icon: Smartphone },
+            ] as { id: ThemeMode; label: string; icon: typeof Moon }[]).map((opt) => {
+              const Icon = opt.icon;
+              const active = db.settings.theme === opt.id;
+              return (
+                <Pressable
+                  key={opt.id}
+                  onPress={() => {
+                    hapticTap('light');
+                    updateSettings({ theme: opt.id });
+                  }}
+                  style={[
+                    styles.themeChip,
+                    {
+                      backgroundColor: active ? theme.primary : theme.surfaceAlt,
+                      borderColor: active ? theme.primary : theme.border,
+                    },
+                  ]}
+                >
+                  <Icon size={15} color={active ? theme.primaryText : theme.textMuted} />
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: active ? theme.primaryText : theme.textSecondary }}>
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <View style={{ flexDirection: 'row', gap: 6, marginTop: 4 }}>
+            {[
+              { label: 'HAPTICS', active: db.settings.hapticsEnabled, toggle: () => updateSettings({ hapticsEnabled: !db.settings.hapticsEnabled }) },
+              { label: 'SOUNDS', active: db.settings.soundsEnabled, toggle: () => updateSettings({ soundsEnabled: !db.settings.soundsEnabled }) },
+              { label: 'INTENT', active: db.settings.intentPromptEnabled, toggle: () => updateSettings({ intentPromptEnabled: !db.settings.intentPromptEnabled }) },
+            ].map((chip) => (
+              <Pressable
+                key={chip.label}
+                onPress={() => {
+                  hapticTap('light');
+                  chip.toggle();
+                }}
+                style={[
+                  styles.prefChip,
+                  {
+                    backgroundColor: chip.active ? theme.primary : theme.surfaceAlt,
+                    borderColor: chip.active ? theme.primary : theme.border,
+                  },
+                ]}
+              >
+                <Text style={{ fontSize: 9, fontWeight: '800', letterSpacing: 0.8, color: chip.active ? theme.primaryText : theme.textSecondary }}>
+                  {chip.label} · {chip.active ? 'ON' : 'OFF'}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </Card>
+
+        {/* Notification Sound */}
+        <SectionHeader title="Notification Sound" />
+        <Card flush style={{ overflow: 'hidden' }}>
+          {NOTIFICATION_SOUND_OPTIONS.map((opt, idx) => {
+            const active = (db.settings.notificationSound ?? 'default') === opt.id;
+            return (
+              <View
+                key={opt.id}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 10,
+                  paddingVertical: 12,
+                  paddingHorizontal: 14,
+                  borderTopWidth: idx === 0 ? 0 : 1,
+                  borderTopColor: theme.border,
+                  backgroundColor: active ? theme.surfaceAlt : theme.surface,
+                }}
+              >
+                <Pressable
+                  onPress={() => {
+                    updateSettings({ notificationSound: opt.id as NotificationSoundId });
+                    hapticTap('medium');
+                  }}
+                  style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 }}
+                >
+                  <View
+                    style={{
+                      width: 30,
+                      height: 30,
+                      borderRadius: 15,
+                      borderWidth: 1,
+                      borderColor: active ? theme.primary : theme.border,
+                      backgroundColor: active ? theme.primary : theme.surface,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    {active ? (
+                      <Check size={14} color={theme.primaryText} strokeWidth={2.8} />
+                    ) : (
+                      <Bell size={13} color={theme.textMuted} strokeWidth={2} />
+                    )}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 13.5, fontWeight: active ? '900' : '700', color: theme.text }}>
+                      {opt.label}
+                    </Text>
+                    <Text style={{ fontSize: 10.5, color: theme.textMuted, marginTop: 1 }}>
+                      {opt.subtitle}
+                    </Text>
+                  </View>
+                </Pressable>
+                <Pressable
+                  accessibilityLabel={`Test ${opt.label} notification`}
+                  onPress={async () => {
+                    updateSettings({ notificationSound: opt.id as NotificationSoundId });
+                    hapticTap('light');
+                    const sent = await sendTestNotification(opt.id as NotificationSoundId);
+                    if (!sent && Platform.OS === 'web') {
+                      Alert.alert('Preview on Android', 'Install the preview APK to hear notification sounds in the Android shade.');
+                    }
+                  }}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    paddingHorizontal: 10,
+                    paddingVertical: 7,
+                    borderRadius: 8,
+                    borderWidth: 1,
+                    borderColor: theme.border,
+                    backgroundColor: theme.surface,
+                  }}
+                >
+                  <Volume2 size={13} color={theme.text} strokeWidth={2.2} />
+                  <Text style={{ fontSize: 10, fontWeight: '800', color: theme.text }}>TEST</Text>
+                </Pressable>
+              </View>
+            );
+          })}
+        </Card>
+
+        {/* Block Screen Message */}
+        <SectionHeader title="Block Screen Message" />
+        <Card>
+          <TextInput
+            value={personalMsg}
+            onChangeText={setPersonalMsg}
+            placeholder="Write a reminder shown on your Block Screen..."
+            placeholderTextColor={theme.textMuted}
+            style={[
+              styles.input,
+              {
+                backgroundColor: theme.surfaceAlt,
+                color: theme.text,
+                borderColor: theme.border,
+                marginBottom: 8,
+              },
+            ]}
+          />
+          <Button
+            title="Save Block Screen Message"
+            compact
+            fullWidth
+            onPress={() => {
+              updateSettings({ personalMessage: personalMsg.trim() || null });
+              hapticTap('success');
+              Alert.alert('Saved', 'Your message will appear on the Block Screen.');
+            }}
+          />
+        </Card>
+
+        {/* Goals & Time Wallet Ratio */}
+        <SectionHeader title="Goal & Earn-Time Ratio" />
+        <Card>
+          <View style={styles.inlineRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.lbl, { color: theme.textMuted }]}>Daily Goal (m)</Text>
+              <TextInput
+                value={goalInput}
+                onChangeText={setGoalInput}
+                keyboardType="number-pad"
+                style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border }]}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.lbl, { color: theme.textMuted }]}>Focus (m)</Text>
+              <TextInput
+                value={ratioFocus}
+                onChangeText={setRatioFocus}
+                keyboardType="number-pad"
+                style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border }]}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.lbl, { color: theme.textMuted }]}>Earns (m)</Text>
+              <TextInput
+                value={ratioReward}
+                onChangeText={setRatioReward}
+                keyboardType="number-pad"
+                style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border }]}
+              />
+            </View>
+          </View>
+          <Button
+            title="Save Goal & Ratio"
+            compact
+            fullWidth
+            style={{ marginTop: 10 }}
+            onPress={() => {
+              updateSettings({
+                dailyGoalMinutes: Math.max(10, parseInt(goalInput, 10) || 120),
+                earnRatioFocusMin: Math.max(5, parseInt(ratioFocus, 10) || 30),
+                earnRatioRewardMin: Math.max(1, parseInt(ratioReward, 10) || 5),
+                focusBankCapMin: Math.max(15, parseInt(bankCapInput, 10) || 120),
+              });
+              hapticTap('success');
+            }}
+          />
+        </Card>
+
+        {/* Focus Bank (Rollover Rewards) */}
+        <SectionHeader title="Focus Bank (Rollover Rewards)" />
+        <Card style={{ gap: 10 }}>
+          <ToggleRow
+            title="Save unused reward minutes"
+            subtitle={
+              db.settings.focusBankEnabled
+                ? `Banked: ${db.settings.focusBankBalanceMin || 0}m / ${db.settings.focusBankCapMin ?? 120}m cap`
+                : 'Off (strict mode — unused minutes expire at midnight)'
+            }
+            value={Boolean(db.settings.focusBankEnabled)}
+            onToggle={(v) => {
+              updateSettings({ focusBankEnabled: v });
+              hapticTap('light');
+            }}
+          />
+          {db.settings.focusBankEnabled && (
+            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+              <Text style={{ fontSize: 11, fontWeight: '700', color: theme.textSecondary, flex: 1 }}>
+                Max Bank Cap (minutes)
+              </Text>
+              <TextInput
+                value={bankCapInput}
+                onChangeText={setBankCapInput}
+                keyboardType="number-pad"
+                style={[
+                  styles.input,
+                  { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border, width: 78 },
+                ]}
+              />
+              <Button
+                title="Save"
+                compact
+                onPress={() => {
+                  updateSettings({ focusBankCapMin: Math.max(15, parseInt(bankCapInput, 10) || 120) });
+                  hapticTap('success');
+                }}
+              />
+            </View>
+          )}
+        </Card>
+
+        {/* Partner PIN */}
+        <SectionHeader title="Partner PIN" />
+        <Card>
+          <View style={styles.rowBetween}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <KeyRound size={16} color={theme.accent} />
+              <Text style={{ color: theme.text, fontWeight: '700', fontSize: 14 }}>
+                {db.settings.pinHash ? 'Partner PIN Active' : 'No Partner PIN Set'}
+              </Text>
+            </View>
+            {db.settings.pinHash && (
+              <Pressable onPress={() => updateSettings({ pinHash: null })}>
+                <Text style={{ color: theme.danger, fontSize: 12, fontWeight: '700' }}>Remove</Text>
+              </Pressable>
+            )}
+          </View>
+          <View style={[styles.inlineRow, { marginTop: 10 }]}>
+            <TextInput
+              value={pinInput}
+              onChangeText={setPinInput}
+              secureTextEntry
+              keyboardType="number-pad"
+              placeholder="New 4+ digit PIN"
+              placeholderTextColor={theme.textMuted}
+              style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border, flex: 1 }]}
+            />
+            <Button title="Set PIN" compact onPress={handleSavePin} />
+          </View>
+        </Card>
+
+        {/* Offline Encrypted Backup & Restore */}
+        <SectionHeader title="Backup & Restore" />
+        <Card>
+          <Text style={[styles.lbl, { color: theme.textMuted }]}>
+            Optional passphrase (encrypts backup file offline)
+          </Text>
+          <TextInput
+            value={backupPass}
+            onChangeText={setBackupPass}
+            secureTextEntry
+            placeholder="Optional password to lock your backup"
+            placeholderTextColor={theme.textMuted}
+            style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border, marginBottom: 10 }]}
+          />
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Button
+              title="Backup"
+              compact
+              icon={<DatabaseBackup size={14} color={theme.primaryText} />}
+              onPress={handleBackup}
+              style={{ flex: 1 }}
+            />
+            <Button
+              title="Restore"
+              variant="secondary"
+              compact
+              icon={<Upload size={14} color={theme.text} />}
+              onPress={handleRestore}
+              style={{ flex: 1 }}
+            />
+          </View>
+        </Card>
+
+        {/* Android Native & Uninstall Protection */}
+        <SectionHeader title="Protection Engine" />
+        <Card>
+          <DotGridBackdrop spacing={14} opacity={0.45} />
+          <View style={styles.rowBetween}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <ShieldCheck size={18} color={FocusLockNative.isAvailable() ? theme.emerald : theme.amber} />
+              <Text style={{ color: theme.text, fontWeight: '700', fontSize: 14 }}>
+                Offline Blocking Engine
+              </Text>
+            </View>
+            <Badge
+              label={FocusLockNative.isAvailable() ? 'ACTIVE' : 'STANDBY'}
+              tone={FocusLockNative.isAvailable() ? 'emerald' : 'muted'}
+            />
+          </View>
+          <View style={{ marginTop: 12, gap: 6 }}>
+            {(() => {
+              const rows: {
+                key: 'accessibility' | 'usageStats' | 'overlay' | 'notificationListener' | 'battery' | 'dnd' | 'deviceAdmin' | 'appInfo';
+                label: string;
+                ok?: boolean;
+              }[] = [
+                { key: 'accessibility', label: 'Accessibility (App Blocker)', ok: perms.accessibility },
+                { key: 'usageStats', label: 'Usage Access (Daily Limits)', ok: perms.usageStats },
+                { key: 'overlay', label: 'Display Over Apps (Block Screen)', ok: perms.overlay },
+                { key: 'notificationListener', label: 'Notification Access (Vault)', ok: perms.notificationListener },
+                { key: 'battery', label: 'Battery Unrestricted (Keep Alive)', ok: perms.batteryUnrestricted },
+                { key: 'dnd', label: 'Do Not Disturb Access (Auto-Silence)', ok: perms.dndAccess },
+                { key: 'deviceAdmin', label: 'Device Admin (Uninstall Guard)', ok: perms.deviceAdmin },
+                { key: 'appInfo', label: 'App Info (Samsung Restricted Settings)' },
+              ];
+              return rows.map((row) => (
+                <Pressable
+                  key={row.key}
+                  onPress={() => {
+                    hapticTap('light');
+                    FocusLockNative.openPermissionSettings(row.key);
+                  }}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    paddingVertical: 10,
+                    paddingHorizontal: 12,
+                    borderRadius: 10,
+                    borderWidth: 1,
+                    borderColor: theme.border,
+                    backgroundColor: theme.surfaceAlt,
+                  }}
+                >
+                  <Text style={{ color: theme.text, fontSize: 12, fontWeight: '700' }}>
+                    {row.label}
+                  </Text>
+                  <Text
+                    style={{
+                      color: row.ok ? theme.emerald : theme.textMuted,
+                      fontSize: 11,
+                      fontWeight: '800',
+                    }}
+                  >
+                    {row.ok === undefined ? 'OPEN →' : row.ok ? 'ON' : 'TURN ON →'}
+                  </Text>
+                </Pressable>
+              ));
+            })()}
+          </View>
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+            <Pressable
+              onPress={() => {
+                hapticTap('light');
+                const next = !db.settings.autoDndEnabled;
+                if (next && !perms.dndAccess) {
+                  FocusLockNative.openPermissionSettings('dnd');
+                }
+                updateSettings({ autoDndEnabled: next });
+              }}
+              style={{
+                flex: 1,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                paddingVertical: 11,
+                paddingHorizontal: 12,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: db.settings.autoDndEnabled ? theme.primary : theme.border,
+                backgroundColor: db.settings.autoDndEnabled ? theme.primary : theme.surfaceAlt,
+              }}
+            >
+              <View style={{ flex: 1, paddingRight: 8 }}>
+                <Text
+                  style={{
+                    color: db.settings.autoDndEnabled ? theme.primaryText : theme.text,
+                    fontSize: 12,
+                    fontWeight: '800',
+                  }}
+                >
+                  Auto-DND During Focus
+                </Text>
+                <Text
+                  style={{
+                    color: db.settings.autoDndEnabled ? theme.primaryText : theme.textMuted,
+                    fontSize: 10,
+                    marginTop: 2,
+                    opacity: db.settings.autoDndEnabled ? 0.75 : 1,
+                  }}
+                >
+                  Silences alerts &amp; restores sound mode when focus ends
+                </Text>
+              </View>
+              <Text
+                style={{
+                  color: db.settings.autoDndEnabled ? theme.primaryText : theme.textMuted,
+                  fontSize: 11,
+                  fontWeight: '900',
+                }}
+              >
+                {db.settings.autoDndEnabled ? 'ON' : 'OFF'}
+              </Text>
+            </Pressable>
+          </View>
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+            <Button
+              title="Run Setup Wizard"
+              variant="secondary"
+              compact
+              onPress={() => router.push('/onboarding')}
+              style={{ flex: 1 }}
+            />
+          </View>
+        </Card>
+
+        {/* Danger Zone */}
+        <SectionHeader title="Danger Zone" />
+        <Card borderColor="rgba(239,68,68,0.3)">
+          <Button
+            title="Reset All Local Data"
+            variant="danger"
+            fullWidth
+            icon={<Trash2 size={16} color="#fff" />}
+            onPress={handleReset}
+          />
+        </Card>
+
+        <View style={{ marginTop: 18, alignItems: 'center', gap: 4 }}>
+          <Text style={{ fontSize: 9, fontWeight: '800', letterSpacing: 1.4, color: theme.textMuted }}>
+            PEAK · VERSION 1.0
+          </Text>
+          <Text style={{ fontSize: 9, fontWeight: '700', letterSpacing: 1.0, color: theme.textMuted }}>
+            PRIVATE · ON-DEVICE · CALLS & SMS ALWAYS ALLOWED
+          </Text>
+        </View>
+
+        <View style={{ height: 48 }} />
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1 },
+  scroll: { paddingHorizontal: Spacing.md, paddingTop: Spacing.sm },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4, paddingHorizontal: 2 },
+  title: { fontSize: 20, fontWeight: '900', letterSpacing: 2.2 },
+  closeBtn: { width: 40, height: 40, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  themeRow: { flexDirection: 'row', gap: 8, marginBottom: 8 },
+  prefChip: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 9,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  themeChip: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+  },
+  inlineRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  lbl: { fontSize: 11, fontWeight: '600', marginBottom: 4 },
+  input: {
+    height: 42,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    fontSize: 14,
+  },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+});

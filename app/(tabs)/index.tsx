@@ -1,31 +1,1077 @@
-import { StyleSheet } from 'react-native';
+import React, { useMemo } from 'react';
+import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
+import {
+  ArrowUpRight,
+  BatteryCharging,
+  BellOff,
+  BookOpen,
+  CheckCircle2,
+  Circle,
+  Headphones,
+  Lock,
+  Moon,
+  Play,
+  QrCode,
+  Settings,
+  Square,
+  Sun,
+  Zap,
+} from 'lucide-react-native';
+import { useFocusLock, useFocusStats } from '@/context/FocusLockContext';
+import { Card } from '@/components/ui/Card';
+import { QuickCaptureModal } from '@/components/ui/QuickCaptureModal';
+import { PeakHeroCard } from '@/components/ui/PeakHeroCard';
+import { MotionView } from '@/components/ui/MotionView';
+import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel, PulseDot, SegmentedMeter } from '@/components/ui/HudPrimitives';
+import { ActivityFeed } from '@/components/ui/ActivityFeed';
+import { FocusDuelTicket } from '@/components/ui/FocusDuelTicket';
+import { MicroSparkline } from '@/components/ui/MicroSparkline';
+import { LiveRuleMatrix } from '@/components/ui/LiveRuleMatrix';
+import { Radius, Spacing } from '@/constants/theme';
+import { daysUntilDate, formatClock, formatMinutesCompact, formatRemainingMs, todayKey } from '@/utils/time';
 
-import EditScreenInfo from '@/components/EditScreenInfo';
-import { Text, View } from '@/components/Themed';
+export default function HomeScreen() {
+  const [captureOpen, setCaptureOpen] = React.useState(false);
+  const [intentDraft, setIntentDraft] = React.useState('');
+  const [editingIntent, setEditingIntent] = React.useState(false);
+  const router = useRouter();
+  const {
+    theme,
+    db,
+    timer,
+    env,
+    nowMs,
+    startQuickBlock,
+    stopQuickBlock,
+    startFocusSession,
+    updateSettings,
+    toggleTask,
+    hapticTap,
+  } = useFocusLock();
+  const stats = useFocusStats();
 
-export default function TabOneScreen() {
+  const isQuickActive =
+    db.settings.quickBlockActive && !!db.settings.quickBlockUntil && db.settings.quickBlockUntil > nowMs;
+  const isLockdown =
+    db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
+
+  const goalProgress = Math.min(1, stats.todayFocusSec / Math.max(60, db.settings.dailyGoalMinutes * 60));
+  const timerProgress = timer.isRunning
+    ? 1 - timer.remainingSec / Math.max(1, timer.totalSec)
+    : goalProgress;
+  const walletProgress = Math.min(
+    1,
+    db.settings.walletBalanceSec / Math.max(60, db.settings.dailyWalletCapMin * 60)
+  );
+  const examCountdown = useMemo(() => {
+    if (!db.settings.examDate) return null;
+    const daysLeft = daysUntilDate(db.settings.examDate);
+    if (daysLeft === null || daysLeft < 0) return null;
+    const ramp = daysLeft <= 7 ? 60 : daysLeft <= 14 ? 30 : daysLeft <= 30 ? 15 : 0;
+    return { daysLeft, ramp };
+  }, [db.settings.examDate]);
+  const enabledCount = useMemo(
+    () => db.blockedItems.filter((i) => i.isEnabled && !i.isWhitelisted).length,
+    [db.blockedItems]
+  );
+  const activeHero = isQuickActive || timer.isRunning;
+  const nextTask = useMemo(() => db.tasks.find((t) => !t.done) ?? null, [db.tasks]);
+
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Tab One</Text>
-      <View style={styles.separator} lightColor="#eee" darkColor="rgba(255,255,255,0.1)" />
-      <EditScreenInfo path="app/(tabs)/index.tsx" />
-    </View>
+    <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
+      <GlassAmbientBackdrop />
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        showsVerticalScrollIndicator={false}
+        removeClippedSubviews={Platform.OS === 'android'}
+      >
+        {/* Minimal Editorial Top Header */}
+        <View style={styles.topBar}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, paddingRight: 8 }}>
+            <View
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: 11,
+                borderWidth: 1,
+                borderColor: theme.isDark ? '#2E2E36' : '#D4D4D8',
+                backgroundColor: '#000000',
+                alignItems: 'center',
+                justifyContent: 'center',
+                overflow: 'hidden',
+              }}
+            >
+              <Image
+                source={require('../../assets/images/icon.png')}
+                style={{ width: 32, height: 32 }}
+                resizeMode="contain"
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.wordmark, { color: theme.text }]}>PEAK</Text>
+              <View style={styles.statusRow}>
+                <PulseDot
+                  size={6}
+                  active={activeHero || isLockdown}
+                  color={
+                    isLockdown
+                      ? theme.danger
+                      : activeHero
+                      ? theme.text
+                      : theme.textMuted
+                  }
+                />
+                <Text style={[styles.metaLabel, { color: theme.textMuted }]} numberOfLines={1}>
+                  {new Date(nowMs).toLocaleTimeString([], { hour12: true, hour: 'numeric', minute: '2-digit' })} · {env.nativeBridgeAvailable ? 'LIVE' : 'OFFLINE'}
+                </Text>
+              </View>
+            </View>
+          </View>
+          <View style={styles.topActions}>
+            <Pressable
+              onPress={() => {
+                hapticTap('light');
+                updateSettings({ theme: theme.isDark ? 'light' : 'dark' });
+              }}
+              style={[styles.squareBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
+            >
+              {theme.isDark ? (
+                <Sun size={16} color={theme.textSecondary} />
+              ) : (
+                <Moon size={16} color={theme.textSecondary} />
+              )}
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                hapticTap('light');
+                router.push({ pathname: '/(tabs)/block', params: { tab: 'vault' } });
+              }}
+              style={[styles.squareBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
+            >
+              <BellOff size={16} color={stats.pendingVaultCount > 0 ? theme.text : theme.textMuted} />
+              {stats.pendingVaultCount > 0 && (
+                <View style={[styles.badgeDot, { backgroundColor: theme.primary }]}>
+                  <Text style={[styles.badgeDotTxt, { color: theme.primaryText }]}>
+                    {stats.pendingVaultCount}
+                  </Text>
+                </View>
+              )}
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                hapticTap('light');
+                router.push('/guide' as never);
+              }}
+              style={[styles.squareBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
+            >
+              <BookOpen size={16} color={theme.textSecondary} />
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                hapticTap('light');
+                router.push('/settings');
+              }}
+              style={[styles.squareBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
+            >
+              <Settings size={16} color={theme.textSecondary} />
+            </Pressable>
+          </View>
+        </View>
+
+        {/* Onboarding Setup Strip */}
+        {!db.settings.onboardingDone && (
+          <Card
+            onPress={() => router.push('/onboarding')}
+            style={{ marginBottom: 8, paddingVertical: 14 }}
+            borderColor={theme.borderStrong}
+          >
+            <View style={styles.rowBetween}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.micro, { color: theme.textMuted }]}>SETUP REQUIRED</Text>
+                <Text style={[styles.stripTitle, { color: theme.text }]}>
+                  Configure daily goal & Android permissions
+                </Text>
+              </View>
+              <ArrowUpRight size={18} color={theme.text} />
+            </View>
+          </Card>
+        )}
+
+        {/* BENTO ROW 1: Signature Peak Architectural Hero Instrument */}
+        <PeakHeroCard
+          activeHero={activeHero}
+          isLockdown={isLockdown}
+          statusLabel={
+            isLockdown
+              ? 'LOCKDOWN'
+              : timer.isRunning
+              ? timer.phase === 'focus'
+                ? 'DEEP FOCUS'
+                : 'BREAK'
+              : isQuickActive
+              ? 'QUICK BLOCK'
+              : 'SHIELD'
+          }
+          clockText={
+            isLockdown
+              ? formatRemainingMs(db.settings.lockdownUntil, nowMs)
+              : timer.isRunning
+              ? formatClock(timer.remainingSec)
+              : isQuickActive
+              ? formatRemainingMs(db.settings.quickBlockUntil, nowMs)
+              : formatMinutesCompact(stats.todayFocusMin)
+          }
+          subText={
+            isLockdown
+              ? 'Rules locked until expiry'
+              : timer.isRunning
+              ? timer.label
+              : `${stats.todayDeflected} deflected today`
+          }
+          progress={timerProgress}
+          goalMinutes={db.settings.dailyGoalMinutes}
+          enabledRules={enabledCount}
+          streakDays={db.streak.current}
+          level={stats.level}
+          onPressGoal={() => router.push('/(tabs)/stats')}
+        />
+
+        {/* BENTO ROW 1.5: Daily Intent Check-In (Morning Top 1) */}
+        {(() => {
+          const today = todayKey();
+          const hasTodayIntent =
+            db.settings.dailyIntentDate === today && !!db.settings.dailyIntentText?.trim();
+          const showInput = !hasTodayIntent || editingIntent;
+          return (
+            <Card flush style={{ marginTop: 8, overflow: 'hidden' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'stretch' }}>
+                <View
+                  style={{
+                    width: 44,
+                    borderRightWidth: 1,
+                    borderRightColor: theme.border,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: hasTodayIntent && !editingIntent ? theme.primary : theme.surfaceAlt,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: '900',
+                      fontVariant: ['tabular-nums'],
+                      color: hasTodayIntent && !editingIntent ? theme.primaryText : theme.textMuted,
+                    }}
+                  >
+                    01
+                  </Text>
+                </View>
+                <View style={{ flex: 1, paddingVertical: 11, paddingHorizontal: 13 }}>
+                  <View style={styles.rowBetween}>
+                    <Text style={{ fontSize: 9, fontWeight: '800', letterSpacing: 1.3, color: theme.textMuted }}>
+                      TOP 1 WIN TODAY
+                    </Text>
+                    {hasTodayIntent && !editingIntent && (
+                      <Pressable
+                        onPress={() => {
+                          setIntentDraft(db.settings.dailyIntentText ?? '');
+                          setEditingIntent(true);
+                        }}
+                      >
+                        <Text style={{ fontSize: 10, fontWeight: '800', color: theme.textMuted }}>
+                          EDIT
+                        </Text>
+                      </Pressable>
+                    )}
+                  </View>
+                  {showInput ? (
+                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 7 }}>
+                      <TextInput
+                        value={intentDraft}
+                        onChangeText={setIntentDraft}
+                        placeholder="ONE thing that makes today a win..."
+                        placeholderTextColor={theme.textMuted}
+                        style={{
+                          flex: 1,
+                          height: 36,
+                          borderRadius: 9,
+                          borderWidth: 1,
+                          borderColor: theme.border,
+                          backgroundColor: theme.surfaceAlt,
+                          color: theme.text,
+                          paddingHorizontal: 10,
+                          fontSize: 12,
+                        }}
+                      />
+                      <Pressable
+                        onPress={() => {
+                          const clean = intentDraft.trim();
+                          if (!clean) return;
+                          updateSettings({ dailyIntentText: clean, dailyIntentDate: today });
+                          setIntentDraft('');
+                          setEditingIntent(false);
+                          hapticTap('success');
+                        }}
+                        style={{
+                          paddingHorizontal: 12,
+                          height: 36,
+                          borderRadius: 9,
+                          backgroundColor: theme.primary,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: theme.primaryText }}>
+                          PIN
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : (
+                    <Text style={{ color: theme.text, fontSize: 14, fontWeight: '800', marginTop: 5 }}>
+                      {db.settings.dailyIntentText}
+                    </Text>
+                  )}
+                </View>
+              </View>
+            </Card>
+          );
+        })()}
+
+        {/* BENTO ROW 2: Recessed Quick Block Instrument Well */}
+        <View
+          style={[
+            styles.instrumentWell,
+            {
+              backgroundColor: theme.isDark ? '#0D0D10' : '#EAEAEF',
+              borderColor: theme.border,
+              marginTop: 8,
+            },
+          ]}
+        >
+          {isQuickActive ? (
+            <Pressable
+              onPress={() => (isLockdown ? router.push('/block-screen') : stopQuickBlock())}
+              style={[
+                styles.stopStrip,
+                {
+                  backgroundColor: isLockdown ? theme.dangerSoft : theme.primary,
+                  borderColor: isLockdown ? theme.danger : theme.primary,
+                },
+              ]}
+            >
+              {isLockdown ? (
+                <Lock size={14} color={theme.danger} />
+              ) : (
+                <Square size={12} color={theme.primaryText} />
+              )}
+              <Text style={[styles.stopTxt, { color: isLockdown ? theme.danger : theme.primaryText }]}>
+                {isLockdown ? 'LOCKED · VIEW SHIELD' : 'STOP QUICK BLOCK'}
+              </Text>
+            </Pressable>
+          ) : (
+            <>
+              {[15, 30, 60].map((m) => (
+                <Pressable
+                  key={m}
+                  onPress={() => startQuickBlock(m)}
+                  style={({ pressed }) => [
+                    styles.wellKey,
+                    {
+                      backgroundColor: pressed ? theme.surfacePressed : theme.surface,
+                      borderColor: theme.borderStrong,
+                    },
+                  ]}
+                >
+                  <Zap size={11} color={theme.text} />
+                  <Text style={[styles.quickTxt, { color: theme.text }]}>{m}M</Text>
+                </Pressable>
+              ))}
+              <Pressable
+                onPress={() => router.push('/(tabs)/rules')}
+                style={({ pressed }) => [
+                  styles.wellKey,
+                  {
+                    backgroundColor: pressed ? theme.surfacePressed : theme.primary,
+                    borderColor: theme.primary,
+                  },
+                ]}
+              >
+                <Lock size={11} color={theme.primaryText} />
+                <Text style={[styles.quickTxt, { color: theme.primaryText }]}>LOCK</Text>
+              </Pressable>
+            </>
+          )}
+        </View>
+
+        {/* BENTO ROW 2B: Ruled Focus Profile Switcher (100% from SQLite db.profiles) */}
+        <View
+          style={{
+            marginTop: 8,
+            flexDirection: 'row',
+            borderRadius: 14,
+            borderWidth: 1,
+            borderColor: theme.border,
+            backgroundColor: theme.border,
+            overflow: 'hidden',
+            gap: 1,
+          }}
+        >
+          {db.profiles.slice(0, 4).map((p) => {
+            const active = db.settings.activeProfileId === p.id;
+            return (
+              <Pressable
+                key={p.id}
+                onPress={() => {
+                  hapticTap('light');
+                  updateSettings({ activeProfileId: active ? null : p.id });
+                }}
+                style={{
+                  flex: 1,
+                  height: 38,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: active ? theme.primary : theme.surface,
+                }}
+              >
+                <Text
+                  style={[
+                    styles.quickTxt,
+                    {
+                      fontSize: 9.5,
+                      letterSpacing: 1.0,
+                      color: active ? theme.primaryText : theme.textSecondary,
+                    },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {p.name.toUpperCase()}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {/* BENTO ROW 2C: Ruled 1×3 Instant Focus Session Launchers */}
+        {!timer.isRunning && (
+          <View
+            style={{
+              marginTop: 8,
+              flexDirection: 'row',
+              borderRadius: 14,
+              borderWidth: 1,
+              borderColor: theme.border,
+              backgroundColor: theme.border,
+              overflow: 'hidden',
+              gap: 1,
+            }}
+          >
+            {[
+              { min: 25, label: '25M POMO' },
+              { min: 45, label: '45M DEEP' },
+              { min: 90, label: '90M MONK' },
+            ].map((p) => (
+              <Pressable
+                key={p.min}
+                onPress={() => {
+                  startFocusSession({
+                    label: p.label,
+                    mode: p.min === 25 ? 'pomodoro' : 'custom',
+                    focusMin: p.min,
+                    breakMin: 5,
+                    cyclesTarget: p.min === 25 ? 4 : 1,
+                  });
+                  router.push('/(tabs)/focus');
+                }}
+                style={({ pressed }) => ({
+                  flex: 1,
+                  height: 40,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 5,
+                  backgroundColor: pressed ? theme.surfacePressed : theme.surface,
+                })}
+              >
+                <Play size={10} color={theme.text} />
+                <Text style={[styles.quickTxt, { fontSize: 9.5, letterSpacing: 0.8, color: theme.text }]}>
+                  {p.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
+
+        {/* BENTO ROW 3: Unified Ruled 3-Column Metric Strip (Internal Vertical Hairlines) */}
+        <MotionView delay={40} distance={8}>
+        <Card flush style={{ marginTop: 8, flexDirection: 'row', alignItems: 'stretch' }}>
+          <View style={styles.ruledCell}>
+            <IndexLabel index="01" label="FOCUS" />
+            <Text style={[styles.metricNum, { color: theme.text }]}>
+              {formatMinutesCompact(stats.todayFocusMin)}
+            </Text>
+          </View>
+          <View style={[styles.cellDivider, { backgroundColor: theme.border }]} />
+          <View style={styles.ruledCell}>
+            <IndexLabel index="02" label="STREAK" />
+            <Text style={[styles.metricNum, { color: theme.text }]}>{db.streak.current}D</Text>
+          </View>
+          <View style={[styles.cellDivider, { backgroundColor: theme.border }]} />
+          <View style={styles.ruledCell}>
+            <IndexLabel index="03" label="SAVED" />
+            <Text style={[styles.metricNum, { color: theme.text }]}>
+              {formatMinutesCompact(stats.totalSavedMin)}
+            </Text>
+          </View>
+        </Card>
+        </MotionView>
+
+        {/* BENTO ROW 4: Wallet (Dot Matrix) & Deflections (Contrast Tile) */}
+        <MotionView delay={65} distance={8}>
+        <View style={[styles.bentoRow, { marginTop: 8 }]}>
+          <Card style={{ flex: 1.45, justifyContent: 'space-between', minHeight: 122 }}>
+            <DotGridBackdrop spacing={12} opacity={0.75} />
+            <View style={styles.rowBetween}>
+              <IndexLabel index="04" label="WALLET" />
+              <Text style={[styles.micro, { color: theme.textSecondary }]}>
+                {db.settings.focusBankEnabled
+                  ? `BANK ${db.settings.focusBankBalanceMin || 0}M`
+                  : `${db.settings.earnRatioFocusMin}:${db.settings.earnRatioRewardMin}`}
+              </Text>
+            </View>
+            <Text style={[styles.walletNum, { color: theme.text }]}>
+              {formatClock(db.settings.walletBalanceSec)}
+            </Text>
+            <View style={{ gap: 6 }}>
+              <SegmentedMeter value={walletProgress} segments={18} height={6} />
+              {db.settings.focusBankEnabled && (db.settings.focusBankBalanceMin || 0) >= 15 && (
+                <Pressable
+                  onPress={() => {
+                    const bank = db.settings.focusBankBalanceMin || 0;
+                    const take = Math.min(15, bank);
+                    updateSettings({
+                      focusBankBalanceMin: bank - take,
+                      walletBalanceSec: (db.settings.walletBalanceSec || 0) + take * 60,
+                    });
+                    hapticTap('success');
+                  }}
+                >
+                  <Text style={{ fontSize: 9.5, fontWeight: '800', letterSpacing: 0.6, color: theme.text }}>
+                    WITHDRAW +15M FROM BANK →
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          </Card>
+
+          <Card
+            inverted={stats.todayDeflected > 0}
+            style={{ flex: 1, justifyContent: 'space-between', minHeight: 122 }}
+            onPress={() => router.push('/(tabs)/stats')}
+          >
+            <View style={styles.rowBetween}>
+              <IndexLabel index="05" label="BLOCKED" inverted={stats.todayDeflected > 0} />
+              <ArrowUpRight size={13} color={stats.todayDeflected > 0 ? theme.primaryText : theme.textMuted} />
+            </View>
+            <Text style={[styles.walletNum, { color: stats.todayDeflected > 0 ? theme.primaryText : theme.text }]}>
+              {stats.todayDeflected}
+            </Text>
+            <Text
+              style={[
+                styles.ringSub,
+                {
+                  color: stats.todayDeflected > 0 ? theme.primaryText : theme.textMuted,
+                  opacity: stats.todayDeflected > 0 ? 0.68 : 1,
+                },
+              ]}
+            >
+              today deflected
+            </Text>
+          </Card>
+        </View>
+        </MotionView>
+
+        {/* Exam Countdown Bento Tile (only when configured) */}
+        {stats.examDaysLeft !== null && stats.examDaysLeft >= 0 && db.settings.examTitle && (
+          <Card style={{ marginTop: 8 }} borderColor={theme.danger}>
+            <View style={styles.rowBetween}>
+              <View>
+                <Text style={[styles.micro, { color: theme.danger }]}>EXAM COUNTDOWN</Text>
+                <Text style={[styles.stripTitle, { color: theme.text }]}>{db.settings.examTitle}</Text>
+              </View>
+              <Text style={[styles.examNum, { color: theme.text }]}>{stats.examDaysLeft}D</Text>
+            </View>
+          </Card>
+        )}
+
+        {/* BENTO ROW 5: 7-Day Sparkline & Next Task */}
+        <View style={[styles.bentoRow, { marginTop: 8 }]}>
+          <Card
+            style={{ flex: 1.15, justifyContent: 'space-between', minHeight: 118 }}
+            onPress={() => router.push('/(tabs)/stats')}
+          >
+            <View style={[styles.rowBetween, { marginBottom: 8 }]}>
+              <IndexLabel index="06" label="7D TREND" />
+              <ArrowUpRight size={13} color={theme.textMuted} />
+            </View>
+            <MicroSparkline data={stats.weeklyDays} goalMin={db.settings.dailyGoalMinutes} />
+          </Card>
+
+          <Card
+            style={{ flex: 1, justifyContent: 'space-between', minHeight: 118 }}
+            onPress={() => {
+              if (nextTask) toggleTask(nextTask.id);
+              else router.push('/(tabs)/focus');
+            }}
+          >
+            <View style={styles.rowBetween}>
+              <IndexLabel index="07" label="NEXT TASK" />
+              {nextTask ? (
+                <Circle size={14} color={theme.textMuted} />
+              ) : (
+                <CheckCircle2 size={14} color={theme.textMuted} />
+              )}
+            </View>
+            <View>
+              <Text
+                style={{ color: theme.text, fontSize: 13, fontWeight: '700', lineHeight: 17 }}
+                numberOfLines={2}
+              >
+                {nextTask ? nextTask.title : 'Queue empty'}
+              </Text>
+              <Text style={{ color: theme.textMuted, fontSize: 10, fontWeight: '600', marginTop: 4 }}>
+                {nextTask ? 'Tap to complete' : 'Tap to add task'}
+              </Text>
+            </View>
+          </Card>
+        </View>
+
+        {/* BENTO ROW 6: Unified Ruled Primary Action Command Bar */}
+        <Card flush style={{ marginTop: 8, flexDirection: 'row', alignItems: 'stretch' }}>
+          <Pressable
+            onPress={() => router.push('/(tabs)/focus')}
+            style={({ pressed }) => ({
+              flex: 1.35,
+              minHeight: 96,
+              padding: 14,
+              justifyContent: 'space-between',
+              backgroundColor: theme.primary,
+              opacity: pressed ? 0.9 : 1,
+            })}
+          >
+            <DotGridBackdrop inverted spacing={12} opacity={0.55} />
+            <View style={styles.rowBetween}>
+              <Play size={16} color={theme.primaryText} />
+              <ArrowUpRight size={15} color={theme.primaryText} />
+            </View>
+            <View>
+              <Text style={[styles.actionTitle, { color: theme.primaryText }]}>
+                {timer.isRunning ? 'Open Timer' : 'Start Focus'}
+              </Text>
+              <Text style={[styles.actionSub, { color: theme.primaryText, opacity: 0.65 }]}>
+                Pomodoro · Audio
+              </Text>
+            </View>
+          </Pressable>
+
+          <View style={{ width: 1, backgroundColor: theme.border }} />
+
+          <Pressable
+            onPress={() => router.push('/unlock-challenge')}
+            style={({ pressed }) => ({
+              flex: 1,
+              minHeight: 96,
+              padding: 14,
+              justifyContent: 'space-between',
+              backgroundColor: pressed ? theme.surfacePressed : theme.surface,
+            })}
+          >
+            <View style={styles.rowBetween}>
+              <QrCode size={16} color={theme.text} />
+              <ArrowUpRight size={14} color={theme.textMuted} />
+            </View>
+            <View>
+              <Text style={[styles.actionTitle, { color: theme.text }]}>Real Key</Text>
+              <Text style={[styles.actionSub, { color: theme.textMuted }]}>QR · Steps</Text>
+            </View>
+          </Pressable>
+
+          <View style={{ width: 1, backgroundColor: theme.border }} />
+
+          <Pressable
+            onPress={() => router.push('/sounds')}
+            style={({ pressed }) => ({
+              flex: 0.95,
+              minHeight: 96,
+              padding: 14,
+              justifyContent: 'space-between',
+              backgroundColor: pressed ? theme.surfacePressed : theme.surface,
+            })}
+          >
+            <View style={styles.rowBetween}>
+              <Headphones size={16} color={theme.text} />
+              <ArrowUpRight size={14} color={theme.textMuted} />
+            </View>
+            <View>
+              <Text style={[styles.actionTitle, { color: theme.text }]}>Audio</Text>
+              <Text style={[styles.actionSub, { color: theme.textMuted }]}>Offline</Text>
+            </View>
+          </Pressable>
+        </Card>
+
+        {/* BENTO ROW 6: 2x2 Real-Time Shield Layer Switchboard */}
+        <LiveRuleMatrix />
+
+        {/* Pro Suite + Peak Labs Ruled Split Strip */}
+        <MotionView delay={115} distance={8}>
+        <View style={[styles.bentoRow, { marginTop: 8 }]}>
+          <Card
+            onPress={() => router.push('/pro-hub')}
+            style={{ flex: 1, paddingVertical: 14 }}
+          >
+            <View style={styles.rowBetween}>
+              <IndexLabel index="PRO" label="SUITE" />
+              <ArrowUpRight size={15} color={theme.text} />
+            </View>
+            <Text style={{ color: theme.text, fontSize: 13, fontWeight: '800', marginTop: 6 }}>
+              Projects & Health
+            </Text>
+          </Card>
+
+          <Card
+            inverted
+            onPress={() => router.push('/futuristic')}
+            style={{ flex: 1, paddingVertical: 14 }}
+          >
+            <DotGridBackdrop inverted spacing={12} opacity={0.65} />
+            <View style={styles.rowBetween}>
+              <IndexLabel index="LABS" label="TOOLS" inverted />
+              <ArrowUpRight size={15} color={theme.primaryText} />
+            </View>
+            <Text style={{ color: theme.primaryText, fontSize: 13, fontWeight: '900', marginTop: 6 }}>
+              Peak Labs
+            </Text>
+          </Card>
+        </View>
+        <Card
+          onPress={() => {
+            hapticTap('light');
+            router.push('/planner' as never);
+          }}
+          style={{ marginTop: 8, paddingVertical: 14 }}
+        >
+          <View style={styles.rowBetween}>
+            <View style={{ flex: 1, paddingRight: 8 }}>
+              <IndexLabel index="PLAN" label="TIMETABLE · TASKS" />
+              <Text style={{ color: theme.text, fontSize: 14, fontWeight: '900', marginTop: 4 }} numberOfLines={1}>
+                Study Hub · Planner
+              </Text>
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <Pressable
+                onPress={() => {
+                  hapticTap('light');
+                  setCaptureOpen(true);
+                }}
+                style={{
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                  borderRadius: 8,
+                  backgroundColor: theme.primary,
+                }}
+              >
+                <Text style={{ fontSize: 10, fontWeight: '800', color: theme.primaryText }}>
+                  + CAPTURE
+                </Text>
+              </Pressable>
+              <ArrowUpRight size={16} color={theme.textSecondary} />
+            </View>
+          </View>
+        </Card>
+        <QuickCaptureModal visible={captureOpen} onClose={() => setCaptureOpen(false)} />
+        </MotionView>
+
+        {/* Exam / Deadline Countdown Lock */}
+        {examCountdown && (
+          <Card
+            inverted
+            onPress={() => router.push('/planner')}
+            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}
+          >
+            <View style={{ flex: 1, gap: 2 }}>
+              <IndexLabel index="EXAM" label="COUNTDOWN LOCK" inverted />
+              <Text style={{ fontSize: 15, fontWeight: '900', color: theme.primaryText, marginTop: 2 }} numberOfLines={1}>
+                {db.settings.examTitle || 'Target Deadline'}
+              </Text>
+              <Text style={{ fontSize: 10.5, fontWeight: '600', color: theme.primaryText, opacity: 0.78 }}>
+                {examCountdown.ramp > 0
+                  ? `Auto ramp: +${examCountdown.ramp}m/day recommended · ${db.settings.examDate}`
+                  : db.settings.examDate}
+              </Text>
+            </View>
+            <View style={{ alignItems: 'flex-end', paddingLeft: 12 }}>
+              <Text style={{ fontSize: 30, fontWeight: '900', color: theme.primaryText, fontVariant: ['tabular-nums'], lineHeight: 32 }}>
+                {examCountdown.daysLeft}
+              </Text>
+              <Text style={{ fontSize: 8.5, fontWeight: '800', letterSpacing: 1, color: theme.primaryText, opacity: 0.75 }}>
+                {examCountdown.daysLeft === 1 ? 'DAY LEFT' : 'DAYS LEFT'}
+              </Text>
+            </View>
+          </Card>
+        )}
+
+        {/* BENTO ROW 7: Live Activity Log */}
+        <ActivityFeed limit={4} />
+
+        {/* BENTO ROW 8: Offline Focus Duel QR Ticket */}
+        <View style={{ marginTop: 12 }}>
+          <FocusDuelTicket />
+        </View>
+
+        {/* BENTO ROW 7: Telemetry Strip */}
+        <Card style={{ marginTop: 8, paddingVertical: 12 }}>
+          <View style={styles.telemetryRow}>
+            <BatteryCharging size={14} color={env.isCharging ? theme.text : theme.textMuted} />
+            <Text style={[styles.telemetryTxt, { color: theme.textSecondary }]}>
+              {env.batteryLevel !== null ? `${Math.round(env.batteryLevel * 100)}%` : 'READY'}
+              {env.isCharging ? ' CHARGING' : ''}
+            </Text>
+            <View style={[styles.vDiv, { backgroundColor: theme.borderStrong }]} />
+            <Text style={[styles.telemetryTxt, { color: theme.textSecondary }]}>
+              {stats.pickupsToday} PICKUPS
+            </Text>
+            <View style={[styles.vDiv, { backgroundColor: theme.borderStrong }]} />
+            <Text style={[styles.telemetryTxt, { color: theme.textSecondary, flex: 1 }]} numberOfLines={1}>
+              {env.activeScheduleName ? env.activeScheduleName.toUpperCase() : 'NO ACTIVE SCHEDULE'}
+            </Text>
+            <Pressable onPress={() => router.push('/block-screen')}>
+              <Text style={[styles.testLink, { color: theme.text }]}>SHIELD</Text>
+            </Pressable>
+          </View>
+        </Card>
+
+        <View style={{ height: 116 }} />
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
+  safe: { flex: 1 },
+  scroll: { paddingHorizontal: Spacing.md, paddingTop: Spacing.sm },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.lg,
+    paddingHorizontal: 2,
+  },
+  wordmark: {
+    fontSize: 18,
+    fontWeight: '900',
+    letterSpacing: 1.8,
+    lineHeight: 20,
+  },
+  statusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 4,
+    gap: 6,
+  },
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  metaLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 1.1,
+  },
+  topActions: {
+    flexDirection: 'row',
+    gap: 6,
+    flexShrink: 0,
+  },
+  squareBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  title: {
-    fontSize: 20,
-    fontWeight: 'bold',
+  badgeDot: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
   },
-  separator: {
-    marginVertical: 30,
-    height: 1,
-    width: '80%',
+  badgeDotTxt: {
+    fontSize: 9,
+    fontWeight: '900',
+  },
+  bentoRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  micro: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 1.2,
+  },
+  stripTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    marginTop: 2,
+  },
+  heroClock: {
+    fontSize: 56,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+    letterSpacing: -2.8,
+    lineHeight: 58,
+  },
+  instrumentWell: {
+    flexDirection: 'row',
+    padding: 5,
+    gap: 5,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+  },
+  wellKey: {
+    flex: 1,
+    height: 40,
+    borderRadius: 12,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  heroSub: {
+    fontSize: 12,
+    fontWeight: '500',
+    marginTop: 4,
+  },
+  ringPct: {
+    fontSize: 18,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
+  ringSub: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  quickTile: {
+    flex: 1,
+    height: 44,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  quickTxt: {
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  stopStrip: {
+    flex: 1,
+    height: 44,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  stopTxt: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.1,
+  },
+  ruledCell: {
+    flex: 1,
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    gap: 6,
+  },
+  cellDivider: {
+    width: 1,
+    marginVertical: 12,
+  },
+  metricCell: {
+    flex: 1,
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    gap: 6,
+  },
+  metricNum: {
+    fontSize: 28,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+    letterSpacing: -1.1,
+  },
+  walletNum: {
+    fontSize: 30,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+    letterSpacing: -1.2,
+  },
+  meterTrack: {
+    height: 4,
+    borderRadius: 2,
+    overflow: 'hidden',
+  },
+  meterFill: {
+    height: '100%',
+  },
+  examNum: {
+    fontSize: 28,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+  },
+  actionTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+  },
+  actionSub: {
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: 1,
+  },
+  telemetryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  telemetryTxt: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+  },
+  vDiv: {
+    width: 1,
+    height: 12,
+  },
+  testLink: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.9,
   },
 });

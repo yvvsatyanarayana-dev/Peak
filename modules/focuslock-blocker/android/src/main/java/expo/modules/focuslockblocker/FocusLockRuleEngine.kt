@@ -1,0 +1,492 @@
+package expo.modules.focuslockblocker
+
+import android.app.AppOpsManager
+import android.app.usage.UsageStatsManager
+import android.content.Context
+import android.content.SharedPreferences
+import android.os.Process
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Calendar
+import java.util.concurrent.atomic.AtomicInteger
+
+data class RuleEvaluation(
+  val blocked: Boolean,
+  val reason: String,
+  val itemId: String?,
+  val itemName: String,
+  val itemType: String,
+  val remainingSec: Long
+)
+
+object FocusLockRuleEngine {
+  private const val PREFS_NAME = "focuslock_engine_prefs"
+  private const val KEY_RULES_JSON = "rules_json"
+  private const val KEY_EVENTS_QUEUE = "events_queue"
+  private const val KEY_VAULT_QUEUE = "vault_queue"
+  private const val KEY_QUICK_BLOCK_UNTIL = "quick_block_until"
+  private const val KEY_CHARGER_LOCK_ACTIVE = "charger_lock_active"
+  private const val KEY_PENDING_SCROLL_COUNT = "pending_scroll_count"
+  private const val KEY_MOUNTAIN_PROGRESS = "mountain_progress"
+
+  private val EMERGENCY_PACKAGES = setOf(
+    "com.android.dialer",
+    "com.google.android.dialer",
+    "com.android.phone",
+    "com.android.mms",
+    "com.google.android.apps.messaging",
+    "com.android.emergency",
+    "com.android.settings",
+    "com.focuslock.offline"
+  )
+
+  private fun prefs(context: Context): SharedPreferences =
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+  @Volatile private var cachedRulesRaw: String = ""
+  @Volatile private var cachedRulesObj: JSONObject = JSONObject()
+  @Volatile private var cachedQuickBlockUntil: Long = -1L
+  @Volatile private var cachedChargerActive: Boolean? = null
+  @Volatile private var cachedUsageMap: Map<String, Long> = emptyMap()
+  @Volatile private var cachedUsageAtMs: Long = 0L
+  @Volatile var lastForegroundPkg: String = ""
+  private val pendingScrollCounter = AtomicInteger(0)
+
+  private fun getLiveUsageTodaySec(context: Context, packageName: String): Long {
+    val now = System.currentTimeMillis()
+    if (now - cachedUsageAtMs > 15_000L) {
+      cachedUsageAtMs = now
+      cachedUsageMap = try {
+        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        @Suppress("DEPRECATION")
+        val mode = appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
+        if (mode != AppOpsManager.MODE_ALLOWED) {
+          emptyMap()
+        } else {
+          val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+          val cal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+          }
+          val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, cal.timeInMillis, now)
+          val map = mutableMapOf<String, Long>()
+          stats?.forEach { stat ->
+            if (stat.totalTimeInForeground > 0L) {
+              val prev = map[stat.packageName] ?: 0L
+              map[stat.packageName] = prev + (stat.totalTimeInForeground / 1000L)
+            }
+          }
+          map
+        }
+      } catch (_: Exception) {
+        emptyMap()
+      }
+    }
+    return cachedUsageMap[packageName] ?: 0L
+  }
+
+  fun saveRules(context: Context, json: String) {
+    prefs(context).edit().putString(KEY_RULES_JSON, json).apply()
+    cachedRulesRaw = json
+    cachedRulesObj = try {
+      JSONObject(json)
+    } catch (_: Exception) {
+      JSONObject()
+    }
+    FocusLockWidgetProvider.refreshAll(context)
+  }
+
+  fun getRulesJson(context: Context): JSONObject {
+    val raw = prefs(context).getString(KEY_RULES_JSON, "{}") ?: "{}"
+    if (raw == cachedRulesRaw) return cachedRulesObj
+    cachedRulesRaw = raw
+    cachedRulesObj = try {
+      JSONObject(raw)
+    } catch (_: Exception) {
+      JSONObject()
+    }
+    return cachedRulesObj
+  }
+
+  fun setQuickBlockUntil(context: Context, untilMs: Long) {
+    cachedQuickBlockUntil = untilMs
+    prefs(context).edit().putLong(KEY_QUICK_BLOCK_UNTIL, untilMs).apply()
+    FocusLockWidgetProvider.refreshAll(context)
+  }
+
+  private fun getQuickBlockUntil(context: Context): Long {
+    val c = cachedQuickBlockUntil
+    if (c >= 0L) return c
+    val v = prefs(context).getLong(KEY_QUICK_BLOCK_UNTIL, 0L)
+    cachedQuickBlockUntil = v
+    return v
+  }
+
+  fun isQuickBlockActive(context: Context): Boolean {
+    return getQuickBlockUntil(context) > System.currentTimeMillis()
+  }
+
+  fun setChargerLockActive(context: Context, active: Boolean) {
+    cachedChargerActive = active
+    prefs(context).edit().putBoolean(KEY_CHARGER_LOCK_ACTIVE, active).apply()
+  }
+
+  private fun getChargerLockActive(context: Context): Boolean {
+    val c = cachedChargerActive
+    if (c != null) return c
+    val v = prefs(context).getBoolean(KEY_CHARGER_LOCK_ACTIVE, false)
+    cachedChargerActive = v
+    return v
+  }
+
+  fun incrementScrollCount(@Suppress("UNUSED_PARAMETER") context: Context) {
+    // Pure in-memory atomic increment (zero disk/SharedPreferences churn per swipe!)
+    pendingScrollCounter.incrementAndGet()
+  }
+
+  fun drainScrollCount(@Suppress("UNUSED_PARAMETER") context: Context): Int {
+    return pendingScrollCounter.getAndSet(0)
+  }
+
+  fun setMountainProgress(context: Context, progress: Float) {
+    prefs(context).edit().putFloat(KEY_MOUNTAIN_PROGRESS, progress.coerceIn(0f, 1f)).apply()
+  }
+
+  fun getMountainProgress(context: Context): Float {
+    return prefs(context).getFloat(KEY_MOUNTAIN_PROGRESS, 0f).coerceIn(0f, 1f)
+  }
+
+  fun isSafePackage(packageName: String): Boolean {
+    if (EMERGENCY_PACKAGES.contains(packageName)) return true
+    val lower = packageName.lowercase()
+    return lower.contains("dialer") ||
+      lower.contains("telecom") ||
+      lower.contains("telephonyui") ||
+      lower.contains("emergency") ||
+      lower.contains("launcher") ||
+      lower.contains("miui.home") ||          // Xiaomi / Poco / Redmi home
+      lower.contains("bbk.launcher") ||       // Vivo / iQOO home
+      lower.contains("inputmethod") ||
+      lower.contains("honeyboard") ||         // Samsung Keyboard
+      lower.contains("gboard") ||             // Google Keyboard
+      lower.contains("swiftkey") ||           // Microsoft SwiftKey
+      lower.contains("touchtype") ||          // SwiftKey legacy pkg
+      lower.contains("biometric") ||          // OS fingerprint prompt
+      lower.contains("permissioncontroller") ||
+      lower == "android"
+  }
+
+  fun isSettingsGuardBlocked(context: Context, packageName: String): Boolean {
+    val rules = getRulesJson(context)
+    return rules.optBoolean("settingsGuard", false) &&
+      rules.optBoolean("lockdownActive", false) &&
+      (packageName == "com.android.settings" || packageName.contains("packageinstaller", ignoreCase = true))
+  }
+
+  fun evaluateApp(context: Context, packageName: String): RuleEvaluation {
+    if (isSafePackage(packageName)) {
+      return RuleEvaluation(false, "", null, packageName, "app", 0L)
+    }
+
+    val rules = getRulesJson(context)
+    val now = System.currentTimeMillis()
+    val allowOnly = rules.optBoolean("allowOnlyMode", false)
+    val quickBlockUntil = getQuickBlockUntil(context)
+    val chargerActive = getChargerLockActive(context)
+    val items = rules.optJSONArray("blockedItems") ?: JSONArray()
+
+    for (i in 0 until items.length()) {
+      val item = items.optJSONObject(i) ?: continue
+      if (item.optString("type") != "app") continue
+      if (item.optString("identifier") != packageName) continue
+
+      if (item.optBoolean("isWhitelisted", false)) {
+        return RuleEvaluation(false, "", null, item.optString("name", packageName), "app", 0L)
+      }
+
+      val tempUntil = item.optLong("tempUnlockUntil", 0L)
+      if (tempUntil > now) {
+        return RuleEvaluation(false, "", item.optString("id"), item.optString("name", packageName), "app", 0L)
+      }
+
+      // New app 24h auto-block check
+      val installedAt = item.optLong("installedAt", 0L)
+      if (rules.optBoolean("newAppAutoBlock", false) && installedAt > 0L) {
+        val elapsed = now - installedAt
+        val dayMs = 24L * 60L * 60L * 1000L
+        if (elapsed < dayMs) {
+          return RuleEvaluation(
+            true,
+            "New app auto-locked for 24 hours",
+            item.optString("id"),
+            item.optString("name", packageName),
+            "app",
+            (dayMs - elapsed) / 1000L
+          )
+        }
+      }
+
+      if (!item.optBoolean("isEnabled", true)) continue
+
+      if (quickBlockUntil > now) {
+        val mMin = maxOf(item.optInt("usedTodaySec", 0).toLong(), getLiveUsageTodaySec(context, packageName)) / 60L
+        val mLaunches = item.optInt("launchesToday", 0)
+        val qReason = if (mMin > 0L || mLaunches > 0) {
+          "Quick Block active · ${mLaunches}× opened · ${mMin}m today"
+        } else {
+          "Quick Block session active"
+        }
+        return RuleEvaluation(
+          true,
+          qReason,
+          item.optString("id"),
+          item.optString("name", packageName),
+          "app",
+          (quickBlockUntil - now) / 1000L
+        )
+      }
+
+      if (chargerActive) {
+        return RuleEvaluation(
+          true,
+          "Night Charger Lock active",
+          item.optString("id"),
+          item.optString("name", packageName),
+          "app",
+          3600L
+        )
+      }
+
+      val dailyLimitMin = item.optInt("dailyLimitMin", 0)
+      if (dailyLimitMin > 0) {
+        val syncedUsedSec = item.optInt("usedTodaySec", 0).toLong()
+        val liveUsedSec = getLiveUsageTodaySec(context, packageName)
+        val effectiveUsedSec = maxOf(syncedUsedSec, liveUsedSec)
+        if (effectiveUsedSec >= dailyLimitMin * 60L) {
+          return RuleEvaluation(
+            true,
+            "Daily limit (${dailyLimitMin}m) reached · Resets at midnight",
+            item.optString("id"),
+            item.optString("name", packageName),
+            "app",
+            0L
+          )
+        }
+      }
+
+      val launchLimit = item.optInt("launchLimit", 0)
+      val launchesToday = item.optInt("launchesToday", 0)
+      if (launchLimit > 0 && launchesToday >= launchLimit) {
+        return RuleEvaluation(
+          true,
+          "Daily launch limit ($launchLimit) reached · Resets at midnight",
+          item.optString("id"),
+          item.optString("name", packageName),
+          "app",
+          0L
+        )
+      }
+
+      if (rules.optBoolean("sessionActive", false)) {
+        val rem = Math.max(0L, (rules.optLong("sessionEndMs", now) - now) / 1000L)
+        return RuleEvaluation(
+          true,
+          "Blocked during active Focus session",
+          item.optString("id"),
+          item.optString("name", packageName),
+          "app",
+          rem
+        )
+      }
+
+      // Full Block rule: when dailyLimitMin == 0 (and not whitelisted / paused / temp-unlocked),
+      // block the app immediately so the UI's "FULL BLOCK" state always matches real blocking.
+      if (dailyLimitMin == 0) {
+        val mirrorSec = maxOf(item.optInt("usedTodaySec", 0).toLong(), getLiveUsageTodaySec(context, packageName))
+        val mirrorMin = mirrorSec / 60L
+        val launches = item.optInt("launchesToday", 0)
+        val mirrorMsg = if (mirrorMin > 0L || launches > 0) {
+          "Blocked by your Peak rule · ${launches}× opened · ${mirrorMin}m today"
+        } else {
+          "Blocked by your Peak rule"
+        }
+        return RuleEvaluation(
+          true,
+          mirrorMsg,
+          item.optString("id"),
+          item.optString("name", packageName),
+          "app",
+          0L
+        )
+      }
+    }
+
+    if (allowOnly && (rules.optBoolean("sessionActive", false) || quickBlockUntil > now)) {
+      return RuleEvaluation(
+        true,
+        "Allow-Only Mode active",
+        null,
+        packageName,
+        "app",
+        Math.max(0L, (quickBlockUntil - now) / 1000L)
+      )
+    }
+
+    return RuleEvaluation(false, "", null, packageName, "app", 0L)
+  }
+
+  fun evaluateUrlOrKeyword(context: Context, text: String): RuleEvaluation {
+    val normalized = text.lowercase()
+    val rules = getRulesJson(context)
+    val items = rules.optJSONArray("blockedItems") ?: JSONArray()
+    val now = System.currentTimeMillis()
+
+    for (i in 0 until items.length()) {
+      val item = items.optJSONObject(i) ?: continue
+      if (!item.optBoolean("isEnabled", true)) continue
+      val type = item.optString("type")
+      if (type != "website" && type != "keyword") continue
+
+      val tempUntil = item.optLong("tempUnlockUntil", 0L)
+      if (tempUntil > now) continue
+
+      val identifier = item.optString("identifier").lowercase().trim()
+      if (identifier.length >= 2 && normalized.contains(identifier)) {
+        val reason = if (type == "website") "Blocked website: $identifier" else "Blocked keyword: $identifier"
+        return RuleEvaluation(
+          true,
+          reason,
+          item.optString("id"),
+          item.optString("name", identifier),
+          type,
+          300L
+        )
+      }
+    }
+    return RuleEvaluation(false, "", null, "", "website", 0L)
+  }
+
+  fun shouldBlockSection(context: Context, packageName: String, section: String): Boolean {
+    val rules = getRulesJson(context)
+    val items = rules.optJSONArray("blockedItems") ?: JSONArray()
+    val now = System.currentTimeMillis()
+    for (i in 0 until items.length()) {
+      val item = items.optJSONObject(i) ?: continue
+      if (item.optString("identifier") != packageName) continue
+      if (!item.optBoolean("isEnabled", true)) continue
+      if (item.optBoolean("isWhitelisted", false)) return false
+      val tempUntil = item.optLong("tempUnlockUntil", 0L)
+      if (tempUntil > now) return false
+      if (section == "reels" && item.optBoolean("blockReels", false)) return true
+      if (section == "explore" && item.optBoolean("blockExplore", false)) return true
+    }
+    return false
+  }
+
+  fun isPackageBlockedForNotifications(context: Context, packageName: String): Boolean {
+    if (isSafePackage(packageName)) return false
+    val eval = evaluateApp(context, packageName)
+    return eval.blocked
+  }
+
+  fun enqueueBlockEvent(context: Context, eval: RuleEvaluation) {
+    val arr = readQueue(context, KEY_EVENTS_QUEUE)
+    val obj = JSONObject().apply {
+      put("itemId", eval.itemId ?: JSONObject.NULL)
+      put("itemName", eval.itemName)
+      put("itemType", eval.itemType)
+      put("reason", eval.reason)
+      put("timestamp", System.currentTimeMillis())
+    }
+    arr.put(obj)
+    prefs(context).edit().putString(KEY_EVENTS_QUEUE, arr.toString()).apply()
+  }
+
+  fun drainBlockEvents(context: Context): String {
+    val raw = prefs(context).getString(KEY_EVENTS_QUEUE, "[]") ?: "[]"
+    prefs(context).edit().putString(KEY_EVENTS_QUEUE, "[]").apply()
+    return raw
+  }
+
+  fun enqueueVaultNotification(context: Context, packageName: String, appName: String, title: String, body: String) {
+    val arr = readQueue(context, KEY_VAULT_QUEUE)
+    val obj = JSONObject().apply {
+      put("packageName", packageName)
+      put("appName", appName)
+      put("title", title)
+      put("body", body)
+      put("timestamp", System.currentTimeMillis())
+    }
+    arr.put(obj)
+    prefs(context).edit().putString(KEY_VAULT_QUEUE, arr.toString()).apply()
+  }
+
+  fun drainVaultNotifications(context: Context): String {
+    val raw = prefs(context).getString(KEY_VAULT_QUEUE, "[]") ?: "[]"
+    prefs(context).edit().putString(KEY_VAULT_QUEUE, "[]").apply()
+    return raw
+  }
+
+  private fun detectAppCategory(pkg: String): String? {
+    val low = pkg.lowercase()
+    val map = listOf(
+      "Social" to listOf("instagram", "facebook", "katana", "twitter", "reddit", "snapchat", "threads", "pinterest", "tumblr", "linkedin", "discord", "telegram", "bumble", "tinder"),
+      "Video" to listOf("youtube", "tiktok", "musically", "netflix", "primevideo", "hotstar", "disney", "twitch", "vimeo", "dailymotion", "hulu", "jiocinema", "zee5", "sonyliv", "mxplayer"),
+      "Games" to listOf("game", "pubg", "freefire", "supercell", "clash", "roblox", "minecraft", "callofduty", "brawlstars", "candycrush", "genshin", "valorant", "bgmi", "ludo", "chess", "epicgames"),
+      "Shopping" to listOf("amazon", "flipkart", "myntra", "meesho", "ajio", "nykaa", "ebay", "shopify", "temu", "shein", "aliexpress", "walmart", "target", "etsy", "zara"),
+      "News" to listOf("news", "flipboard", "feedly", "inshorts", "dailyhunt", "nytimes", "bbc", "cnn", "reuters", "theguardian", "timesofindia", "ndtv", "substack", "medium")
+    )
+    for ((cat, words) in map) {
+      if (words.any { low.contains(it) }) return cat
+    }
+    return null
+  }
+
+  fun registerNewAppInstall(context: Context, packageName: String) {
+    if (packageName == context.packageName || isSafePackage(packageName)) return
+    val rules = getRulesJson(context)
+    val autoAll = rules.optBoolean("newAppAutoBlock", false)
+    val catArr = rules.optJSONArray("autoBlockCategories") ?: JSONArray()
+    val detectedCat = detectAppCategory(packageName)
+    var categoryMatched = false
+    if (detectedCat != null) {
+      for (i in 0 until catArr.length()) {
+        if (catArr.optString(i) == detectedCat) {
+          categoryMatched = true
+          break
+        }
+      }
+    }
+    if (!autoAll && !categoryMatched) return
+
+    val items = rules.optJSONArray("blockedItems") ?: JSONArray()
+    for (i in 0 until items.length()) {
+      val existing = items.optJSONObject(i) ?: continue
+      if (existing.optString("identifier") == packageName) return
+    }
+    val entry = JSONObject().apply {
+      put("id", "new_${System.currentTimeMillis()}")
+      put("type", "app")
+      put("name", packageName.substringAfterLast('.'))
+      put("identifier", packageName)
+      put("category", detectedCat ?: "Other")
+      put("isEnabled", true)
+      put("installedAt", System.currentTimeMillis())
+    }
+    items.put(entry)
+    rules.put("blockedItems", items)
+    saveRules(context, rules.toString())
+    FocusLockWidgetProvider.refreshAll(context)
+  }
+
+  private fun readQueue(context: Context, key: String): JSONArray {
+    val raw = prefs(context).getString(key, "[]") ?: "[]"
+    return try {
+      JSONArray(raw)
+    } catch (_: Exception) {
+      JSONArray()
+    }
+  }
+}

@@ -1,0 +1,4 @@
+<resources>
+  <string name="focuslock_accessibility_desc">Peak detects blocked apps, Reels/Shorts sections, and blocked websites offline on your device so focus rules stay active even when the app is closed.</string>
+  <string name="focuslock_wallpaper_desc">Monochrome Living Mountain live wallpaper that climbs higher as you log focus hours in Peak.</string>
+</resources>

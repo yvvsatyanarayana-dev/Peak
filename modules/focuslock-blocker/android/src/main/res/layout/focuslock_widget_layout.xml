@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/widget_root"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:orientation="horizontal"
+  android:gravity="center_vertical"
+  android:padding="14dp"
+  android:background="#09090B">
+
+  <LinearLayout
+    android:layout_width="0dp"
+    android:layout_height="wrap_content"
+    android:layout_weight="1"
+    android:orientation="vertical">
+
+    <TextView
+      android:id="@+id/widget_title"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:text="PEAK"
+      android:textColor="#A1A1AA"
+      android:textSize="10sp"
+      android:textStyle="bold"
+      android:letterSpacing="0.14" />
+
+    <TextView
+      android:id="@+id/widget_status"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:text="SHIELD STANDBY"
+      android:textColor="#FFFFFF"
+      android:textSize="15sp"
+      android:textStyle="bold"
+      android:layout_marginTop="2dp" />
+
+    <TextView
+      android:id="@+id/widget_meta"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:text="0m focus · 0d streak"
+      android:textColor="#71717A"
+      android:textSize="11sp"
+      android:layout_marginTop="2dp" />
+
+  </LinearLayout>
+
+  <TextView
+    android:id="@+id/widget_action_btn"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:text="LOCK 30M"
+    android:textColor="#09090B"
+    android:textSize="11sp"
+    android:textStyle="bold"
+    android:paddingLeft="12dp"
+    android:paddingRight="12dp"
+    android:paddingTop="8dp"
+    android:paddingBottom="8dp"
+    android:background="#FFFFFF" />
+
+</LinearLayout>

@@ -1,41 +1,76 @@
-# Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
-
-# dependencies
+# Dependencies
 node_modules/
+.pnp/
+.pnp.js
 
 # Expo
 .expo/
 dist/
 web-build/
 expo-env.d.ts
+.metro-health-check*
 
-# Native
+# Generated native folders (Continuous Native Generation)
+/ios
+/android
+
+# Native module build artifacts
 .kotlin/
+.gradle/
+modules/**/android/build/
+modules/**/android/.gradle/
+modules/**/ios/build/
+local.properties
 *.orig.*
+
+# Android / iOS build outputs & signing credentials (NEVER commit)
+*.apk
+*.aab
+*.ipa
 *.jks
+*.keystore
 *.p8
 *.p12
 *.key
+*.pem
 *.mobileprovision
+credentials.json
 
-# Metro
-.metro-health-check*
+# Environment & secrets
+.env
+.env.*
+!.env.example
+google-services.json
+GoogleService-Info.plist
 
-# debug
+# Local user data & exported backups
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+peak-backup-*.json
+
+# Logs & debug
 npm-debug.*
 yarn-debug.*
 yarn-error.*
+pnpm-debug.*
+*.log
 
-# macOS
-.DS_Store
-*.pem
-
-# local env files
-.env*.local
-
-# typescript
+# TypeScript & caches
 *.tsbuildinfo
+.eslintcache
 
-# generated native folders
-/ios
-/android
+# OS & Editor files
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Local planning notes
+focus_app_plan.md
