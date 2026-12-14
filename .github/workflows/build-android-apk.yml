@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-android:
     name: Build Release APK
@@ -38,6 +41,24 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Stamp dynamic version into app.json
+        id: version
+        run: |
+          BASE_VER=$(node -p "require('./app.json').expo.version")
+          RUN_NUM=${{ github.run_number }}
+          FULL_VER="${BASE_VER}.${RUN_NUM}"
+          TAG="v${FULL_VER}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "ver=${FULL_VER}" >> "$GITHUB_OUTPUT"
+          node -e "
+            const fs = require('fs');
+            const cfg = JSON.parse(fs.readFileSync('app.json', 'utf8'));
+            cfg.expo.version = '${FULL_VER}';
+            cfg.expo.android = cfg.expo.android || {};
+            cfg.expo.android.versionCode = ${RUN_NUM};
+            fs.writeFileSync('app.json', JSON.stringify(cfg, null, 2));
+          "
+
       - name: Generate Android project (Expo Prebuild)
         run: npx expo prebuild --platform android --clean --non-interactive
 
@@ -54,3 +75,18 @@ jobs:
           path: android/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
           if-no-files-found: error
+
+      - name: Prepare Release APK file
+        run: cp android/app/build/outputs/apk/release/app-release.apk "Peak-${{ steps.version.outputs.tag }}.apk"
+
+      - name: Create GitHub Release with APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: Peak ${{ steps.version.outputs.tag }}
+          body: |
+            Automated Android release build for **Peak**.
+            - Download the `.apk` file below to install or update.
+            - Commit: `${{ github.sha }}`
+          files: Peak-${{ steps.version.outputs.tag }}.apk
+          make_latest: true

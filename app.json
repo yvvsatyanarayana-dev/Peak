@@ -7,6 +7,14 @@
     "icon": "./assets/images/icon.png",
     "scheme": "peak",
     "userInterfaceStyle": "dark",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/e05d1546-f73c-42e0-822a-08686dcd63d0",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    },
     "ios": {
       "supportsTablet": true,
       "infoPlist": {

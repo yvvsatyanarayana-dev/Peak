@@ -3,6 +3,7 @@ import {
   Alert,
   AppState,
   Image,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -38,6 +39,12 @@ import { BentoPageHero } from '@/components/ui/BentoPageHero';
 import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel } from '@/components/ui/HudPrimitives';
 import { FocusLockNative } from '@/modules/focuslock-blocker/src';
 import { buildBackupJson, parseBackupJson, pickTextFile, shareTextFile } from '@/services/exportService';
+import {
+  applyDownloadedOtaUpdate,
+  checkAndFetchOtaUpdate,
+  checkLatestGithubRelease,
+  getAppVersionLabel,
+} from '@/services/updateService';
 import { promptBiometricAuth, verifyPinWithGuard } from '@/services/authGuard';
 import {
   NOTIFICATION_SOUND_OPTIONS,
@@ -66,6 +73,10 @@ export default function SettingsScreen() {
   const [bankCapInput, setBankCapInput] = useState(String(db.settings.focusBankCapMin ?? 120));
   const [personalMsg, setPersonalMsg] = useState(db.settings.personalMessage ?? '');
   const [gatePin, setGatePin] = useState('');
+  const [updateStatus, setUpdateStatus] = useState<string | null>(null);
+  const [updateReady, setUpdateReady] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [apkUrl, setApkUrl] = useState<string | null>(null);
   const [unlocked, setUnlocked] = useState(
     () => !(db.settings.biometricLockEnabled || (db.settings.parentModeEnabled && !!db.settings.pinHash))
   );
@@ -597,6 +608,77 @@ export default function SettingsScreen() {
             />
             <Button title="Set PIN" compact onPress={handleSavePin} />
           </View>
+        </Card>
+
+        {/* App Updates (Live OTA + GitHub APK Releases) */}
+        <SectionHeader title="App Updates" />
+        <Card style={{ gap: 10 }}>
+          <View style={styles.rowBetween}>
+            <IndexLabel index="VER" label={`PEAK V${getAppVersionLabel()}`} />
+            <Text style={{ fontSize: 10, fontWeight: '700', color: theme.textMuted }}>
+              OTA + RELEASES
+            </Text>
+          </View>
+          <Text style={{ fontSize: 11.5, color: theme.textSecondary, lineHeight: 16 }}>
+            Checks for silent live updates without downloading a new APK, or checks GitHub Releases for newer native APKs.
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Button
+              title={checkingUpdate ? 'Checking...' : 'Live Update'}
+              compact
+              disabled={checkingUpdate}
+              style={{ flex: 1 }}
+              onPress={async () => {
+                setCheckingUpdate(true);
+                setApkUrl(null);
+                const res = await checkAndFetchOtaUpdate();
+                setUpdateReady(res.status === 'ready');
+                setUpdateStatus(res.message);
+                setCheckingUpdate(false);
+                hapticTap(res.status === 'ready' ? 'success' : 'light');
+              }}
+            />
+            <Button
+              title="Check APK"
+              compact
+              variant="secondary"
+              disabled={checkingUpdate}
+              style={{ flex: 1 }}
+              onPress={async () => {
+                setCheckingUpdate(true);
+                const res = await checkLatestGithubRelease();
+                setUpdateStatus(res.message);
+                setApkUrl(res.status === 'update_available' ? res.apkUrl ?? res.releaseUrl ?? null : null);
+                setCheckingUpdate(false);
+                hapticTap(res.status === 'update_available' ? 'success' : 'light');
+              }}
+            />
+          </View>
+          {updateStatus && (
+            <Text style={{ fontSize: 11.5, fontWeight: '700', color: theme.text }}>
+              {updateStatus}
+            </Text>
+          )}
+          {updateReady && (
+            <Button
+              title="Restart Peak to Apply Update"
+              compact
+              fullWidth
+              onPress={() => {
+                applyDownloadedOtaUpdate().catch(() => {});
+              }}
+            />
+          )}
+          {apkUrl && (
+            <Button
+              title="Download New APK Release"
+              compact
+              fullWidth
+              onPress={() => {
+                Linking.openURL(apkUrl).catch(() => {});
+              }}
+            />
+          )}
         </Card>
 
         {/* Offline Encrypted Backup & Restore */}
