@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
-import { Stack, useRouter, useSegments } from 'expo-router';
+import { Stack, useRootNavigationState, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { FocusLockProvider, useFocusLock } from '@/context/FocusLockContext';
@@ -10,15 +10,19 @@ const RootNavigator: React.FC = () => {
   const { hydrated, theme, db } = useFocusLock();
   const router = useRouter();
   const segments = useSegments();
+  const navState = useRootNavigationState();
 
-  // Auto-launch advanced onboarding on first install (until onboardingDone is true)
+  // Auto-launch onboarding on fresh install ONLY after navigation tree is mounted
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || !navState?.key) return;
     const inOnboarding = segments[0] === 'onboarding';
     if (!db.settings.onboardingDone && !inOnboarding) {
-      router.replace('/onboarding');
+      const id = setTimeout(() => {
+        router.replace('/onboarding');
+      }, 0);
+      return () => clearTimeout(id);
     }
-  }, [hydrated, db.settings.onboardingDone, segments, router]);
+  }, [hydrated, navState?.key, db.settings.onboardingDone, segments, router]);
 
   if (!hydrated) {
     return (

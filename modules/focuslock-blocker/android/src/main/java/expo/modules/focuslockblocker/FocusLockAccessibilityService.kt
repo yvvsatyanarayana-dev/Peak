@@ -43,9 +43,8 @@ class FocusLockAccessibilityService : AccessibilityService() {
     val now = System.currentTimeMillis()
     val isWindowChange = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
     val isScroll = event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED
-    // Battery Saver: aggressively coalesce content churn & rapid scroll bursts
-    if (!isWindowChange && !isScroll && now - lastEventTime < 450L) return
-    if (isScroll && now - lastSwipeTime < 700L) return
+    // Battery Saver: coalesce rapid ambient content churn, but NEVER skip app switches or block checks
+    if (!isWindowChange && !isScroll && now - lastEventTime < 300L) return
     lastEventTime = now
 
     if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && pkg != "com.android.systemui") {
@@ -126,8 +125,8 @@ class FocusLockAccessibilityService : AccessibilityService() {
     val rulesObj = FocusLockRuleEngine.getRulesJson(this)
     val appRule = FocusLockRuleEngine.getAppRule(this, pkg)
 
-    // Track scroll swipes for Scroll Budget, Fading Screen & Scroll Altitude
-    if (isScroll) {
+    // Track scroll swipes for Scroll Budget, Fading Screen & Scroll Altitude (throttled independently)
+    if (isScroll && now - lastSwipeTime >= 700L) {
       lastSwipeTime = now
       val nextSwipes = (swipeCounts[pkg] ?: 0) + 1
       swipeCounts[pkg] = nextSwipes

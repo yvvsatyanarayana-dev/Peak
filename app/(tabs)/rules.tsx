@@ -88,6 +88,9 @@ export default function RulesScreen() {
   const needsLockGate =
     db.settings.biometricLockEnabled || (db.settings.parentModeEnabled && !!db.settings.pinHash);
   const [rulesUnlocked, setRulesUnlocked] = useState(() => !needsLockGate);
+  const [showRulesFallbackGate, setShowRulesFallbackGate] = useState(
+    () => !db.settings.biometricLockEnabled
+  );
   const [rulesGatePin, setRulesGatePin] = useState('');
   const autoPromptedRef = useRef(false);
 
@@ -123,10 +126,12 @@ export default function RulesScreen() {
           if (res.ok) {
             hapticTap('success');
             setRulesUnlocked(true);
+          } else {
+            setShowRulesFallbackGate(true);
           }
         })
-        .catch(() => {});
-    }, 120);
+        .catch(() => setShowRulesFallbackGate(true));
+    }, 60);
     return () => clearTimeout(t);
   }, [needsLockGate, rulesUnlocked, db.settings.biometricLockEnabled, hapticTap]);
 
@@ -245,6 +250,9 @@ export default function RulesScreen() {
   );
 
   if (needsLockGate && !rulesUnlocked) {
+    if (!showRulesFallbackGate) {
+      return <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} />;
+    }
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg, justifyContent: 'center', padding: 20 }]}>
         <Card style={{ gap: 12, padding: 20 }}>

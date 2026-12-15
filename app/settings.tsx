@@ -80,10 +80,13 @@ export default function SettingsScreen() {
   const [unlocked, setUnlocked] = useState(
     () => !(db.settings.biometricLockEnabled || (db.settings.parentModeEnabled && !!db.settings.pinHash))
   );
+  const [showFallbackGate, setShowFallbackGate] = useState(
+    () => !db.settings.biometricLockEnabled
+  );
   const autoPromptedRef = useRef(false);
   const [perms, setPerms] = useState(() => FocusLockNative.getPermissionStatus());
 
-  // Immediately pop up native Android/iOS fingerprint dialog on mount (no extra tap!)
+  // Immediately pop up native Android/iOS fingerprint dialog on mount (clean blank backdrop first!)
   useEffect(() => {
     if (unlocked || !db.settings.biometricLockEnabled || autoPromptedRef.current) return;
     autoPromptedRef.current = true;
@@ -93,10 +96,12 @@ export default function SettingsScreen() {
           if (res.ok) {
             hapticTap('success');
             setUnlocked(true);
+          } else {
+            setShowFallbackGate(true);
           }
         })
-        .catch(() => {});
-    }, 120);
+        .catch(() => setShowFallbackGate(true));
+    }, 60);
     return () => clearTimeout(t);
   }, [unlocked, db.settings.biometricLockEnabled, hapticTap]);
 
@@ -195,6 +200,9 @@ export default function SettingsScreen() {
   };
 
   if (!unlocked) {
+    if (!showFallbackGate) {
+      return <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} />;
+    }
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg, justifyContent: 'center', padding: 20 }]}>
         <Card style={{ gap: 12, padding: 20 }}>

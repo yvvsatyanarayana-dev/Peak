@@ -66,8 +66,14 @@ object FocusLockRuleEngine {
         val it = items.optJSONObject(i) ?: continue
         val type = it.optString("type")
         if (type == "app") {
-          val id = it.optString("identifier")
-          if (id.isNotEmpty()) map[id] = it
+          val id = it.optString("identifier").trim().lowercase()
+          if (id.isNotEmpty()) {
+            val prev = map[id]
+            // Never let a disabled duplicate rule overwrite an enabled rule
+            if (prev == null || it.optBoolean("isEnabled", true) || !prev.optBoolean("isEnabled", true)) {
+              map[id] = it
+            }
+          }
         } else if (type == "website" || type == "keyword") {
           if (it.optBoolean("isEnabled", true)) web.add(it)
         }
@@ -79,7 +85,7 @@ object FocusLockRuleEngine {
 
   fun getAppRule(context: Context, packageName: String): JSONObject? {
     if (!cachedRulesLoaded) getRulesJson(context)
-    return cachedItemsByPkg[packageName]
+    return cachedItemsByPkg[packageName.trim().lowercase()]
   }
 
   private fun getLiveUsageTodaySec(context: Context, packageName: String): Long {

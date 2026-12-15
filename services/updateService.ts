@@ -83,10 +83,26 @@ export async function checkAndFetchOtaUpdate(): Promise<OtaCheckResult> {
       status: 'up_to_date',
       message: 'No new update package available.',
     };
-  } catch {
+  } catch (err) {
+    const raw = err instanceof Error ? err.message : String(err ?? '');
+    const lower = raw.toLowerCase();
+    // Expo returns 404 / "no update available" when no EAS Update has been published for this channel/runtimeVersion yet
+    if (
+      lower.includes('404') ||
+      lower.includes('no update') ||
+      lower.includes('not found') ||
+      lower.includes('failed to download manifest')
+    ) {
+      return {
+        status: 'up_to_date',
+        message: `You are up to date (v${getAppVersionLabel()}). No live update published on the production channel yet.`,
+      };
+    }
     return {
       status: 'error',
-      message: 'Could not reach the update server. Check your internet connection.',
+      message: raw
+        ? `Update check failed: ${raw.slice(0, 120)}`
+        : 'Could not reach the update server. Check your internet connection.',
     };
   }
 }
