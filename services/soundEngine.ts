@@ -4,50 +4,84 @@ import { FocusLockNative } from '@/modules/focuslock-blocker/src';
 export type SoundPreset =
   | 'off'
   | 'lofi'
-  | 'cafe'
-  | 'rain'
-  | 'forest'
-  | 'alpha'
-  | 'brown'
-  | 'pink'
-  | 'binaural';
+  | 'piano'
+  | 'pad'
+  | 'acoustic'
+  | 'ambient';
 
 export interface SoundOption {
   id: SoundPreset;
   label: string;
   subtitle: string;
+  mood: string;
 }
 
 export const FOCUS_SOUND_OPTIONS: SoundOption[] = [
-  { id: 'off', label: 'Silence', subtitle: 'Pure quiet' },
-  { id: 'lofi', label: 'Lo-Fi Rhodes', subtitle: 'Warm study chords & soft vinyl' },
-  { id: 'cafe', label: 'Rainy Cafe', subtitle: 'Cozy rain & gentle room hum' },
-  { id: 'rain', label: 'Night Rain', subtitle: 'Soothing steady rainfall' },
-  { id: 'forest', label: 'Forest Breeze', subtitle: 'Calm wind through leaves' },
-  { id: 'alpha', label: 'Alpha Study', subtitle: 'Relaxed 10Hz deep-study wave' },
-  { id: 'brown', label: 'Warm Brown', subtitle: 'Soft low-end distraction mask' },
-  { id: 'pink', label: 'Soft Pink', subtitle: 'Balanced gentle air' },
+  { id: 'off', label: 'Silence', subtitle: 'Pure quiet focus', mood: 'QUIET' },
+  { id: 'lofi', label: 'Lo-Fi Rhodes', subtitle: 'Warm electric piano chords', mood: 'CHILL' },
+  { id: 'piano', label: 'Midnight Piano', subtitle: 'Soft felt-piano arpeggios', mood: 'CALM' },
+  { id: 'pad', label: 'Calm Warm Pad', subtitle: 'Slow breathing harmony bed', mood: 'DEEP' },
+  { id: 'acoustic', label: 'Soft Guitar', subtitle: 'Relaxed acoustic chord loop', mood: 'WARM' },
+  { id: 'ambient', label: 'Sunset Drift', subtitle: 'Dreamy late-night Rhodes', mood: 'DRIFT' },
 ];
 
-// Warm Lo-Fi chord progression: Fmaj7 -> Em7 -> Dm7 -> Cmaj7 (Hz)
-const LOFI_CHORDS: number[][] = [
-  [174.61, 220.0, 261.63, 329.63],
-  [164.81, 196.0, 246.94, 293.66],
-  [146.83, 174.61, 220.0, 261.63],
-  [130.81, 164.81, 196.0, 246.94],
-];
+const CHORD_LIBRARY: Record<Exclude<SoundPreset, 'off'>, number[][]> = {
+  // Fmaj7 -> Em7 -> Dm7 -> Cmaj7
+  lofi: [
+    [174.61, 220.0, 261.63, 329.63],
+    [164.81, 196.0, 246.94, 293.66],
+    [146.83, 174.61, 220.0, 261.63],
+    [130.81, 164.81, 196.0, 246.94],
+  ],
+  // Cmaj9 -> Am7 -> Fmaj7 -> G6
+  piano: [
+    [130.81, 196.0, 246.94, 293.66],
+    [110.0, 164.81, 196.0, 261.63],
+    [174.61, 220.0, 261.63, 329.63],
+    [196.0, 246.94, 293.66, 329.63],
+  ],
+  // Cmaj7 -> Fmaj7 -> Am7 -> Gmaj6 (slow lush pad)
+  pad: [
+    [130.81, 164.81, 196.0, 246.94],
+    [174.61, 220.0, 261.63, 329.63],
+    [110.0, 130.81, 164.81, 196.0],
+    [146.83, 196.0, 246.94, 329.63],
+  ],
+  // Dmaj7 -> Bm7 -> Gmaj7 -> A6 (plucked warm guitar feel)
+  acoustic: [
+    [146.83, 220.0, 277.18, 369.99],
+    [123.47, 185.0, 220.0, 293.66],
+    [196.0, 246.94, 293.66, 369.99],
+    [110.0, 164.81, 220.0, 277.18],
+  ],
+  // Emaj7 -> C#m7 -> Amaj7 -> B6 (sunset shimmer)
+  ambient: [
+    [164.81, 207.65, 246.94, 311.13],
+    [138.59, 164.81, 207.65, 246.94],
+    [110.0, 164.81, 207.65, 277.18],
+    [123.47, 185.0, 246.94, 311.13],
+  ],
+};
+
+function normalizePreset(raw: string): SoundPreset {
+  if (raw === 'off') return 'off';
+  if (raw === 'lofi' || raw === 'piano' || raw === 'pad' || raw === 'acoustic' || raw === 'ambient') {
+    return raw;
+  }
+  // Gracefully map any legacy removed Hz/noise presets to Lo-Fi Rhodes
+  return 'lofi';
+}
 
 /**
- * Offline Study Music & Ambient Sound Engine:
- * - Procedural relaxing Lo-Fi & student soundscapes (AudioTrack on Android, Web Audio on web).
- * - Custom user-uploaded MP3/WAV/M4A/OGG songs (MediaPlayer on Android, HTML5 Audio on web).
+ * Pure Lo-Fi & Relaxed Music Engine (zero Hz tones, zero harsh noise).
+ * - Built-in warm instrumental loops (AudioTrack on Android, Web Audio on web).
+ * - User-uploaded MP3/WAV/M4A/OGG tracks (MediaPlayer on Android, HTML5 Audio on web).
  */
 class FocusSoundEngine {
   private ctx: AudioContext | null = null;
   private gainNode: GainNode | null = null;
   private activeSource: AudioNode | null = null;
-  private secondaryOsc: OscillatorNode | null = null;
-  private lofiTimer: ReturnType<typeof setInterval> | null = null;
+  private chordTimer: ReturnType<typeof setInterval> | null = null;
   private webAudioEl: HTMLAudioElement | null = null;
   private currentPreset: SoundPreset = 'off';
   private activeTrackId: string | null = null;
@@ -75,7 +109,7 @@ class FocusSoundEngine {
       this.webAudioEl.volume = this.volume;
     }
     if (this.gainNode && this.ctx) {
-      this.gainNode.gain.setTargetAtTime(this.volume * 0.42, this.ctx.currentTime, 0.08);
+      this.gainNode.gain.setTargetAtTime(this.volume * 0.45, this.ctx.currentTime, 0.08);
     }
   }
 
@@ -100,7 +134,8 @@ class FocusSoundEngine {
     }
   }
 
-  play(preset: SoundPreset) {
+  play(rawPreset: SoundPreset | string) {
+    const preset = normalizePreset(rawPreset);
     this.stop();
     this.currentPreset = preset;
     if (preset === 'off') return;
@@ -119,137 +154,63 @@ class FocusSoundEngine {
 
       const ctx = new AudioCtx();
       const gain = ctx.createGain();
-      gain.gain.value = this.volume * 0.42;
+      gain.gain.value = this.volume * 0.45;
       gain.connect(ctx.destination);
       this.ctx = ctx;
       this.gainNode = gain;
 
-      if (preset === 'lofi') {
-        const filter = ctx.createBiquadFilter();
-        filter.type = 'lowpass';
-        filter.frequency.value = 1150;
-        filter.connect(gain);
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value =
+        preset === 'pad' ? 880 : preset === 'ambient' ? 1050 : preset === 'piano' ? 1450 : 1220;
+      filter.connect(gain);
 
-        let chordIdx = 0;
-        const playChord = () => {
-          const now = ctx.currentTime;
-          const chord = LOFI_CHORDS[chordIdx % LOFI_CHORDS.length];
-          chordIdx += 1;
-          for (const freq of chord) {
-            const osc = ctx.createOscillator();
-            const env = ctx.createGain();
-            osc.type = 'triangle';
-            osc.frequency.setValueAtTime(freq, now);
-            env.gain.setValueAtTime(0.0001, now);
-            env.gain.linearRampToValueAtTime(0.16, now + 0.35);
-            env.gain.exponentialRampToValueAtTime(0.0008, now + 3.7);
-            osc.connect(env);
-            env.connect(filter);
-            osc.start(now);
-            osc.stop(now + 3.8);
-          }
-        };
-        playChord();
-        this.lofiTimer = setInterval(playChord, 3800);
+      const chords = CHORD_LIBRARY[preset];
+      const chordDurSec =
+        preset === 'pad' ? 5.2 : preset === 'ambient' ? 4.8 : preset === 'piano' ? 3.2 : 3.8;
+      let chordIdx = 0;
 
-        // Soft vinyl warmth bed
-        const bufferSize = ctx.sampleRate * 3;
-        const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-        const data = buffer.getChannelData(0);
-        let last = 0;
-        for (let i = 0; i < bufferSize; i++) {
-          const white = Math.random() * 2 - 1;
-          last = (last + 0.018 * white) / 1.018;
-          data[i] = last * 0.7 + (Math.random() < 0.00008 ? white * 0.14 : 0);
-        }
-        const vinyl = ctx.createBufferSource();
-        vinyl.buffer = buffer;
-        vinyl.loop = true;
-        vinyl.connect(filter);
-        vinyl.start();
-        this.activeSource = vinyl;
-        return;
-      }
+      const playChord = () => {
+        const now = ctx.currentTime;
+        const chord = chords[chordIdx % chords.length];
+        chordIdx += 1;
 
-      if (preset === 'alpha' || preset === 'binaural') {
-        const oscL = ctx.createOscillator();
-        const oscR = ctx.createOscillator();
-        oscL.frequency.value = 180;
-        oscR.frequency.value = preset === 'binaural' ? 194 : 190; // Gentle 10Hz Alpha study wave
-        oscL.type = 'sine';
-        oscR.type = 'sine';
-        const merger = ctx.createChannelMerger(2);
-        oscL.connect(merger, 0, 0);
-        oscR.connect(merger, 0, 1);
-        merger.connect(gain);
-        oscL.start();
-        oscR.start();
-        this.activeSource = oscL;
-        this.secondaryOsc = oscR;
-        return;
-      }
+        chord.forEach((freq, noteIdx) => {
+          const osc = ctx.createOscillator();
+          const env = ctx.createGain();
+          const isArp = preset === 'piano' || preset === 'acoustic';
+          const delay = isArp ? noteIdx * (preset === 'piano' ? 0.36 : 0.14) : 0;
+          const startAt = now + delay;
+          const attack = preset === 'pad' ? 1.1 : preset === 'ambient' ? 0.7 : 0.08;
+          const peak = preset === 'pad' ? 0.12 : preset === 'piano' ? 0.15 : 0.14;
+          const endAt = now + chordDurSec + (isArp ? 0.4 : 0.0);
 
-      const bufferSize = ctx.sampleRate * 3;
-      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-      const data = buffer.getChannelData(0);
+          osc.type = preset === 'pad' ? 'sine' : 'triangle';
+          osc.frequency.setValueAtTime(freq, startAt);
+          env.gain.setValueAtTime(0.0001, startAt);
+          env.gain.linearRampToValueAtTime(peak, startAt + attack);
+          env.gain.exponentialRampToValueAtTime(0.0008, endAt);
 
-      let lastOut = 0.0;
-      let b0 = 0;
-      let b1 = 0;
-      let b2 = 0;
+          osc.connect(env);
+          env.connect(filter);
+          osc.start(startAt);
+          osc.stop(endAt + 0.05);
+        });
+      };
 
-      for (let i = 0; i < bufferSize; i++) {
-        const white = Math.random() * 2 - 1;
-        if (preset === 'brown') {
-          data[i] = (lastOut + 0.02 * white) / 1.02;
-          lastOut = data[i];
-          data[i] *= 3.0;
-        } else if (preset === 'pink') {
-          b0 = 0.997 * b0 + white * 0.029;
-          b1 = 0.985 * b1 + white * 0.032;
-          b2 = 0.95 * b2 + white * 0.048;
-          data[i] = (b0 + b1 + b2 + white * 0.16) * 1.3;
-        } else if (preset === 'forest') {
-          const swell = 0.55 + 0.45 * Math.sin(i / (ctx.sampleRate * 0.8));
-          b0 = 0.996 * b0 + white * 0.03;
-          data[i] = b0 * 2.1 * swell;
-        } else if (preset === 'cafe') {
-          lastOut = (lastOut + 0.045 * white) / 1.045;
-          data[i] = lastOut * 2.2 + white * 0.04;
-        } else {
-          // rain
-          lastOut = (lastOut + 0.055 * white) / 1.055;
-          data[i] = lastOut * 2.0;
-        }
-      }
-
-      const source = ctx.createBufferSource();
-      source.buffer = buffer;
-      source.loop = true;
-
-      if (preset === 'rain' || preset === 'cafe') {
-        const filter = ctx.createBiquadFilter();
-        filter.type = 'lowpass';
-        filter.frequency.value = preset === 'cafe' ? 1400 : 1050;
-        source.connect(filter);
-        filter.connect(gain);
-      } else {
-        source.connect(gain);
-      }
-
-      source.start();
-      this.activeSource = source;
+      playChord();
+      this.chordTimer = setInterval(playChord, chordDurSec * 1000);
     } catch {
-      // gracefully ignore audio restriction
+      // gracefully ignore browser audio restriction
     }
   }
 
   stop() {
     this.currentPreset = 'off';
     this.activeTrackId = null;
-    if (this.lofiTimer) {
-      clearInterval(this.lofiTimer);
-      this.lofiTimer = null;
+    if (this.chordTimer) {
+      clearInterval(this.chordTimer);
+      this.chordTimer = null;
     }
     if (Platform.OS !== 'web') {
       FocusLockNative.stopFocusSound();
@@ -264,9 +225,6 @@ class FocusSoundEngine {
       if (this.activeSource && 'stop' in this.activeSource) {
         (this.activeSource as OscillatorNode | AudioBufferSourceNode).stop();
       }
-      if (this.secondaryOsc) {
-        this.secondaryOsc.stop();
-      }
       if (this.ctx) {
         this.ctx.close().catch(() => {});
       }
@@ -274,7 +232,6 @@ class FocusSoundEngine {
       // ignore
     }
     this.activeSource = null;
-    this.secondaryOsc = null;
     this.gainNode = null;
     this.ctx = null;
   }

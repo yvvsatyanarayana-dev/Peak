@@ -258,23 +258,42 @@ export async function loadDatabaseSnapshot(): Promise<FocusDatabaseSnapshot> {
       'SELECT data FROM block_events ORDER BY timestamp DESC'
     );
 
-    const extra = kvRows[0]?.value ? JSON.parse(kvRows[0].value) : {};
+    const safeParse = <T,>(raw: string | undefined, fallback: T): T => {
+      if (!raw) return fallback;
+      try {
+        return JSON.parse(raw) as T;
+      } catch {
+        return fallback;
+      }
+    };
+    const safeParseRows = <T,>(rows: { data: string }[]): T[] => {
+      const out: T[] = [];
+      for (const r of rows) {
+        try {
+          out.push(JSON.parse(r.data) as T);
+        } catch {
+          // Skip corrupted row rather than crashing app startup
+        }
+      }
+      return out;
+    };
+
+    const extra = safeParse<Partial<FocusDatabaseSnapshot>>(kvRows[0]?.value, {});
+    const parsedProfiles = safeParseRows<FocusProfile>(profileRows);
 
     return {
       settings: settingsRows[0]?.data
-        ? { ...initial.settings, ...JSON.parse(settingsRows[0].data) }
+        ? { ...initial.settings, ...safeParse<Partial<FocusDatabaseSnapshot['settings']>>(settingsRows[0].data, {}) }
         : initial.settings,
       streak: streakRows[0]?.data
-        ? { ...initial.streak, ...JSON.parse(streakRows[0].data) }
+        ? { ...initial.streak, ...safeParse<Partial<FocusDatabaseSnapshot['streak']>>(streakRows[0].data, {}) }
         : initial.streak,
-      blockedItems: itemRows.map((r) => JSON.parse(r.data) as BlockedItem),
-      profiles: profileRows.length > 0
-        ? profileRows.map((r) => JSON.parse(r.data) as FocusProfile)
-        : initial.profiles,
-      schedules: scheduleRows.map((r) => JSON.parse(r.data) as ScheduleRecord),
-      tasks: taskRows.map((r) => JSON.parse(r.data) as TaskRecord),
-      sessions: sessionRows.map((r) => JSON.parse(r.data) as SessionRecord),
-      blockEvents: eventRows.map((r) => JSON.parse(r.data) as BlockEvent),
+      blockedItems: safeParseRows<BlockedItem>(itemRows),
+      profiles: parsedProfiles.length > 0 ? parsedProfiles : initial.profiles,
+      schedules: safeParseRows<ScheduleRecord>(scheduleRows),
+      tasks: safeParseRows<TaskRecord>(taskRows),
+      sessions: safeParseRows<SessionRecord>(sessionRows),
+      blockEvents: safeParseRows<BlockEvent>(eventRows),
       automationRules: extra.automationRules ?? [],
       vaultNotifications: extra.vaultNotifications ?? [],
       habits: extra.habits ?? [],

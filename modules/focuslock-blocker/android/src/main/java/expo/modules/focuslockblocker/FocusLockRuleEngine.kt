@@ -45,6 +45,11 @@ object FocusLockRuleEngine {
 
   @Volatile private var cachedRulesRaw: String = ""
   @Volatile private var cachedRulesObj: JSONObject = JSONObject()
+  @Volatile private var cachedItemsByPkg: Map<String, JSONObject> = emptyMap()
+  @Volatile private var cachedWebRules: List<JSONObject> = emptyList()
+  @Volatile private var cachedRulesLoaded: Boolean = false
+  @Volatile private var hasPendingBlockEvents: Boolean = true
+  @Volatile private var hasPendingVaultNotifications: Boolean = true
   @Volatile private var cachedQuickBlockUntil: Long = -1L
   @Volatile private var cachedChargerActive: Boolean? = null
   @Volatile private var cachedUsageMap: Map<String, Long> = emptyMap()
@@ -52,9 +57,36 @@ object FocusLockRuleEngine {
   @Volatile var lastForegroundPkg: String = ""
   private val pendingScrollCounter = AtomicInteger(0)
 
+  private fun rebuildRuleIndex(obj: JSONObject) {
+    val map = HashMap<String, JSONObject>()
+    val web = ArrayList<JSONObject>()
+    val items = obj.optJSONArray("blockedItems")
+    if (items != null) {
+      for (i in 0 until items.length()) {
+        val it = items.optJSONObject(i) ?: continue
+        val type = it.optString("type")
+        if (type == "app") {
+          val id = it.optString("identifier")
+          if (id.isNotEmpty()) map[id] = it
+        } else if (type == "website" || type == "keyword") {
+          if (it.optBoolean("isEnabled", true)) web.add(it)
+        }
+      }
+    }
+    cachedItemsByPkg = map
+    cachedWebRules = web
+  }
+
+  fun getAppRule(context: Context, packageName: String): JSONObject? {
+    if (!cachedRulesLoaded) getRulesJson(context)
+    return cachedItemsByPkg[packageName]
+  }
+
   private fun getLiveUsageTodaySec(context: Context, packageName: String): Long {
     val now = System.currentTimeMillis()
-    if (now - cachedUsageAtMs > 15_000L) {
+    val rules = getRulesJson(context)
+    val usageTtlMs = if (rules.optBoolean("batterySaverShieldEnabled", false)) 120_000L else 45_000L
+    if (now - cachedUsageAtMs > usageTtlMs) {
       cachedUsageAtMs = now
       cachedUsageMap = try {
         val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
@@ -90,24 +122,31 @@ object FocusLockRuleEngine {
   fun saveRules(context: Context, json: String) {
     prefs(context).edit().putString(KEY_RULES_JSON, json).apply()
     cachedRulesRaw = json
-    cachedRulesObj = try {
+    val parsed = try {
       JSONObject(json)
     } catch (_: Exception) {
       JSONObject()
     }
+    cachedRulesObj = parsed
+    cachedRulesLoaded = true
+    rebuildRuleIndex(parsed)
     FocusLockWidgetProvider.refreshAll(context)
   }
 
   fun getRulesJson(context: Context): JSONObject {
+    // Serve directly from memory after initial load (zero SharedPreferences reads per AccessibilityEvent)
+    if (cachedRulesLoaded) return cachedRulesObj
     val raw = prefs(context).getString(KEY_RULES_JSON, "{}") ?: "{}"
-    if (raw == cachedRulesRaw) return cachedRulesObj
     cachedRulesRaw = raw
-    cachedRulesObj = try {
+    val parsed = try {
       JSONObject(raw)
     } catch (_: Exception) {
       JSONObject()
     }
-    return cachedRulesObj
+    cachedRulesObj = parsed
+    cachedRulesLoaded = true
+    rebuildRuleIndex(parsed)
+    return parsed
   }
 
   fun setQuickBlockUntil(context: Context, untilMs: Long) {
@@ -195,12 +234,9 @@ object FocusLockRuleEngine {
     val allowOnly = rules.optBoolean("allowOnlyMode", false)
     val quickBlockUntil = getQuickBlockUntil(context)
     val chargerActive = getChargerLockActive(context)
-    val items = rules.optJSONArray("blockedItems") ?: JSONArray()
+    val item = getAppRule(context, packageName)
 
-    for (i in 0 until items.length()) {
-      val item = items.optJSONObject(i) ?: continue
-      if (item.optString("type") != "app") continue
-      if (item.optString("identifier") != packageName) continue
+    if (item != null) {
 
       if (item.optBoolean("isWhitelisted", false)) {
         return RuleEvaluation(false, "", null, item.optString("name", packageName), "app", 0L)
@@ -228,8 +264,7 @@ object FocusLockRuleEngine {
         }
       }
 
-      if (!item.optBoolean("isEnabled", true)) continue
-
+      if (item.optBoolean("isEnabled", true)) {
       if (quickBlockUntil > now) {
         val mMin = maxOf(item.optInt("usedTodaySec", 0).toLong(), getLiveUsageTodaySec(context, packageName)) / 60L
         val mLaunches = item.optInt("launchesToday", 0)
@@ -321,6 +356,7 @@ object FocusLockRuleEngine {
           0L
         )
       }
+      }
     }
 
     if (allowOnly && (rules.optBoolean("sessionActive", false) || quickBlockUntil > now)) {
@@ -338,17 +374,14 @@ object FocusLockRuleEngine {
   }
 
   fun evaluateUrlOrKeyword(context: Context, text: String): RuleEvaluation {
+    if (!cachedRulesLoaded) getRulesJson(context)
+    val webRules = cachedWebRules
+    if (webRules.isEmpty()) return RuleEvaluation(false, "", null, "", "website", 0L)
     val normalized = text.lowercase()
-    val rules = getRulesJson(context)
-    val items = rules.optJSONArray("blockedItems") ?: JSONArray()
     val now = System.currentTimeMillis()
 
-    for (i in 0 until items.length()) {
-      val item = items.optJSONObject(i) ?: continue
-      if (!item.optBoolean("isEnabled", true)) continue
+    for (item in webRules) {
       val type = item.optString("type")
-      if (type != "website" && type != "keyword") continue
-
       val tempUntil = item.optLong("tempUnlockUntil", 0L)
       if (tempUntil > now) continue
 
@@ -369,26 +402,24 @@ object FocusLockRuleEngine {
   }
 
   fun shouldBlockSection(context: Context, packageName: String, section: String): Boolean {
-    val rules = getRulesJson(context)
-    val items = rules.optJSONArray("blockedItems") ?: JSONArray()
-    val now = System.currentTimeMillis()
-    for (i in 0 until items.length()) {
-      val item = items.optJSONObject(i) ?: continue
-      if (item.optString("identifier") != packageName) continue
-      if (!item.optBoolean("isEnabled", true)) continue
-      if (item.optBoolean("isWhitelisted", false)) return false
-      val tempUntil = item.optLong("tempUnlockUntil", 0L)
-      if (tempUntil > now) return false
-      if (section == "reels" && item.optBoolean("blockReels", false)) return true
-      if (section == "explore" && item.optBoolean("blockExplore", false)) return true
-    }
+    val item = getAppRule(context, packageName) ?: return false
+    if (!item.optBoolean("isEnabled", true)) return false
+    if (item.optBoolean("isWhitelisted", false)) return false
+    val tempUntil = item.optLong("tempUnlockUntil", 0L)
+    if (tempUntil > System.currentTimeMillis()) return false
+    if (section == "reels" && item.optBoolean("blockReels", false)) return true
+    if (section == "explore" && item.optBoolean("blockExplore", false)) return true
     return false
   }
 
   fun isPackageBlockedForNotifications(context: Context, packageName: String): Boolean {
     if (isSafePackage(packageName)) return false
-    val eval = evaluateApp(context, packageName)
-    return eval.blocked
+    val rules = getRulesJson(context)
+    // Fast O(1) skip: if app has no rule and Allow-Only Mode isn't active, never touch UsageStatsManager
+    if (getAppRule(context, packageName) == null && !rules.optBoolean("allowOnlyMode", false)) {
+      return false
+    }
+    return evaluateApp(context, packageName).blocked
   }
 
   fun enqueueBlockEvent(context: Context, eval: RuleEvaluation) {
@@ -401,12 +432,17 @@ object FocusLockRuleEngine {
       put("timestamp", System.currentTimeMillis())
     }
     arr.put(obj)
+    hasPendingBlockEvents = true
     prefs(context).edit().putString(KEY_EVENTS_QUEUE, arr.toString()).apply()
   }
 
   fun drainBlockEvents(context: Context): String {
+    if (!hasPendingBlockEvents) return "[]"
+    hasPendingBlockEvents = false
     val raw = prefs(context).getString(KEY_EVENTS_QUEUE, "[]") ?: "[]"
-    prefs(context).edit().putString(KEY_EVENTS_QUEUE, "[]").apply()
+    if (raw != "[]") {
+      prefs(context).edit().putString(KEY_EVENTS_QUEUE, "[]").apply()
+    }
     return raw
   }
 
@@ -420,12 +456,17 @@ object FocusLockRuleEngine {
       put("timestamp", System.currentTimeMillis())
     }
     arr.put(obj)
+    hasPendingVaultNotifications = true
     prefs(context).edit().putString(KEY_VAULT_QUEUE, arr.toString()).apply()
   }
 
   fun drainVaultNotifications(context: Context): String {
+    if (!hasPendingVaultNotifications) return "[]"
+    hasPendingVaultNotifications = false
     val raw = prefs(context).getString(KEY_VAULT_QUEUE, "[]") ?: "[]"
-    prefs(context).edit().putString(KEY_VAULT_QUEUE, "[]").apply()
+    if (raw != "[]") {
+      prefs(context).edit().putString(KEY_VAULT_QUEUE, "[]").apply()
+    }
     return raw
   }
 

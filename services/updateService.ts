@@ -108,9 +108,12 @@ export async function applyDownloadedOtaUpdate(): Promise<boolean> {
  */
 export async function checkLatestGithubRelease(): Promise<GithubReleaseCheckResult> {
   const currentVersion = getAppVersionLabel();
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 8000);
   try {
     const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
       headers: { Accept: 'application/vnd.github+json' },
+      signal: controller.signal,
     });
     if (!res.ok) {
       if (res.status === 404) {
@@ -118,6 +121,13 @@ export async function checkLatestGithubRelease(): Promise<GithubReleaseCheckResu
           status: 'up_to_date',
           currentVersion,
           message: `No published GitHub APK releases yet (running v${currentVersion}).`,
+        };
+      }
+      if (res.status === 403) {
+        return {
+          status: 'error',
+          currentVersion,
+          message: 'GitHub rate limit reached. Please try again in a few minutes.',
         };
       }
       throw new Error(`HTTP ${res.status}`);
@@ -147,11 +157,16 @@ export async function checkLatestGithubRelease(): Promise<GithubReleaseCheckResu
       apkUrl: apkAsset?.browser_download_url ?? null,
       message: `Up to date (v${currentVersion}).`,
     };
-  } catch {
+  } catch (err) {
+    const timedOut = err instanceof Error && err.name === 'AbortError';
     return {
       status: 'error',
       currentVersion,
-      message: 'Could not check GitHub Releases. Connect to the internet and try again.',
+      message: timedOut
+        ? 'Update check timed out. Check your internet connection and try again.'
+        : 'Could not check GitHub Releases. Connect to the internet and try again.',
     };
+  } finally {
+    clearTimeout(timeoutId);
   }
 }

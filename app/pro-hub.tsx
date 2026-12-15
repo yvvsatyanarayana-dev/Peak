@@ -77,7 +77,7 @@ export default function ProHubScreen() {
   const [tplFocusMin, setTplFocusMin] = useState('50');
   const [tplBreakMin, setTplBreakMin] = useState('10');
   const [tplCycles, setTplCycles] = useState('2');
-  const [tplSound, setTplSound] = useState<FocusTemplate['soundPreset']>('brown');
+  const [tplSound, setTplSound] = useState<FocusTemplate['soundPreset']>('lofi');
   const [tplDnd, setTplDnd] = useState(true);
   const [tplProjectId, setTplProjectId] = useState<string | null>(null);
   const [breathOpen, setBreathOpen] = useState(false);
@@ -222,10 +222,22 @@ export default function ProHubScreen() {
       let addedCount = 0;
       const addedItemIds: string[] = [];
       for (const id of items) {
-        const isSite = id.includes('.') && !id.includes(' ') && !id.startsWith('com.') && !id.startsWith('org.');
+        const partsDot = id.split('.');
+        const isAndroidPkg =
+          !id.includes(' ') &&
+          partsDot.length >= 3 &&
+          !id.startsWith('www.') &&
+          !id.endsWith('.com') &&
+          !id.endsWith('.org') &&
+          !id.endsWith('.net') &&
+          !id.endsWith('.io');
+        const isSite = id.includes('.') && !id.includes(' ') && !isAndroidPkg;
         if (!existingIds.has(id.toLowerCase())) {
-          const label = id.includes('.') ? id.split('.').pop() || id : id;
-          const niceName = label.charAt(0).toUpperCase() + label.slice(1);
+          const rawLabel = isAndroidPkg
+            ? [...partsDot].reverse().find((seg) => seg !== 'app' && seg !== 'android' && seg.length > 1) ||
+              partsDot[partsDot.length - 1]
+            : partsDot[0] || id;
+          const niceName = rawLabel.charAt(0).toUpperCase() + rawLabel.slice(1);
           const created = addBlockedItem({
             type: isSite ? 'website' : 'app',
             name: niceName,
@@ -480,7 +492,7 @@ export default function ProHubScreen() {
                 </View>
               </View>
               <View style={{ flexDirection: 'row', gap: 5 }}>
-                {(['off', 'brown', 'rain', 'binaural'] as const).map((snd) => {
+                {(['off', 'lofi', 'piano', 'pad', 'acoustic', 'ambient'] as const).map((snd) => {
                   const sel = tplSound === snd;
                   return (
                     <Pressable

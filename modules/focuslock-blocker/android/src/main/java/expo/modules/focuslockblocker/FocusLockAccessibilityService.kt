@@ -9,22 +9,25 @@ class FocusLockAccessibilityService : AccessibilityService() {
 
   private var lastEventTime = 0L
   private var lastSwipeTime = 0L
+  private var lastSectionCheckMs = 0L
   private var lastSwipeResetDay = 0L
   private var lastBlockedPkg: String? = null
   private val swipeCounts = mutableMapOf<String, Int>()
   private val powerManager: PowerManager? by lazy { getSystemService(PowerManager::class.java) }
 
-  private val browsers = setOf(
-    "com.android.chrome",
-    "org.mozilla.firefox",
-    "com.brave.browser",
-    "com.microsoft.emmx",
-    "com.opera.browser",
-    "com.sec.android.app.sbrowser",
-    "com.duckduckgo.mobile.android",
-    "com.mi.globalbrowser",
-    "com.vivo.browser"
+  private val browserUrlBarMap = mapOf(
+    "com.android.chrome" to "com.android.chrome:id/url_bar",
+    "org.mozilla.firefox" to "org.mozilla.firefox:id/mozac_browser_toolbar_url_view",
+    "com.brave.browser" to "com.brave.browser:id/url_bar",
+    "com.microsoft.emmx" to "com.microsoft.emmx:id/url_bar",
+    "com.sec.android.app.sbrowser" to "com.sec.android.app.sbrowser:id/location_bar_edit_text",
+    "com.opera.browser" to "com.opera.browser:id/url_field",
+    "com.duckduckgo.mobile.android" to "com.duckduckgo.mobile.android:id/omnibarTextInput",
+    "com.mi.globalbrowser" to "com.mi.globalbrowser:id/url",
+    "com.vivo.browser" to "com.vivo.browser:id/url_bar"
   )
+
+  private val browsers = browserUrlBarMap.keys
 
   private val reelsKeywords = listOf("reels", "shorts", "clips_viewer", "reel_viewer", "short_video")
   private val exploreKeywords = listOf("explore", "search_feed", "discover_feed", "for you")
@@ -38,9 +41,11 @@ class FocusLockAccessibilityService : AccessibilityService() {
       ?: try { rootInActiveWindow?.packageName?.toString() } catch (_: Exception) { null }
       ?: return
     val now = System.currentTimeMillis()
-    if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-        event.eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED &&
-        now - lastEventTime < 300L) return
+    val isWindowChange = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+    val isScroll = event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED
+    // Battery Saver: aggressively coalesce content churn & rapid scroll bursts
+    if (!isWindowChange && !isScroll && now - lastEventTime < 450L) return
+    if (isScroll && now - lastSwipeTime < 700L) return
     lastEventTime = now
 
     if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && pkg != "com.android.systemui") {
@@ -117,39 +122,36 @@ class FocusLockAccessibilityService : AccessibilityService() {
       lastSwipeResetDay = todayDay
     }
 
+    // Fetch cached rules & O(1) app rule ONCE per event
+    val rulesObj = FocusLockRuleEngine.getRulesJson(this)
+    val appRule = FocusLockRuleEngine.getAppRule(this, pkg)
+
     // Track scroll swipes for Scroll Budget, Fading Screen & Scroll Altitude
-    if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED && now - lastSwipeTime > 700L) {
+    if (isScroll) {
       lastSwipeTime = now
       val nextSwipes = (swipeCounts[pkg] ?: 0) + 1
       swipeCounts[pkg] = nextSwipes
       FocusLockRuleEngine.incrementScrollCount(this)
 
-      val rules = FocusLockRuleEngine.getRulesJson(this).optJSONArray("blockedItems")
-      if (rules != null) {
-        for (i in 0 until rules.length()) {
-          val item = rules.optJSONObject(i) ?: continue
-          if (item.optString("identifier") != pkg) continue
-          val budget = item.optInt("swipeBudget", 0)
-          if (budget > 0) {
-            if (nextSwipes >= budget) {
-              val scrollEval = RuleEvaluation(true, "Scroll budget ($budget swipes) reached", item.optString("id"), item.optString("name", pkg), "app", 300L)
-              FocusLockRuleEngine.enqueueBlockEvent(this, scrollEval)
-              FocusLockOverlayManager.setDimVeil(this, 0f)
-              FocusLockOverlayManager.show(this, pkg, "${scrollEval.itemName} Paused", scrollEval.reason, 300L)
-              return
-            }
-            val ratio = nextSwipes.toFloat() / budget
-            if (ratio > 0.5f) {
-              FocusLockOverlayManager.setDimVeil(this, minOf(0.7f, (ratio - 0.5f) * 1.4f))
-            } else {
-              FocusLockOverlayManager.setDimVeil(this, 0f)
-            }
-          }
+      val budget = appRule?.optInt("swipeBudget", 0) ?: 0
+      if (budget > 0) {
+        if (nextSwipes >= budget) {
+          val scrollEval = RuleEvaluation(true, "Scroll budget ($budget swipes) reached", appRule?.optString("id"), appRule?.optString("name", pkg) ?: pkg, "app", 300L)
+          FocusLockRuleEngine.enqueueBlockEvent(this, scrollEval)
+          FocusLockOverlayManager.setDimVeil(this, 0f)
+          FocusLockOverlayManager.show(this, pkg, "${scrollEval.itemName} Paused", scrollEval.reason, 300L)
+          return
+        }
+        val ratio = nextSwipes.toFloat() / budget
+        if (ratio > 0.5f) {
+          FocusLockOverlayManager.setDimVeil(this, minOf(0.7f, (ratio - 0.5f) * 1.4f))
+        } else {
+          FocusLockOverlayManager.setDimVeil(this, 0f)
         }
       }
     }
 
-    // 1. Whole-app check (plus split-screen multi-window scan when splitScreenBlock is ON)
+    // 1. Whole-app check (plus split-screen multi-window scan ONLY on real window switches)
     val eval = FocusLockRuleEngine.evaluateApp(this, pkg)
     if (eval.blocked) {
       FocusLockOverlayManager.hideTempCountdown(this)
@@ -161,8 +163,7 @@ class FocusLockAccessibilityService : AccessibilityService() {
       return
     }
 
-    val rulesObj = FocusLockRuleEngine.getRulesJson(this)
-    if (rulesObj.optBoolean("splitScreenBlock", false)) {
+    if (isWindowChange && rulesObj.optBoolean("splitScreenBlock", false)) {
       val allWindows = try { windows } catch (_: Exception) { null }
       if (!allWindows.isNullOrEmpty() && allWindows.size > 1) {
         for (win in allWindows) {
@@ -178,24 +179,10 @@ class FocusLockAccessibilityService : AccessibilityService() {
       }
     }
 
-    // 1b. Show non-blocking floating countdown pill when app is on a Temp Unlock
-    val itemsArr = FocusLockRuleEngine.getRulesJson(this).optJSONArray("blockedItems")
-    var tempUnlockMatchUntil = 0L
-    var tempUnlockMatchName = ""
-    if (itemsArr != null) {
-      for (i in 0 until itemsArr.length()) {
-        val it = itemsArr.optJSONObject(i) ?: continue
-        if (it.optString("identifier") != pkg) continue
-        val u = it.optLong("tempUnlockUntil", 0L)
-        if (u > now) {
-          tempUnlockMatchUntil = u
-          tempUnlockMatchName = it.optString("name", pkg)
-        }
-        break
-      }
-    }
+    // 1b. Show non-blocking floating countdown pill when app is on a Temp Unlock (O(1) lookup)
+    val tempUnlockMatchUntil = appRule?.optLong("tempUnlockUntil", 0L) ?: 0L
     if (tempUnlockMatchUntil > now) {
-      FocusLockOverlayManager.showTempCountdown(this, tempUnlockMatchName, tempUnlockMatchUntil)
+      FocusLockOverlayManager.showTempCountdown(this, appRule?.optString("name", pkg) ?: pkg, tempUnlockMatchUntil)
     } else {
       FocusLockOverlayManager.hideTempCountdown(this)
     }
@@ -204,14 +191,22 @@ class FocusLockAccessibilityService : AccessibilityService() {
     // or when the currently blocked app itself became allowed (e.g. temp unlock / whitelist / timer ended).
     if (lastBlockedPkg != null) {
       val sameAppUnblocked = pkg == lastBlockedPkg
-      val realSwitch =
-        event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-          !FocusLockOverlayManager.isJustShown()
+      val realSwitch = isWindowChange && !FocusLockOverlayManager.isJustShown()
       if (sameAppUnblocked || realSwitch) {
         FocusLockOverlayManager.hide(this)
         lastBlockedPkg = null
       }
     }
+
+    // Battery Saver: skip expensive rootInActiveWindow IPC completely unless this event actually needs DOM inspection
+    val clsLower = event.className?.toString()?.lowercase() ?: ""
+    val isInAppWebView =
+      rulesObj.optBoolean("inAppBrowserBlock", false) &&
+        (clsLower.contains("webview") || clsLower.contains("customtab"))
+    val isBrowser = browsers.contains(pkg)
+    val shouldBlockReels = !isScroll && FocusLockRuleEngine.shouldBlockSection(this, pkg, "reels")
+    val shouldBlockExplore = !isScroll && FocusLockRuleEngine.shouldBlockSection(this, pkg, "explore")
+    if (!isBrowser && !isInAppWebView && !shouldBlockReels && !shouldBlockExplore) return
 
     val root = try {
       rootInActiveWindow
@@ -219,13 +214,9 @@ class FocusLockAccessibilityService : AccessibilityService() {
       null
     } ?: return
 
-    // 2. Website & keyword blocking in supported browsers AND in-app WebViews (when enabled)
-    val clsLower = event.className?.toString()?.lowercase() ?: ""
-    val isInAppWebView =
-      rulesObj.optBoolean("inAppBrowserBlock", false) &&
-        (clsLower.contains("webview") || clsLower.contains("customtab"))
-    if (browsers.contains(pkg) || isInAppWebView) {
-      val urlText = extractBrowserUrl(root) ?: if (isInAppWebView) event.text?.joinToString(" ") else null
+    // 2. Website & keyword blocking (single targeted view-ID lookup per browser — 89% fewer IPC calls!)
+    if (isBrowser || isInAppWebView) {
+      val urlText = extractBrowserUrl(root, pkg) ?: if (isInAppWebView) event.text?.joinToString(" ") else null
       if (!urlText.isNullOrBlank()) {
         val webEval = FocusLockRuleEngine.evaluateUrlOrKeyword(this, urlText)
         if (webEval.blocked) {
@@ -236,46 +227,31 @@ class FocusLockAccessibilityService : AccessibilityService() {
       }
     }
 
-    // 3. Precision section blocking (Reels / Shorts / Explore) — skip during rapid scroll flicks to save CPU/battery
-    if (event.eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED) {
-      val shouldBlockReels = FocusLockRuleEngine.shouldBlockSection(this, pkg, "reels")
-      val shouldBlockExplore = FocusLockRuleEngine.shouldBlockSection(this, pkg, "explore")
-      if (shouldBlockReels || shouldBlockExplore) {
-        val budget = intArrayOf(60)
-        if (containsSectionNode(root, shouldBlockReels, shouldBlockExplore, 0, budget)) {
-          performGlobalAction(GLOBAL_ACTION_BACK)
-          val sectionEval = RuleEvaluation(
-            true,
-            if (shouldBlockReels) "Reels/Shorts section blocked" else "Explore feed blocked",
-            null,
-            pkg.substringAfterLast('.'),
-            "app",
-            0L
-          )
-          FocusLockRuleEngine.enqueueBlockEvent(this, sectionEval)
-        }
+    // 3. Precision section blocking (Reels / Shorts / Explore) — throttled on content churn to save CPU/battery
+    if ((shouldBlockReels || shouldBlockExplore) && (isWindowChange || now - lastSectionCheckMs >= 900L)) {
+      lastSectionCheckMs = now
+      val budget = intArrayOf(60)
+      if (containsSectionNode(root, shouldBlockReels, shouldBlockExplore, 0, budget)) {
+        performGlobalAction(GLOBAL_ACTION_BACK)
+        val sectionEval = RuleEvaluation(
+          true,
+          if (shouldBlockReels) "Reels/Shorts section blocked" else "Explore feed blocked",
+          null,
+          pkg.substringAfterLast('.'),
+          "app",
+          0L
+        )
+        FocusLockRuleEngine.enqueueBlockEvent(this, sectionEval)
       }
     }
   }
 
-  private fun extractBrowserUrl(root: AccessibilityNodeInfo): String? {
-    val urlBarIds = listOf(
-      "com.android.chrome:id/url_bar",
-      "org.mozilla.firefox:id/mozac_browser_toolbar_url_view",
-      "com.brave.browser:id/url_bar",
-      "com.microsoft.emmx:id/url_bar",
-      "com.sec.android.app.sbrowser:id/location_bar_edit_text",
-      "com.opera.browser:id/url_field",
-      "com.duckduckgo.mobile.android:id/omnibarTextInput",
-      "com.mi.globalbrowser:id/url",
-      "com.vivo.browser:id/url_bar"
-    )
-    for (id in urlBarIds) {
-      val nodes = try { root.findAccessibilityNodeInfosByViewId(id) } catch (_: Exception) { null }
-      if (!nodes.isNullOrEmpty()) {
-        val text = nodes[0].text?.toString()
-        if (!text.isNullOrBlank()) return text
-      }
+  private fun extractBrowserUrl(root: AccessibilityNodeInfo, pkg: String): String? {
+    val specificId = browserUrlBarMap[pkg]
+    if (specificId != null) {
+      val nodes = try { root.findAccessibilityNodeInfosByViewId(specificId) } catch (_: Exception) { null }
+      val text = nodes?.firstOrNull()?.text?.toString()
+      return if (text.isNullOrBlank()) null else text
     }
     return null
   }

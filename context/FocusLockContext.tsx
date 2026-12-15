@@ -62,6 +62,7 @@ import {
   setActiveNotificationSound,
 } from '@/services/notificationService';
 import { soundEngine, SoundPreset } from '@/services/soundEngine';
+import { getStreakMultiplier } from '@/utils/urgeForecast';
 
 export interface ActiveTimerState {
   sessionId: string | null;
@@ -281,6 +282,7 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const envRef = useRef(env);
   envRef.current = env;
   const appActiveRef = useRef(true);
+  const [appActive, setAppActive] = useState(AppState.currentState === 'active');
   const lastTickWallRef = useRef<number>(Date.now());
   const lastUsagePollRef = useRef(0);
   const lastGeoPollRef = useRef(0);
@@ -318,8 +320,10 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (loaded.settings.walletLastResetDate !== today) {
         const unusedMin = Math.floor((loaded.settings.walletBalanceSec || 0) / 60);
         const bankCap = loaded.settings.focusBankCapMin ?? 120;
+        const mult = getStreakMultiplier(loaded.streak.current).multiplier;
+        const boostedUnusedMin = Math.round(unusedMin * mult);
         const nextBankMin = loaded.settings.focusBankEnabled
-          ? Math.min(bankCap, (loaded.settings.focusBankBalanceMin || 0) + unusedMin)
+          ? Math.min(bankCap, (loaded.settings.focusBankBalanceMin || 0) + boostedUnusedMin)
           : loaded.settings.focusBankBalanceMin || 0;
         patched = {
           ...loaded,
@@ -435,6 +439,7 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         splitScreenBlock: db.settings.splitScreenBlock,
         inAppBrowserBlock: db.settings.inAppBrowserBlock,
         lockdownActive: db.settings.lockdownActive,
+        batterySaverShieldEnabled: db.settings.batterySaverShieldEnabled,
         sessionActive: timerActive || !!activeTimetableBlock || calendarBusyActiveRef.current,
         sessionEndMs: timerActive ? Date.now() + curTimer.remainingSec * 1000 : timetableSessionEndMs,
         blockedItems: db.blockedItems,
@@ -468,10 +473,11 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           const isChg =
             batteryState === Battery.BatteryState.CHARGING ||
             batteryState === Battery.BatteryState.FULL;
-          setEnv((prev) => ({ ...prev, isCharging: isChg }));
+          setEnv((prev) => (prev.isCharging === isChg ? prev : { ...prev, isCharging: isChg }));
         });
         subLevel = Battery.addBatteryLevelListener(({ batteryLevel }) => {
-          setEnv((prev) => ({ ...prev, batteryLevel: batteryLevel >= 0 ? batteryLevel : null }));
+          const nextLvl = batteryLevel >= 0 ? Math.round(batteryLevel * 100) / 100 : null;
+          setEnv((prev) => (prev.batteryLevel === nextLvl ? prev : { ...prev, batteryLevel: nextLvl }));
         });
       } catch {
         // unsupported environment
@@ -573,9 +579,15 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               ]
             : prev.walletTransactions;
 
+        const nextDebtMin = Math.max(0, (prev.settings.focusDebtMin ?? 0) - focusMinEarnedBasis);
+
         return {
           ...prev,
-          settings: { ...prev.settings, walletBalanceSec: newWalletSec },
+          settings: {
+            ...prev.settings,
+            walletBalanceSec: newWalletSec,
+            focusDebtMin: nextDebtMin,
+          },
           sessions: [newSession, ...prev.sessions],
           streak,
           vaultNotifications: updatedVault,
@@ -586,8 +598,9 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     []
   );
 
-  // 4. Master 1-second real-time ticker
+  // 4. Master 1-second real-time ticker (completely paused while backgrounded — 0 Hz JS wakeups!)
   useEffect(() => {
+    if (!appActive) return;
     const id = setInterval(() => {
       const now = Date.now();
       // Battery Saver: skip JS UI ticks & bridge polling while app is backgrounded
@@ -724,6 +737,7 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             splitScreenBlock: dbRef.current.settings.splitScreenBlock,
             inAppBrowserBlock: dbRef.current.settings.inAppBrowserBlock,
             lockdownActive: dbRef.current.settings.lockdownActive,
+            batterySaverShieldEnabled: dbRef.current.settings.batterySaverShieldEnabled,
             sessionActive: timerActive || !!curBlock,
             sessionEndMs: timerActive ? now + curTimer.remainingSec * 1000 : ttEndMs,
             blockedItems: dbRef.current.blockedItems,
@@ -1053,11 +1067,19 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
       }
 
-      // Real-time GPS Geofence Distance Watcher (every 60s when location rules exist)
+      // Real-time GPS Geofence Distance Watcher (every 3m, or 5m under Battery-Saver Shield)
+      const geoBattPct = curEnv.batteryLevel !== null ? Math.round(curEnv.batteryLevel * 100) : null;
+      const geoIntervalMs =
+        dbRef.current.settings.batterySaverShieldEnabled &&
+        !curEnv.isCharging &&
+        geoBattPct !== null &&
+        geoBattPct <= (dbRef.current.settings.batterySaverThresholdPct ?? 20)
+          ? 300_000
+          : 180_000;
       const locRules = currentDb.automationRules.filter(
         (r) => r.enabled && r.triggerType === 'location' && r.latitude !== null && r.longitude !== null
       );
-      if (locRules.length > 0 && Platform.OS !== 'web' && now - lastGeoPollRef.current >= 60000) {
+      if (locRules.length > 0 && Platform.OS !== 'web' && now - lastGeoPollRef.current >= geoIntervalMs) {
         lastGeoPollRef.current = now;
         (async () => {
           try {
@@ -1089,36 +1111,39 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         })();
       }
 
-      // Real-time Android UsageStatsManager polling every 15s (native builds only)
+      // Real-time Android UsageStatsManager polling (30s normal / 90s Battery-Saver Shield)
       const usagePollBattPct = curEnv.batteryLevel !== null ? Math.round(curEnv.batteryLevel * 100) : null;
       const usagePollIntervalMs =
         dbRef.current.settings.batterySaverShieldEnabled &&
         !curEnv.isCharging &&
         usagePollBattPct !== null &&
         usagePollBattPct <= (dbRef.current.settings.batterySaverThresholdPct ?? 20)
-          ? 60_000
-          : 15_000;
+          ? 90_000
+          : 30_000;
       if (curEnv.nativeBridgeAvailable && now - lastUsagePollRef.current >= usagePollIntervalMs) {
         lastUsagePollRef.current = now;
         const usageRows = FocusLockNative.getUsageStatsToday();
         if (usageRows.length > 0) {
           const usageMap = new Map(usageRows.map((u) => [u.packageName, Math.round(u.totalTimeMs / 1000)]));
-          setDb((prev) => ({
-            ...prev,
-            blockedItems: prev.blockedItems.map((it) => {
+          setDb((prev) => {
+            let changed = false;
+            const nextItems = prev.blockedItems.map((it) => {
               if (it.type !== 'app') return it;
               const liveSec = usageMap.get(it.identifier);
-              return liveSec !== undefined && liveSec !== it.usedTodaySec
-                ? { ...it, usedTodaySec: liveSec }
-                : it;
-            }),
-          }));
+              if (liveSec !== undefined && liveSec !== it.usedTodaySec) {
+                changed = true;
+                return { ...it, usedTodaySec: liveSec };
+              }
+              return it;
+            });
+            return changed ? { ...prev, blockedItems: nextItems } : prev;
+          });
         }
       }
     }, 1000);
 
     return () => clearInterval(id);
-  }, [hapticTap, recordFocusCompletion, clearScheduledFinishNotif]);
+  }, [appActive, hapticTap, recordFocusCompletion, clearScheduledFinishNotif]);
 
   const theme = useMemo<FocusTheme>(() => {
     const mode = db.settings.theme;
@@ -1332,6 +1357,7 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                 ? prev.settings.risingFrictionCountToday + 1
                 : 1,
             risingFrictionLastDate: today,
+            focusDebtMin: (prev.settings.focusDebtMin ?? 0) + Math.max(5, Math.round(minutes)),
           },
           blockedItems: prev.blockedItems.map((it) =>
             it.id === id
@@ -1708,8 +1734,10 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // Real-time Pickup Counter via AppState foreground resumes + Battery-Saver flag
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next) => {
-      appActiveRef.current = next === 'active';
-      if (next === 'active') {
+      const isActive = next === 'active';
+      appActiveRef.current = isActive;
+      setAppActive(isActive);
+      if (isActive) {
         const now = Date.now();
         const elapsedBgSec = Math.max(0, Math.floor((now - lastTickWallRef.current) / 1000));
         lastTickWallRef.current = now;
@@ -2077,9 +2105,9 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     startFocusSession({ label, mode: 'custom', focusMin: 2, breakMin: 1, cyclesTarget: 1 });
   }, [startFocusSession]);
 
-  // Real-time Walk Guard step detector (safe on devices without pedometer)
+  // Real-time Walk Guard step detector (paused in background to save battery)
   useEffect(() => {
-    if (!db.settings.walkGuardEnabled || Platform.OS === 'web') {
+    if (!db.settings.walkGuardEnabled || !appActive || Platform.OS === 'web') {
       setEnv((prev) => (prev.isWalking ? { ...prev, isWalking: false } : prev));
       return;
     }
@@ -2105,12 +2133,12 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       sub?.remove();
       if (resetTimer) clearTimeout(resetTimer);
     };
-  }, [db.settings.walkGuardEnabled]);
+  }, [db.settings.walkGuardEnabled, appActive]);
 
-  // Real-time Ambient Light Sensor for Bed Guard & Sunrise Gate (safe fallback if missing)
+  // Real-time Ambient Light Sensor for Bed Guard & Sunrise Gate (paused in background)
   useEffect(() => {
     const needLight = db.settings.bedGuardEnabled || db.settings.sunriseGateEnabled;
-    if (!needLight || Platform.OS === 'web') {
+    if (!needLight || !appActive || Platform.OS === 'web') {
       setEnv((prev) => (prev.ambientLux !== null ? { ...prev, ambientLux: null } : prev));
       return;
     }
@@ -2120,7 +2148,7 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const Sensors = await import('expo-sensors');
         const avail = await Sensors.LightSensor.isAvailableAsync();
         if (!avail) return;
-        Sensors.LightSensor.setUpdateInterval(2000);
+        Sensors.LightSensor.setUpdateInterval(5000);
         sub = Sensors.LightSensor.addListener(({ illuminance }) => {
           const rounded = Math.round(illuminance);
           setEnv((prev) => (prev.ambientLux === rounded ? prev : { ...prev, ambientLux: rounded }));
@@ -2130,18 +2158,18 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
     })();
     return () => sub?.remove();
-  }, [db.settings.bedGuardEnabled, db.settings.sunriseGateEnabled]);
+  }, [db.settings.bedGuardEnabled, db.settings.sunriseGateEnabled, appActive]);
 
-  // Real-time Gesture Start (double-flip accelerometer trigger when enabled)
+  // Real-time Gesture Start (double-flip accelerometer trigger, paused in background)
   const flipTimestampsRef = useRef<number[]>([]);
   useEffect(() => {
-    if (!db.settings.gestureStartEnabled || Platform.OS === 'web' || timer.isRunning) return;
+    if (!db.settings.gestureStartEnabled || !appActive || Platform.OS === 'web' || timer.isRunning) return;
     let sub: { remove: () => void } | null = null;
     let lastDown = false;
     (async () => {
       try {
         const Sensors = await import('expo-sensors');
-        Sensors.Accelerometer.setUpdateInterval(350);
+        Sensors.Accelerometer.setUpdateInterval(600);
         sub = Sensors.Accelerometer.addListener(({ z }) => {
           const isDown = z > 0.78;
           if (isDown && !lastDown) {
@@ -2159,7 +2187,7 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
     })();
     return () => sub?.remove();
-  }, [db.settings.gestureStartEnabled, timer.isRunning, startFocusSession]);
+  }, [db.settings.gestureStartEnabled, appActive, timer.isRunning, startFocusSession]);
 
   // ---------- Section 7: Graduate Student Planner Actions ----------
   const addTimetableBlock = useCallback((block: Omit<TimetableBlock, 'id' | 'createdAt'>) => {

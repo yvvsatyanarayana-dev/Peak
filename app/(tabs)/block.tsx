@@ -140,6 +140,7 @@ export default function BlockScreen() {
     }
   }
   const [searchQuery, setSearchQuery] = useState('');
+  const [appFilter, setAppFilter] = useState<'all' | 'active' | 'limited' | 'full'>('all');
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [appName, setAppName] = useState('');
   const [appPackage, setAppPackage] = useState('');
@@ -156,13 +157,49 @@ export default function BlockScreen() {
   const [webType, setWebType] = useState<'website' | 'keyword'>('website');
 
   const q = searchQuery.trim().toLowerCase();
+  const allAppsOnly = useMemo(
+    () => db.blockedItems.filter((i) => i.type === 'app'),
+    [db.blockedItems]
+  );
+  const appFilterCounts = useMemo(() => {
+    let active = 0;
+    let limited = 0;
+    let full = 0;
+    for (const i of allAppsOnly) {
+      if (i.isEnabled && !i.isWhitelisted) active++;
+      if (i.dailyLimitMin > 0) limited++;
+      else full++;
+    }
+    return { all: allAppsOnly.length, active, limited, full };
+  }, [allAppsOnly]);
+
   const appItems = useMemo(
     () =>
-      db.blockedItems.filter(
-        (i) => i.type === 'app' && (!q || i.name.toLowerCase().includes(q) || i.identifier.toLowerCase().includes(q))
-      ),
-    [db.blockedItems, q]
+      allAppsOnly.filter((i) => {
+        if (q && !i.name.toLowerCase().includes(q) && !i.identifier.toLowerCase().includes(q)) {
+          return false;
+        }
+        if (appFilter === 'active') return i.isEnabled && !i.isWhitelisted;
+        if (appFilter === 'limited') return i.dailyLimitMin > 0;
+        if (appFilter === 'full') return i.dailyLimitMin === 0;
+        return true;
+      }),
+    [allAppsOnly, q, appFilter]
   );
+
+  const handleBulkToggleApps = (enable: boolean) => {
+    if (isLocked && !enable) {
+      Alert.alert('Lockdown Active', 'You cannot pause app rules during lockdown.');
+      return;
+    }
+    for (const item of allAppsOnly) {
+      if (item.isWhitelisted) continue;
+      if (item.isEnabled !== enable) {
+        updateBlockedItem(item.id, { isEnabled: enable });
+      }
+    }
+    hapticTap('medium');
+  };
   const webItems = useMemo(
     () =>
       db.blockedItems.filter(
@@ -546,6 +583,63 @@ export default function BlockScreen() {
                     <X size={15} color={theme.textMuted} />
                   </Pressable>
                 )}
+              </View>
+            )}
+
+            {hasAnyApp && (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                {([
+                  { id: 'all', label: `ALL ${appFilterCounts.all}` },
+                  { id: 'active', label: `ON ${appFilterCounts.active}` },
+                  { id: 'limited', label: `LIMIT ${appFilterCounts.limited}` },
+                  { id: 'full', label: `FULL ${appFilterCounts.full}` },
+                ] as const).map((chip) => {
+                  const selected = appFilter === chip.id;
+                  return (
+                    <Pressable
+                      key={chip.id}
+                      onPress={() => {
+                        hapticTap('light');
+                        setAppFilter(chip.id);
+                      }}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 6,
+                        borderRadius: 999,
+                        borderWidth: 1,
+                        backgroundColor: selected ? theme.primary : theme.surface,
+                        borderColor: selected ? theme.primary : theme.border,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 9.5,
+                          fontWeight: '900',
+                          letterSpacing: 0.6,
+                          color: selected ? theme.primaryText : theme.textSecondary,
+                        }}
+                      >
+                        {chip.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+                <View style={{ flex: 1 }} />
+                <Pressable
+                  onPress={() => handleBulkToggleApps(appFilterCounts.active < allAppsOnly.length)}
+                  style={{
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                    borderRadius: 999,
+                    borderWidth: 1,
+                    backgroundColor: theme.surfaceAlt,
+                    borderColor: theme.borderStrong,
+                  }}
+                >
+                  <Text style={{ fontSize: 9.5, fontWeight: '900', letterSpacing: 0.6, color: theme.text }}>
+                    {appFilterCounts.active < allAppsOnly.length ? 'ENABLE ALL' : 'PAUSE ALL'}
+                  </Text>
+                </Pressable>
               </View>
             )}
 

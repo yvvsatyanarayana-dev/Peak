@@ -90,6 +90,7 @@ export interface SettingsRecord {
   focusBankEnabled?: boolean;      // Rollover unused earned minutes
   focusBankCapMin?: number;        // Max rollover minutes (default 120)
   focusBankBalanceMin?: number;    // Live saved reward minutes
+  focusDebtMin?: number;           // Owed focus minutes accrued from bypasses/temp unlocks
   autoBlockCategories?: ('Social' | 'Video' | 'Games' | 'Shopping' | 'News')[];
   batterySaverShieldEnabled?: boolean; // Lower optional polling/sensors on low battery
   batterySaverThresholdPct?: number;   // Default 20%
@@ -120,7 +121,7 @@ export interface FocusTemplate {
   focusMin: number;
   breakMin: number;
   cycles: number;
-  soundPreset: 'off' | 'brown' | 'rain' | 'binaural';
+  soundPreset: 'off' | 'lofi' | 'piano' | 'pad' | 'acoustic' | 'ambient';
   enableDnd: boolean;
   projectId?: string | null;
   profileId?: string | null;

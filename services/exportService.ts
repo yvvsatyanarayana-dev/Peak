@@ -59,12 +59,17 @@ export async function parseBackupJson(
   rawJson: string,
   passphrase?: string
 ): Promise<FocusDatabaseSnapshot> {
-  const parsed = JSON.parse(rawJson) as {
+  let parsed: {
     encrypted?: boolean;
     checksum?: string;
     payload?: string;
     data?: FocusDatabaseSnapshot;
   };
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    throw new Error('Invalid backup file — expected a valid Peak JSON backup.');
+  }
 
   if (parsed.encrypted) {
     if (!passphrase || !passphrase.trim()) {
@@ -76,7 +81,11 @@ export async function parseBackupJson(
     if (parsed.checksum && !constantTimeEquals(verify, parsed.checksum)) {
       throw new Error('Wrong passphrase or corrupted backup file.');
     }
-    return validateSnapshot(JSON.parse(decrypted));
+    try {
+      return validateSnapshot(JSON.parse(decrypted));
+    } catch {
+      throw new Error('Wrong passphrase or corrupted backup file.');
+    }
   }
 
   if (!parsed.data) throw new Error('Invalid Peak backup format.');

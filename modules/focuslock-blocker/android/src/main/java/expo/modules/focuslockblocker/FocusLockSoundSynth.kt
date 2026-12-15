@@ -8,13 +8,13 @@ import android.media.MediaPlayer
 import android.net.Uri
 import kotlin.concurrent.thread
 import kotlin.math.PI
+import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Pure offline study music & ambient sound engine for Android.
- * - Procedural AudioTrack synthesis: Lo-Fi Rhodes chords, Rainy Cafe, Forest Breeze,
- *   Night Rain, Alpha Study Waves (10Hz), Warm Brown & Soft Pink noise.
+ * Pure offline Lo-Fi & Relaxed Music Engine for Android (zero Hz tones, zero harsh noise).
+ * - Built-in warm instrumental loops: Lo-Fi Rhodes, Midnight Piano, Calm Warm Pad, Soft Guitar, Sunset Drift.
  * - Native MediaPlayer playback for user-uploaded MP3/WAV/M4A/OGG study tracks.
  */
 object FocusLockSoundSynth {
@@ -25,24 +25,45 @@ object FocusLockSoundSynth {
   private var track: AudioTrack? = null
   private var mediaPlayer: MediaPlayer? = null
 
-  // Warm Lo-Fi chord progression: Fmaj7 -> Em7 -> Dm7 -> Cmaj7 (Hz)
   private val LOFI_CHORDS = arrayOf(
-    doubleArrayOf(174.61, 220.00, 261.63, 329.63),
-    doubleArrayOf(164.81, 196.00, 246.94, 293.66),
-    doubleArrayOf(146.83, 174.61, 220.00, 261.63),
-    doubleArrayOf(130.81, 164.81, 196.00, 246.94)
+    doubleArrayOf(174.61, 220.00, 261.63, 329.63), // Fmaj7
+    doubleArrayOf(164.81, 196.00, 246.94, 293.66), // Em7
+    doubleArrayOf(146.83, 174.61, 220.00, 261.63), // Dm7
+    doubleArrayOf(130.81, 164.81, 196.00, 246.94)  // Cmaj7
+  )
+
+  private val PIANO_CHORDS = arrayOf(
+    doubleArrayOf(130.81, 196.00, 246.94, 293.66), // Cmaj9
+    doubleArrayOf(110.00, 164.81, 196.00, 261.63), // Am7
+    doubleArrayOf(174.61, 220.00, 261.63, 329.63), // Fmaj7
+    doubleArrayOf(196.00, 246.94, 293.66, 329.63)  // G6
+  )
+
+  private val PAD_CHORDS = arrayOf(
+    doubleArrayOf(130.81, 164.81, 196.00, 246.94), // Cmaj7
+    doubleArrayOf(174.61, 220.00, 261.63, 329.63), // Fmaj7
+    doubleArrayOf(110.00, 130.81, 164.81, 196.00), // Am7
+    doubleArrayOf(146.83, 196.00, 246.94, 329.63)  // Gmaj6
+  )
+
+  private val ACOUSTIC_CHORDS = arrayOf(
+    doubleArrayOf(146.83, 220.00, 277.18, 369.99), // Dmaj7
+    doubleArrayOf(123.47, 185.00, 220.00, 293.66), // Bm7
+    doubleArrayOf(196.00, 246.94, 293.66, 369.99), // Gmaj7
+    doubleArrayOf(110.00, 164.81, 220.00, 277.18)  // A6
+  )
+
+  private val AMBIENT_CHORDS = arrayOf(
+    doubleArrayOf(164.81, 207.65, 246.94, 311.13), // Emaj7
+    doubleArrayOf(138.59, 164.81, 207.65, 246.94), // C#m7
+    doubleArrayOf(110.00, 164.81, 207.65, 277.18), // Amaj7
+    doubleArrayOf(123.47, 185.00, 246.94, 311.13)  // B6
   )
 
   fun setVolume(vol: Float) {
     volume = vol.coerceIn(0f, 1f)
-    try {
-      track?.setVolume(volume)
-    } catch (_: Exception) {
-    }
-    try {
-      mediaPlayer?.setVolume(volume, volume)
-    } catch (_: Exception) {
-    }
+    try { track?.setVolume(volume) } catch (_: Exception) {}
+    try { mediaPlayer?.setVolume(volume, volume) } catch (_: Exception) {}
   }
 
   @Synchronized
@@ -75,9 +96,13 @@ object FocusLockSoundSynth {
   }
 
   @Synchronized
-  fun play(preset: String) {
+  fun play(rawPreset: String) {
     stopInternal()
-    if (preset == "off" || preset.isBlank()) return
+    val preset = when (rawPreset) {
+      "off", "" -> return
+      "lofi", "piano", "pad", "acoustic", "ambient" -> rawPreset
+      else -> "lofi" // Map legacy removed Hz/noise presets gracefully to Lo-Fi Rhodes
+    }
 
     val minBuf = AudioTrack.getMinBufferSize(
       SAMPLE_RATE,
@@ -112,106 +137,110 @@ object FocusLockSoundSynth {
     audioTrack.setVolume(volume)
     audioTrack.play()
 
+    val chords = when (preset) {
+      "piano" -> PIANO_CHORDS
+      "pad" -> PAD_CHORDS
+      "acoustic" -> ACOUSTIC_CHORDS
+      "ambient" -> AMBIENT_CHORDS
+      else -> LOFI_CHORDS
+    }
+    val chordDurSec = when (preset) {
+      "pad" -> 5.2
+      "ambient" -> 4.8
+      "piano" -> 3.2
+      else -> 3.8
+    }
+
     worker = thread(start = true, isDaemon = true, name = "FocusLockSoundSynth") {
       val chunkFrames = 1024
       val pcm = ShortArray(chunkFrames * 2)
-      var lastOut = 0.0
-      var lpRain = 0.0
-      var b0 = 0.0
-      var b1 = 0.0
-      var b2 = 0.0
-      var phaseL = 0.0
-      var phaseR = 0.0
       var sampleIndex = 0L
-      val chordLenSamples = (SAMPLE_RATE * 3.8).toLong()
-      val chordPhases = DoubleArray(4)
-
-      val alphaBase = 180.0
-      val alphaBeat = if (preset == "binaural") 14.0 else 10.0 // soothing Alpha/SMR
-      val incL = (2.0 * PI * alphaBase) / SAMPLE_RATE
-      val incR = (2.0 * PI * (alphaBase + alphaBeat)) / SAMPLE_RATE
+      val chordLenSamples = (SAMPLE_RATE * chordDurSec).toLong()
+      val phases = DoubleArray(4)
+      val phasesR = DoubleArray(4)
+      var vinylLp = 0.0
 
       while (running) {
         for (i in 0 until chunkFrames) {
-          val sampleL: Double
-          val sampleR: Double
-          val white = Random.nextDouble() * 2.0 - 1.0
+          val chordIdx = ((sampleIndex / chordLenSamples) % chords.size).toInt()
+          val posSamples = (sampleIndex % chordLenSamples)
+          val posSec = posSamples.toDouble() / SAMPLE_RATE
+          val posNorm = posSamples.toDouble() / chordLenSamples.toDouble()
+          val chord = chords[chordIdx]
 
-          when (preset) {
-            "lofi" -> {
-              val chordIdx = ((sampleIndex / chordLenSamples) % LOFI_CHORDS.size).toInt()
-              val posInChord = (sampleIndex % chordLenSamples).toDouble() / chordLenSamples.toDouble()
-              // Gentle Rhodes bell envelope: soft fade-in, warm slow decay
-              val env = when {
-                posInChord < 0.06 -> posInChord / 0.06
-                posInChord > 0.88 -> (1.0 - posInChord) / 0.12
-                else -> 1.0 - (posInChord - 0.06) * 0.42
+          var sigL = 0.0
+          var sigR = 0.0
+
+          for (n in 0 until 4) {
+            val f = chord[n]
+            val delaySec = when (preset) {
+              "piano" -> n * 0.36
+              "acoustic" -> n * 0.14
+              else -> 0.0
+            }
+            val localT = posSec - delaySec
+            val env = when {
+              localT < 0.0 -> 0.0
+              preset == "pad" -> when {
+                posNorm < 0.22 -> posNorm / 0.22
+                posNorm > 0.78 -> (1.0 - posNorm) / 0.22
+                else -> 1.0
               }
-              val chord = LOFI_CHORDS[chordIdx]
-              var pad = 0.0
-              for (n in 0 until 4) {
-                // Warm slight stereo detune & mellow second harmonic
-                pad += sin(chordPhases[n]) * 0.11 + sin(chordPhases[n] * 2.0) * 0.015
-                chordPhases[n] = (chordPhases[n] + (2.0 * PI * chord[n]) / SAMPLE_RATE) % (2.0 * PI)
+              preset == "ambient" -> when {
+                posNorm < 0.15 -> posNorm / 0.15
+                posNorm > 0.80 -> (1.0 - posNorm) / 0.20
+                else -> 0.92 - posNorm * 0.22
               }
-              // Subtle vinyl warmth bed
-              lastOut = (lastOut + 0.018 * white) / 1.018
-              val crackle = if (Random.nextInt(14000) == 0) white * 0.18 else 0.0
-              val sig = pad * env + lastOut * 0.25 + crackle
-              sampleL = sig
-              sampleR = sig * 0.96 + lastOut * 0.08
+              preset == "piano" -> {
+                val att = (localT / 0.025).coerceIn(0.0, 1.0)
+                att * exp(-localT * 1.15)
+              }
+              preset == "acoustic" -> {
+                val att = (localT / 0.012).coerceIn(0.0, 1.0)
+                att * exp(-localT * 1.55)
+              }
+              else -> when { // lofi rhodes
+                posNorm < 0.05 -> posNorm / 0.05
+                posNorm > 0.88 -> (1.0 - posNorm) / 0.12
+                else -> 1.0 - (posNorm - 0.05) * 0.42
+              }
             }
-            "alpha", "binaural" -> {
-              // Gentle undulating Alpha study wave mixed with subtle warm air
-              lastOut = (lastOut + 0.015 * white) / 1.015
-              sampleL = sin(phaseL) * 0.20 + lastOut * 0.35
-              sampleR = sin(phaseR) * 0.20 + lastOut * 0.35
-              phaseL = (phaseL + incL) % (2.0 * PI)
-              phaseR = (phaseR + incR) % (2.0 * PI)
+
+            val detune = if (n % 2 == 0) 1.0016 else 0.9984
+            val voiceL = when (preset) {
+              "pad" -> sin(phases[n]) * 0.12
+              "piano" -> (sin(phases[n]) * 0.13 + sin(phases[n] * 2.0) * 0.028)
+              "acoustic" -> (sin(phases[n]) * 0.11 + sin(phases[n] * 2.0) * 0.036 + sin(phases[n] * 3.0) * 0.012)
+              "ambient" -> (sin(phases[n]) * 0.10 + sin(phases[n] * 2.0) * 0.022)
+              else -> (sin(phases[n]) * 0.11 + sin(phases[n] * 2.0) * 0.016)
             }
-            "cafe" -> {
-              // Cozy rainy cafe: soft rain + gentle warm room murmur
-              lastOut = (lastOut + 0.045 * white) / 1.045
-              val swell = 0.82 + 0.18 * sin(sampleIndex.toDouble() / (SAMPLE_RATE * 2.4))
-              lpRain = (lpRain + 0.11 * white) / 1.11
-              val mono = (lastOut * 1.9 * swell + lpRain * 0.65) * 0.85
-              sampleL = mono
-              sampleR = mono * 0.98
+            val voiceR = when (preset) {
+              "pad" -> sin(phasesR[n]) * 0.12
+              "piano" -> (sin(phasesR[n]) * 0.13 + sin(phasesR[n] * 2.0) * 0.024)
+              "acoustic" -> (sin(phasesR[n]) * 0.11 + sin(phasesR[n] * 2.0) * 0.032)
+              "ambient" -> (sin(phasesR[n]) * 0.10 + sin(phasesR[n] * 2.0) * 0.025)
+              else -> (sin(phasesR[n]) * 0.11 + sin(phasesR[n] * 2.0) * 0.014)
             }
-            "forest" -> {
-              // Slow breathing breeze through leaves
-              val windEnv = 0.55 + 0.45 * sin(sampleIndex.toDouble() / (SAMPLE_RATE * 3.1))
-              b0 = 0.996 * b0 + white * 0.03
-              b1 = 0.982 * b1 + white * 0.03
-              val breeze = (b0 + b1) * 1.65 * windEnv
-              sampleL = breeze
-              sampleR = breeze * 0.94 + b0 * 0.2
-            }
-            "brown" -> {
-              lastOut = (lastOut + 0.02 * white) / 1.02
-              val mono = lastOut * 2.8
-              sampleL = mono
-              sampleR = mono
-            }
-            "pink" -> {
-              b0 = 0.997 * b0 + white * 0.029
-              b1 = 0.985 * b1 + white * 0.032
-              b2 = 0.950 * b2 + white * 0.048
-              val mono = (b0 + b1 + b2 + white * 0.14) * 1.1
-              sampleL = mono
-              sampleR = mono
-            }
-            else -> {
-              // Soothing night rain
-              lastOut = (lastOut + 0.06 * white) / 1.06
-              val mono = (lastOut * 1.8 + white * 0.04) * 0.85
-              sampleL = mono
-              sampleR = mono
-            }
+
+            sigL += voiceL * env
+            sigR += voiceR * env
+
+            val inc = (2.0 * PI * f) / SAMPLE_RATE
+            phases[n] = (phases[n] + inc) % (2.0 * PI)
+            phasesR[n] = (phasesR[n] + inc * detune) % (2.0 * PI)
           }
 
-          pcm[i * 2] = (sampleL.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
-          pcm[i * 2 + 1] = (sampleR.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+          // Very gentle analog vinyl warmth ONLY on Lo-Fi Rhodes
+          if (preset == "lofi") {
+            val w = Random.nextDouble() * 2.0 - 1.0
+            vinylLp = (vinylLp + 0.015 * w) / 1.015
+            val crackle = if (Random.nextInt(22000) == 0) w * 0.10 else 0.0
+            sigL += vinylLp * 0.12 + crackle
+            sigR += vinylLp * 0.12 + crackle
+          }
+
+          pcm[i * 2] = (sigL.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+          pcm[i * 2 + 1] = (sigR.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
           sampleIndex++
         }
         try {
@@ -236,27 +265,16 @@ object FocusLockSoundSynth {
     track = null
     worker = null
     mediaPlayer = null
-    try {
-      oldMp?.stop()
-    } catch (_: Exception) {
-    }
-    try {
-      oldMp?.release()
-    } catch (_: Exception) {
-    }
+    try { oldMp?.stop() } catch (_: Exception) {}
+    try { oldMp?.release() } catch (_: Exception) {}
     try {
       oldTrack?.pause()
       oldTrack?.flush()
-    } catch (_: Exception) {
-    }
-    try {
-      oldWorker?.join(80)
-    } catch (_: Exception) {
-    }
+    } catch (_: Exception) {}
+    try { oldWorker?.join(80) } catch (_: Exception) {}
     try {
       oldTrack?.stop()
       oldTrack?.release()
-    } catch (_: Exception) {
-    }
+    } catch (_: Exception) {}
   }
 }

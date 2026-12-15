@@ -90,10 +90,16 @@ object FocusLockOverlayManager {
       }
 
       countdownRunnable?.let { handler.removeCallbacks(it) }
+      val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
       val task = object : Runnable {
         override fun run() {
           val left = (untilMs - System.currentTimeMillis()) / 1000L
           if (left <= 0L) {
+            hideTempCountdownInternal(context)
+            return
+          }
+          // Battery Saver: pause countdown ticks while screen is off
+          if (pm?.isInteractive == false) {
             hideTempCountdownInternal(context)
             return
           }
@@ -181,11 +187,11 @@ object FocusLockOverlayManager {
     val personalMsg = rules.optString("personalMessage", "").trim()
 
     val bgColor = if (isDark) Color.parseColor("#000000") else Color.parseColor("#F4F4F5")
-    val cardBg = if (isDark) Color.parseColor("#0D0D10") else Color.parseColor("#FFFFFF")
-    val cardBorder = if (isDark) Color.parseColor("#27272B") else Color.parseColor("#E4E4E7")
-    val textPrimary = if (isDark) Color.parseColor("#FFFFFF") else Color.parseColor("#09090B")
-    val textSecondary = if (isDark) Color.parseColor("#A1A1AA") else Color.parseColor("#52525B")
-    val textMuted = Color.parseColor("#71717A")
+    val cardBg = if (isDark) Color.parseColor("#0C0C0E") else Color.parseColor("#FFFFFF")
+    val cardBorder = if (isDark) Color.parseColor("#24242A") else Color.parseColor("#E4E4E7")
+    val textPrimary = if (isDark) Color.parseColor("#FAFAFA") else Color.parseColor("#09090B")
+    val textSecondary = if (isDark) Color.parseColor("#C4C4CC") else Color.parseColor("#52525B")
+    val textMuted = if (isDark) Color.parseColor("#8E8E98") else Color.parseColor("#71717A")
     val btnBg = if (isDark) Color.parseColor("#FFFFFF") else Color.parseColor("#09090B")
     val btnFg = if (isDark) Color.parseColor("#000000") else Color.parseColor("#FFFFFF")
 

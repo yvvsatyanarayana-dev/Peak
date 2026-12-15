@@ -85,14 +85,16 @@ export const Card: React.FC<CardProps> = React.memo(function Card({
       (inverted
         ? theme.primary
         : theme.isDark
-        ? '#3E3E4A'
+        ? elevated
+          ? '#4A4A52'
+          : '#34343C'
         : '#D8D8DF'),
     borderBottomColor:
       borderColor ??
       (inverted
         ? theme.primary
         : theme.isDark
-        ? '#1A1A20'
+        ? '#121215'
         : '#E4E4E9'),
     padding: flush ? 0 : Spacing.lg,
     overflow: 'hidden',

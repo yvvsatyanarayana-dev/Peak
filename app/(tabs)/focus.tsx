@@ -45,6 +45,7 @@ export default function FocusTabScreen() {
   const {
     theme,
     db,
+    nowMs,
     timer,
     soundPreset,
     setSoundPreset,
@@ -275,13 +276,33 @@ export default function FocusTabScreen() {
                     </Text>
                     <Text style={[styles.clockSub, { color: theme.textMuted }]}>
                       {timer.isRunning
-                        ? timer.label
+                        ? `${timer.label} · Ends ${new Date(nowMs + timer.remainingSec * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
                         : `${db.settings.earnRatioFocusMin}m → +${db.settings.earnRatioRewardMin}m wallet`}
                     </Text>
                   </ProgressRing>
                 </View>
               </View>
-              <SegmentedMeter value={progress} segments={24} height={5} style={{ marginBottom: 14 }} />
+              <SegmentedMeter value={progress} segments={24} height={5} style={{ marginBottom: 10 }} />
+              {mode === 'pomodoro' && (
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginBottom: 14 }}>
+                  {Array.from({ length: Math.min(8, Math.max(1, timer.isRunning ? timer.cyclesTarget : parseInt(cycles, 10) || 4)) }).map((_, idx) => {
+                    const done = idx < timer.cyclesCompleted;
+                    const current = timer.isRunning && idx === timer.cyclesCompleted;
+                    return (
+                      <View
+                        key={idx}
+                        style={{
+                          width: current ? 18 : 7,
+                          height: 7,
+                          borderRadius: 4,
+                          backgroundColor: done || current ? theme.text : theme.borderStrong,
+                          opacity: done ? 1 : current ? 0.9 : 0.45,
+                        }}
+                      />
+                    );
+                  })}
+                </View>
+              )}
 
               {/* Flush Ruled Hardware Sound Keys */}
               <View
@@ -297,7 +318,7 @@ export default function FocusTabScreen() {
                   gap: 1,
                 }}
               >
-                {(['off', 'lofi', 'cafe', 'rain'] as const).map((preset) => {
+                {(['off', 'lofi', 'piano', 'pad'] as const).map((preset) => {
                   const active = soundPreset === preset && !activeTrackId;
                   return (
                     <Pressable
@@ -584,13 +605,13 @@ export default function FocusTabScreen() {
               </Card>
             </View>
 
-            {/* Lo-Fi Study Music & Custom Song Uploads */}
-            <SectionHeader title="Study Music & Soundscapes" actionLabel="+ Upload Song" onAction={handleUploadSong} />
+            {/* Lo-Fi & Relaxed Music + Custom Song Uploads */}
+            <SectionHeader title="Lo-Fi & Relaxed Music" actionLabel="+ Upload Song" onAction={handleUploadSong} />
             <Card style={{ gap: 12 }}>
               <View style={styles.soundHeader}>
                 <Headphones size={16} color={theme.text} />
                 <Text style={[styles.smallLabel, { color: theme.textSecondary, marginBottom: 0 }]}>
-                  Relaxing student Lo-Fi & ambient sounds · 100% offline
+                  Pure Lo-Fi & calm instrumental music · 100% offline
                 </Text>
               </View>
 

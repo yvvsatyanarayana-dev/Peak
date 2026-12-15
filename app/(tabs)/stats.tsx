@@ -30,6 +30,7 @@ import {
   WeeklyBarChart,
   YearHeatmapChart,
 } from '@/components/ui/Charts';
+import { UrgeForecastCard } from '@/components/ui/UrgeForecastCard';
 import { BADGE_DEFINITIONS } from '@/constants/catalog';
 import { buildCsvReport, shareTextFile } from '@/services/exportService';
 import {
@@ -366,6 +367,10 @@ export default function StatsScreen() {
             goalMin={db.settings.dailyGoalMinutes}
           />
         </Card>
+
+        {/* Urge Forecast, Streak Multiplier & Focus Debt Ledger */}
+        <SectionHeader title="Urge Forecast & Streak Boost" />
+        <UrgeForecastCard />
 
         {/* Seamless Ruled Completion Rate & Avg Session Strip */}
         <Card flush style={{ flexDirection: 'row', alignItems: 'stretch', marginTop: 8 }}>

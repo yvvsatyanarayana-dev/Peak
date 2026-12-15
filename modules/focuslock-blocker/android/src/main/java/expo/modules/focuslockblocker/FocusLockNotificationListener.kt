@@ -6,6 +6,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 
 class FocusLockNotificationListener : NotificationListenerService() {
+  private val appLabelCache = HashMap<String, String>()
 
   override fun onNotificationPosted(sbn: StatusBarNotification?) {
     if (sbn == null || sbn.isOngoing) return
@@ -18,9 +19,9 @@ class FocusLockNotificationListener : NotificationListenerService() {
     val body = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: ""
     if (title.isBlank() && body.isBlank()) return
 
-    val appName = try {
+    val appName = appLabelCache[pkg] ?: try {
       val info = packageManager.getApplicationInfo(pkg, 0)
-      packageManager.getApplicationLabel(info).toString()
+      packageManager.getApplicationLabel(info).toString().also { appLabelCache[pkg] = it }
     } catch (_: PackageManager.NameNotFoundException) {
       pkg.substringAfterLast('.')
     }

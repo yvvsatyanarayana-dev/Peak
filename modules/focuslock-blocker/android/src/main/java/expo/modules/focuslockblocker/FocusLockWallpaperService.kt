@@ -23,18 +23,24 @@ class FocusLockWallpaperService : WallpaperService() {
 
     private val drawTask = object : Runnable {
       override fun run() {
-        drawFrame()
+        val progress = FocusLockRuleEngine.getMountainProgress(this@FocusLockWallpaperService)
+        if (progress != lastDrawnProgress) {
+          drawFrame(progress)
+        }
         if (visible) {
-          handler.postDelayed(this, 30_000L) // ultra low battery refresh
+          handler.postDelayed(this, 120_000L) // ultra low battery refresh (only redraws if changed)
         }
       }
     }
 
+    private var lastDrawnProgress = -1f
+
     override fun onVisibilityChanged(isVisible: Boolean) {
       visible = isVisible
       if (isVisible) {
-        drawFrame()
-        handler.postDelayed(drawTask, 30_000L)
+        val progress = FocusLockRuleEngine.getMountainProgress(this@FocusLockWallpaperService)
+        drawFrame(progress)
+        handler.postDelayed(drawTask, 120_000L)
       } else {
         handler.removeCallbacks(drawTask)
       }
@@ -42,7 +48,7 @@ class FocusLockWallpaperService : WallpaperService() {
 
     override fun onSurfaceChanged(holder: SurfaceHolder?, format: Int, width: Int, height: Int) {
       super.onSurfaceChanged(holder, format, width, height)
-      drawFrame()
+      drawFrame(FocusLockRuleEngine.getMountainProgress(this@FocusLockWallpaperService))
     }
 
     override fun onSurfaceDestroyed(holder: SurfaceHolder?) {
@@ -51,14 +57,14 @@ class FocusLockWallpaperService : WallpaperService() {
       super.onSurfaceDestroyed(holder)
     }
 
-    private fun drawFrame() {
+    private fun drawFrame(progress: Float = FocusLockRuleEngine.getMountainProgress(this@FocusLockWallpaperService)) {
       val holder = surfaceHolder ?: return
       var canvas: Canvas? = null
       try {
         canvas = holder.lockCanvas() ?: return
+        lastDrawnProgress = progress
         val w = canvas.width.toFloat()
         val h = canvas.height.toFloat()
-        val progress = FocusLockRuleEngine.getMountainProgress(this@FocusLockWallpaperService)
 
         // Pure OLED black backdrop
         canvas.drawColor(Color.BLACK)
