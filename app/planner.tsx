@@ -1436,7 +1436,7 @@ export default function PlannerScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  scroll: { paddingHorizontal: Spacing.md, paddingTop: Spacing.sm },
+  scroll: { paddingHorizontal: Spacing.lg, paddingTop: Spacing.sm },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: Spacing.md },
   headerIcon: { width: 38, height: 38, borderRadius: 11, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 19, fontWeight: '900', letterSpacing: 2 },

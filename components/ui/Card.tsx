@@ -79,24 +79,16 @@ export const Card: React.FC<CardProps> = React.memo(function Card({
       : theme.surface,
     borderRadius: Radius.lg,
     borderWidth: 1,
-    borderColor: borderColor ?? (inverted ? theme.primary : theme.border),
-    borderTopColor:
+    borderColor:
       borderColor ??
       (inverted
         ? theme.primary
         : theme.isDark
         ? elevated
-          ? '#4A4A52'
-          : '#34343C'
-        : '#D8D8DF'),
-    borderBottomColor:
-      borderColor ??
-      (inverted
-        ? theme.primary
-        : theme.isDark
-        ? '#121215'
-        : '#E4E4E9'),
-    padding: flush ? 0 : Spacing.lg,
+          ? '#2A2A31'
+          : '#1D1D22'
+        : '#E4E4E7'),
+    padding: flush ? 0 : 18,
     overflow: 'hidden',
   };
 
@@ -124,7 +116,14 @@ export const Card: React.FC<CardProps> = React.memo(function Card({
         }}
         style={outer}
       >
-        <Animated.View style={[base, inner, { transform: [{ scale: pressScale }] }]}>
+        <Animated.View
+          style={[
+            base,
+            inner,
+            outer.flex !== undefined ? { flex: 1 } : null,
+            { transform: [{ scale: pressScale }] },
+          ]}
+        >
           {children}
         </Animated.View>
       </Pressable>

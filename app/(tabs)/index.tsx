@@ -25,10 +25,12 @@ import { QuickCaptureModal } from '@/components/ui/QuickCaptureModal';
 import { PeakHeroCard } from '@/components/ui/PeakHeroCard';
 import { MotionView } from '@/components/ui/MotionView';
 import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel, PulseDot, SegmentedMeter } from '@/components/ui/HudPrimitives';
+import { GridCrosshair, MicroRuler } from '@/components/ui/TelemetryCrosshair';
 import { ActivityFeed } from '@/components/ui/ActivityFeed';
 import { FocusDuelTicket } from '@/components/ui/FocusDuelTicket';
 import { MicroSparkline } from '@/components/ui/MicroSparkline';
 import { LiveRuleMatrix } from '@/components/ui/LiveRuleMatrix';
+import { ChameleonEmblem } from '@/components/ui/ChameleonEmblem';
 import { Radius, Spacing } from '@/constants/theme';
 import { daysUntilDate, formatClock, formatMinutesCompact, formatRemainingMs, todayKey } from '@/utils/time';
 
@@ -90,25 +92,7 @@ export default function HomeScreen() {
         {/* Minimal Editorial Top Header */}
         <View style={styles.topBar}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, paddingRight: 8 }}>
-            <View
-              style={{
-                width: 38,
-                height: 38,
-                borderRadius: 11,
-                borderWidth: 1,
-                borderColor: theme.isDark ? '#2E2E36' : '#D4D4D8',
-                backgroundColor: '#000000',
-                alignItems: 'center',
-                justifyContent: 'center',
-                overflow: 'hidden',
-              }}
-            >
-              <Image
-                source={require('../../assets/images/icon.png')}
-                style={{ width: 32, height: 32 }}
-                resizeMode="contain"
-              />
-            </View>
+            <ChameleonEmblem size={38} />
             <View style={{ flex: 1 }}>
               <Text style={[styles.wordmark, { color: theme.text }]}>PEAK</Text>
               <View style={styles.statusRow}>
@@ -228,7 +212,7 @@ export default function HomeScreen() {
               ? 'Rules locked until expiry'
               : timer.isRunning
               ? timer.label
-              : `${stats.todayDeflected} deflected today`
+              : `${stats.todayDeflected} blocked today`
           }
           progress={timerProgress}
           goalMinutes={db.settings.dailyGoalMinutes}
@@ -453,30 +437,20 @@ export default function HomeScreen() {
           })}
         </View>
 
-        {/* BENTO ROW 2C: Ruled 1×3 Instant Focus Session Launchers */}
+        {/* BENTO ROW 2C: Sculptural 1×3 Instant Focus Keys */}
         {!timer.isRunning && (
-          <View
-            style={{
-              marginTop: 8,
-              flexDirection: 'row',
-              borderRadius: 14,
-              borderWidth: 1,
-              borderColor: theme.border,
-              backgroundColor: theme.border,
-              overflow: 'hidden',
-              gap: 1,
-            }}
-          >
+          <View style={[styles.bentoRow, { marginTop: 8 }]}>
             {[
-              { min: 25, label: '25M POMO' },
-              { min: 45, label: '45M DEEP' },
-              { min: 90, label: '90M MONK' },
+              { min: 25, num: '25', label: 'POMO' },
+              { min: 45, num: '45', label: 'DEEP' },
+              { min: 90, num: '90', label: 'FOCUS' },
             ].map((p) => (
-              <Pressable
+              <Card
                 key={p.min}
+                flush
                 onPress={() => {
                   startFocusSession({
-                    label: p.label,
+                    label: `${p.min}M ${p.label}`,
                     mode: p.min === 25 ? 'pomodoro' : 'custom',
                     focusMin: p.min,
                     breakMin: 5,
@@ -484,26 +458,39 @@ export default function HomeScreen() {
                   });
                   router.push('/(tabs)/focus');
                 }}
-                style={({ pressed }) => ({
-                  flex: 1,
-                  height: 40,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 5,
-                  backgroundColor: pressed ? theme.surfacePressed : theme.surface,
-                })}
+                style={{ flex: 1, paddingVertical: 14, paddingHorizontal: 14 }}
               >
-                <Play size={10} color={theme.text} />
-                <Text style={[styles.quickTxt, { fontSize: 9.5, letterSpacing: 0.8, color: theme.text }]}>
-                  {p.label}
+                <View style={styles.rowBetween}>
+                  <Text
+                    style={{
+                      fontSize: 28,
+                      fontWeight: '900',
+                      letterSpacing: -1.4,
+                      fontVariant: ['tabular-nums'],
+                      color: theme.text,
+                    }}
+                  >
+                    {p.num}
+                  </Text>
+                  <Play size={11} color={theme.textMuted} />
+                </View>
+                <Text
+                  style={{
+                    fontSize: 9,
+                    fontWeight: '800',
+                    letterSpacing: 1.2,
+                    color: theme.textMuted,
+                    marginTop: 2,
+                  }}
+                >
+                  MIN · {p.label}
                 </Text>
-              </Pressable>
+              </Card>
             ))}
           </View>
         )}
 
-        {/* BENTO ROW 3: Unified Ruled 3-Column Metric Strip (Internal Vertical Hairlines) */}
+        {/* BENTO ROW 3: Unified Ruled 3-Column Metric Strip */}
         <MotionView delay={40} distance={8}>
         <Card flush style={{ marginTop: 8, flexDirection: 'row', alignItems: 'stretch' }}>
           <View style={styles.ruledCell}>
@@ -527,69 +514,139 @@ export default function HomeScreen() {
         </Card>
         </MotionView>
 
-        {/* BENTO ROW 4: Wallet (Dot Matrix) & Deflections (Contrast Tile) */}
+        {/* BENTO ROW 4: Asymmetric Apple-Grade Cluster (Tall Wallet Left · Blocked + Willpower Right) */}
         <MotionView delay={65} distance={8}>
-        <View style={[styles.bentoRow, { marginTop: 8 }]}>
-          <Card style={{ flex: 1.45, justifyContent: 'space-between', minHeight: 122 }}>
-            <DotGridBackdrop spacing={12} opacity={0.75} />
-            <View style={styles.rowBetween}>
-              <IndexLabel index="04" label="WALLET" />
-              <Text style={[styles.micro, { color: theme.textSecondary }]}>
-                {db.settings.focusBankEnabled
-                  ? `BANK ${db.settings.focusBankBalanceMin || 0}M`
-                  : `${db.settings.earnRatioFocusMin}:${db.settings.earnRatioRewardMin}`}
-              </Text>
-            </View>
-            <Text style={[styles.walletNum, { color: theme.text }]}>
-              {formatClock(db.settings.walletBalanceSec)}
-            </Text>
-            <View style={{ gap: 6 }}>
-              <SegmentedMeter value={walletProgress} segments={18} height={6} />
-              {db.settings.focusBankEnabled && (db.settings.focusBankBalanceMin || 0) >= 15 && (
-                <Pressable
-                  onPress={() => {
-                    const bank = db.settings.focusBankBalanceMin || 0;
-                    const take = Math.min(15, bank);
-                    updateSettings({
-                      focusBankBalanceMin: bank - take,
-                      walletBalanceSec: (db.settings.walletBalanceSec || 0) + take * 60,
-                    });
-                    hapticTap('success');
-                  }}
-                >
-                  <Text style={{ fontSize: 9.5, fontWeight: '800', letterSpacing: 0.6, color: theme.text }}>
-                    WITHDRAW +15M FROM BANK →
+        {(() => {
+          const willpowerPct = Math.max(
+            0,
+            Math.min(
+              100,
+              Math.round(
+                100 -
+                  stats.todayDeflected * 5 -
+                  stats.todayUnlocked * 12 +
+                  stats.todayFocusMin / 3
+              )
+            )
+          );
+          const wpStatus =
+            willpowerPct >= 80
+              ? 'CHARGED'
+              : willpowerPct >= 50
+              ? 'STEADY'
+              : willpowerPct >= 25
+              ? 'LOW'
+              : 'CRITICAL';
+          return (
+            <View style={[styles.bentoRow, { marginTop: 8, alignItems: 'stretch' }]}>
+              <Card style={{ flex: 1.38, justifyContent: 'space-between', minHeight: 196 }}>
+                <DotGridBackdrop spacing={12} opacity={0.65} />
+                <View style={styles.rowBetween}>
+                  <IndexLabel index="04" label="WALLET" />
+                  <Text style={[styles.micro, { color: theme.textSecondary }]}>
+                    {db.settings.focusBankEnabled
+                      ? `BANK ${db.settings.focusBankBalanceMin || 0}M`
+                      : `${db.settings.earnRatioFocusMin}:${db.settings.earnRatioRewardMin}`}
                   </Text>
-                </Pressable>
-              )}
-            </View>
-          </Card>
+                </View>
+                <View>
+                  <Text style={[styles.walletNum, { fontSize: 38, letterSpacing: -1.6, color: theme.text }]}>
+                    {formatClock(db.settings.walletBalanceSec)}
+                  </Text>
+                  <Text style={{ fontSize: 11, color: theme.textMuted, marginTop: 2 }}>
+                    earned screen time
+                  </Text>
+                </View>
+                <View style={{ gap: 8 }}>
+                  <SegmentedMeter value={walletProgress} segments={16} height={6} />
+                  {db.settings.focusBankEnabled && (db.settings.focusBankBalanceMin || 0) >= 15 && (
+                    <Pressable
+                      onPress={() => {
+                        const bank = db.settings.focusBankBalanceMin || 0;
+                        const take = Math.min(15, bank);
+                        updateSettings({
+                          focusBankBalanceMin: bank - take,
+                          walletBalanceSec: (db.settings.walletBalanceSec || 0) + take * 60,
+                        });
+                        hapticTap('success');
+                      }}
+                    >
+                      <Text style={{ fontSize: 9.5, fontWeight: '800', letterSpacing: 0.6, color: theme.text }}>
+                        WITHDRAW +15M →
+                      </Text>
+                    </Pressable>
+                  )}
+                </View>
+              </Card>
 
-          <Card
-            inverted={stats.todayDeflected > 0}
-            style={{ flex: 1, justifyContent: 'space-between', minHeight: 122 }}
-            onPress={() => router.push('/(tabs)/stats')}
-          >
-            <View style={styles.rowBetween}>
-              <IndexLabel index="05" label="BLOCKED" inverted={stats.todayDeflected > 0} />
-              <ArrowUpRight size={13} color={stats.todayDeflected > 0 ? theme.primaryText : theme.textMuted} />
+              <View style={{ flex: 1, gap: 8, alignSelf: 'stretch' }}>
+                <Card
+                  inverted={stats.todayDeflected > 0}
+                  style={{ flex: 1, justifyContent: 'space-between', minHeight: 98, padding: 15, width: '100%' }}
+                  onPress={() => router.push('/(tabs)/stats')}
+                >
+                  <View style={styles.rowBetween}>
+                    <IndexLabel index="05" label="BLOCKED" inverted={stats.todayDeflected > 0} />
+                    <ArrowUpRight size={13} color={stats.todayDeflected > 0 ? theme.primaryText : theme.textMuted} />
+                  </View>
+                  <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
+                    <Text
+                      style={[
+                        styles.walletNum,
+                        { fontSize: 30, lineHeight: 34, letterSpacing: -1.2, color: stats.todayDeflected > 0 ? theme.primaryText : theme.text },
+                      ]}
+                    >
+                      {stats.todayDeflected}
+                    </Text>
+                    <Text
+                      style={{
+                        fontSize: 9.5,
+                        fontWeight: '700',
+                        letterSpacing: 0.4,
+                        color: stats.todayDeflected > 0 ? theme.primaryText : theme.textMuted,
+                        opacity: stats.todayDeflected > 0 ? 0.65 : 1,
+                      }}
+                    >
+                      today
+                    </Text>
+                  </View>
+                </Card>
+
+                <Card style={{ flex: 1, justifyContent: 'space-between', minHeight: 108, padding: 15, width: '100%' }}>
+                  <View style={styles.rowBetween}>
+                    <IndexLabel index="06" label="POWER" />
+                  </View>
+                  <Text
+                    style={{
+                      fontSize: 28,
+                      lineHeight: 32,
+                      fontWeight: '900',
+                      letterSpacing: -1.2,
+                      fontVariant: ['tabular-nums'],
+                      color: wpStatus === 'CRITICAL' ? theme.danger : theme.text,
+                    }}
+                  >
+                    {willpowerPct}%
+                  </Text>
+                  <View style={{ gap: 5 }}>
+                    <SegmentedMeter value={willpowerPct / 100} segments={10} height={5} />
+                    <Text
+                      style={{
+                        fontSize: 8.5,
+                        fontWeight: '800',
+                        letterSpacing: 0.9,
+                        color: wpStatus === 'CRITICAL' ? theme.danger : theme.textMuted,
+                      }}
+                      numberOfLines={1}
+                    >
+                      {wpStatus}
+                    </Text>
+                  </View>
+                </Card>
+              </View>
             </View>
-            <Text style={[styles.walletNum, { color: stats.todayDeflected > 0 ? theme.primaryText : theme.text }]}>
-              {stats.todayDeflected}
-            </Text>
-            <Text
-              style={[
-                styles.ringSub,
-                {
-                  color: stats.todayDeflected > 0 ? theme.primaryText : theme.textMuted,
-                  opacity: stats.todayDeflected > 0 ? 0.68 : 1,
-                },
-              ]}
-            >
-              today deflected
-            </Text>
-          </Card>
-        </View>
+          );
+        })()}
         </MotionView>
 
         {/* Exam Countdown Bento Tile (only when configured) */}
@@ -608,25 +665,25 @@ export default function HomeScreen() {
         {/* BENTO ROW 5: 7-Day Sparkline & Next Task */}
         <View style={[styles.bentoRow, { marginTop: 8 }]}>
           <Card
-            style={{ flex: 1.15, justifyContent: 'space-between', minHeight: 118 }}
+            style={{ flex: 1.38, justifyContent: 'space-between', minHeight: 112, padding: 15 }}
             onPress={() => router.push('/(tabs)/stats')}
           >
             <View style={[styles.rowBetween, { marginBottom: 8 }]}>
-              <IndexLabel index="06" label="7D TREND" />
+              <IndexLabel index="07" label="7D TREND" />
               <ArrowUpRight size={13} color={theme.textMuted} />
             </View>
             <MicroSparkline data={stats.weeklyDays} goalMin={db.settings.dailyGoalMinutes} />
           </Card>
 
           <Card
-            style={{ flex: 1, justifyContent: 'space-between', minHeight: 118 }}
+            style={{ flex: 1, justifyContent: 'space-between', minHeight: 112, padding: 15 }}
             onPress={() => {
               if (nextTask) toggleTask(nextTask.id);
               else router.push('/(tabs)/focus');
             }}
           >
             <View style={styles.rowBetween}>
-              <IndexLabel index="07" label="NEXT TASK" />
+              <IndexLabel index="08" label="NEXT TASK" />
               {nextTask ? (
                 <Circle size={14} color={theme.textMuted} />
               ) : (

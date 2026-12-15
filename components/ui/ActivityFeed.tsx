@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useFocusLock } from '@/context/FocusLockContext';
 import { Card } from '@/components/ui/Card';
@@ -9,7 +9,7 @@ import { formatMinutesCompact } from '@/utils/time';
 interface FeedRow {
   id: string;
   timestamp: number;
-  kind: 'SESSION' | 'DEFLECT' | 'UNLOCK';
+  kind: 'SESSION' | 'BLOCK' | 'UNLOCK';
   title: string;
   meta: string;
 }
@@ -17,24 +17,27 @@ interface FeedRow {
 export const ActivityFeed: React.FC<{ limit?: number }> = React.memo(function ActivityFeed({ limit = 4 }) {
   const { theme, db } = useFocusLock();
 
-  const rows: FeedRow[] = [
-    ...db.sessions.map((s) => ({
-      id: s.id,
-      timestamp: s.endTime ?? s.startTime,
-      kind: 'SESSION' as const,
-      title: s.label,
-      meta: formatMinutesCompact(s.elapsedSec / 60),
-    })),
-    ...db.blockEvents.map((e) => ({
-      id: e.id,
-      timestamp: e.timestamp,
-      kind: e.unlocked ? ('UNLOCK' as const) : ('DEFLECT' as const),
-      title: e.itemName,
-      meta: e.unlocked ? `${Math.round(e.durationSec / 60)}M` : 'SAVED',
-    })),
-  ]
-    .sort((a, b) => b.timestamp - a.timestamp)
-    .slice(0, limit);
+  const rows: FeedRow[] = useMemo(() => {
+    const cap = limit * 2;
+    return [
+      ...db.sessions.slice(0, cap).map((s) => ({
+        id: s.id,
+        timestamp: s.endTime ?? s.startTime,
+        kind: 'SESSION' as const,
+        title: s.label,
+        meta: formatMinutesCompact(s.elapsedSec / 60),
+      })),
+      ...db.blockEvents.slice(0, cap).map((e) => ({
+        id: e.id,
+        timestamp: e.timestamp,
+        kind: e.unlocked ? ('UNLOCK' as const) : ('BLOCK' as const),
+        title: e.itemName,
+        meta: e.unlocked ? `${Math.round(e.durationSec / 60)}M` : 'SAVED',
+      })),
+    ]
+      .sort((a, b) => b.timestamp - a.timestamp)
+      .slice(0, limit);
+  }, [db.sessions, db.blockEvents, limit]);
 
   return (
     <MotionView delay={140} distance={8}>
@@ -42,7 +45,7 @@ export const ActivityFeed: React.FC<{ limit?: number }> = React.memo(function Ac
       <View style={styles.head}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <PulseDot size={5} active={rows.length > 0} color={rows.length > 0 ? theme.text : theme.textMuted} />
-          <IndexLabel index="08" label="ACTIVITY LOG" />
+          <IndexLabel index="09" label="ACTIVITY LOG" />
         </View>
         <View style={{ paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6, borderWidth: 1, borderColor: theme.border, backgroundColor: theme.surfaceAlt }}>
           <Text style={[styles.count, { color: theme.textSecondary }]}>

@@ -1,0 +1,508 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  ArrowUpRight,
+  BarChart3,
+  CalendarClock,
+  Headphones,
+  Play,
+  Search,
+  Settings,
+  ShieldBan,
+  Sparkles,
+  Timer,
+  X,
+  Zap,
+} from 'lucide-react-native';
+import { useRouter } from 'expo-router';
+import { useFocusLock } from '@/context/FocusLockContext';
+import { Radius } from '@/constants/theme';
+
+type SearchCategory = 'all' | 'action' | 'focus' | 'block' | 'stats' | 'pro';
+
+interface SearchEntry {
+  id: string;
+  title: string;
+  subtitle: string;
+  category: Exclude<SearchCategory, 'all'>;
+  keywords: string;
+  Icon: typeof Play;
+  route?: string;
+  action?: () => void;
+}
+
+interface QuickSearchModalProps {
+  visible: boolean;
+  onClose: () => void;
+}
+
+const CATEGORIES: { id: SearchCategory; label: string }[] = [
+  { id: 'all', label: 'ALL' },
+  { id: 'action', label: 'ACTIONS' },
+  { id: 'focus', label: 'FOCUS' },
+  { id: 'block', label: 'BLOCK' },
+  { id: 'stats', label: 'STATS' },
+  { id: 'pro', label: 'PRO' },
+];
+
+export const QuickSearchModal: React.FC<QuickSearchModalProps> = React.memo(
+  function QuickSearchModal({ visible, onClose }) {
+    const router = useRouter();
+    const { theme, startFocusSession, startQuickBlock, hapticTap } = useFocusLock();
+    const [query, setQuery] = useState('');
+    const [category, setCategory] = useState<SearchCategory>('all');
+
+    const entries = useMemo<SearchEntry[]>(
+      () => [
+        {
+          id: 'act_25m',
+          title: '25m Focus',
+          subtitle: 'Start Pomodoro now',
+          category: 'action',
+          keywords: 'timer start pomodoro 25m focus session work',
+          Icon: Play,
+          action: () => {
+            startFocusSession({ label: '25M POMO', mode: 'pomodoro', focusMin: 25, breakMin: 5, cyclesTarget: 4 });
+            router.push('/(tabs)/focus');
+          },
+        },
+        {
+          id: 'act_qb30',
+          title: 'Lock 30m',
+          subtitle: 'Block distractions now',
+          category: 'action',
+          keywords: 'quick block lock 30m instant shield apps',
+          Icon: Zap,
+          action: () => startQuickBlock(30),
+        },
+        {
+          id: 'act_45m',
+          title: '45m Deep',
+          subtitle: 'Uninterrupted study block',
+          category: 'action',
+          keywords: 'timer start 45m deep study work session',
+          Icon: Timer,
+          action: () => {
+            startFocusSession({ label: '45M DEEP', mode: 'custom', focusMin: 45, breakMin: 5, cyclesTarget: 1 });
+            router.push('/(tabs)/focus');
+          },
+        },
+        {
+          id: 'act_lofi',
+          title: 'Lo-Fi Studio',
+          subtitle: '5 loops + your songs',
+          category: 'action',
+          keywords: 'music lofi piano pad guitar sunset upload mp3 song audio sound',
+          Icon: Headphones,
+          route: '/sounds',
+        },
+        {
+          id: 'blk_apps',
+          title: 'App Blocker',
+          subtitle: 'Limits, Reels & filters',
+          category: 'block',
+          keywords: 'block apps instagram youtube tiktok games social limit swipe budget',
+          Icon: ShieldBan,
+          route: '/(tabs)/block',
+        },
+        {
+          id: 'blk_web',
+          title: 'Websites',
+          subtitle: 'URLs & keyword blocks',
+          category: 'block',
+          keywords: 'website url domain keyword chrome browser block',
+          Icon: ShieldBan,
+          route: '/(tabs)/block?tab=websites',
+        },
+        {
+          id: 'blk_notif',
+          title: 'Notification Vault',
+          subtitle: 'Held alerts & digest',
+          category: 'block',
+          keywords: 'notifications held vault silent alerts',
+          Icon: ShieldBan,
+          route: '/(tabs)/block?tab=notifications',
+        },
+        {
+          id: 'blk_screen',
+          title: 'Block Screen',
+          subtitle: 'Mirror mode & burn cost',
+          category: 'block',
+          keywords: 'mirror camera burn money counter unlock screen pin',
+          Icon: ShieldBan,
+          route: '/block-screen',
+        },
+        {
+          id: 'foc_hub',
+          title: 'Focus Timer',
+          subtitle: 'Flip-lock, tasks & habits',
+          category: 'focus',
+          keywords: 'focus timer flip lock phone down sensor tasks habits planner',
+          Icon: Timer,
+          route: '/(tabs)/focus',
+        },
+        {
+          id: 'foc_planner',
+          title: 'Study Planner',
+          subtitle: 'Timetable & deadlines',
+          category: 'focus',
+          keywords: 'planner timetable schedule semester exam reading list notes',
+          Icon: CalendarClock,
+          route: '/planner',
+        },
+        {
+          id: 'foc_rules',
+          title: 'Rules & Sleep-Lock',
+          subtitle: 'Profiles & smart triggers',
+          category: 'focus',
+          keywords: 'rules profiles lockdown schedule automation gps wifi exam sleep lock nightstand',
+          Icon: CalendarClock,
+          route: '/(tabs)/rules',
+        },
+        {
+          id: 'sts_main',
+          title: 'Stats & Heat-Map',
+          subtitle: 'Charts, PDF & CSV',
+          category: 'stats',
+          keywords: 'stats analytics heatmap chart pdf csv report export receipt',
+          Icon: BarChart3,
+          route: '/(tabs)/stats',
+        },
+        {
+          id: 'sts_drains',
+          title: 'Time Drains',
+          subtitle: 'Top cost & danger hour',
+          category: 'stats',
+          keywords: 'time thief drain cost urge forecast multiplier focus debt scroll activity black box comeback',
+          Icon: BarChart3,
+          route: '/(tabs)/stats',
+        },
+        {
+          id: 'pro_hub',
+          title: 'Pro Suite',
+          subtitle: 'Templates, QR & duels',
+          category: 'pro',
+          keywords: 'pro suite templates anti bypass auto dnd battery shield break glass breathing qr share duel wallpaper',
+          Icon: Sparkles,
+          route: '/pro-hub',
+        },
+        {
+          id: 'pro_labs',
+          title: 'Peak Labs',
+          subtitle: 'Nearby rooms & NFC',
+          category: 'pro',
+          keywords: 'labs nearby room bluetooth nfc flashcard time capsule mountain shutdown desk mode',
+          Icon: Sparkles,
+          route: '/futuristic',
+        },
+        {
+          id: 'pro_settings',
+          title: 'Settings',
+          subtitle: 'Sounds, PIN & updates',
+          category: 'pro',
+          keywords: 'settings theme black notification sound tuturu pulse alert pin fingerprint backup update apk',
+          Icon: Settings,
+          route: '/settings',
+        },
+        {
+          id: 'pro_guide',
+          title: 'App Guide',
+          subtitle: '3-step setup manual',
+          category: 'pro',
+          keywords: 'guide help tutorial manual setup permissions',
+          Icon: Sparkles,
+          route: '/guide',
+        },
+        {
+          id: 'pro_onboard',
+          title: 'Replay Intro',
+          subtitle: 'First-launch walkthrough',
+          category: 'pro',
+          keywords: 'onboarding setup intro replay permissions',
+          Icon: Sparkles,
+          route: '/onboarding',
+        },
+      ],
+      [router, startFocusSession, startQuickBlock]
+    );
+
+    const filtered = useMemo(() => {
+      const q = query.trim().toLowerCase();
+      return entries.filter((e) => {
+        if (category !== 'all' && e.category !== category) return false;
+        if (!q) return true;
+        return (
+          e.title.toLowerCase().includes(q) ||
+          e.subtitle.toLowerCase().includes(q) ||
+          e.keywords.includes(q)
+        );
+      });
+    }, [entries, query, category]);
+
+    const handleSelect = (entry: SearchEntry) => {
+      hapticTap('medium');
+      setQuery('');
+      onClose();
+      if (entry.action) entry.action();
+      else if (entry.route) router.push(entry.route as never);
+    };
+
+    const handleClose = () => {
+      setQuery('');
+      onClose();
+    };
+
+    return (
+      <Modal visible={visible} animationType="fade" transparent onRequestClose={handleClose}>
+        <View style={styles.backdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
+          <SafeAreaView style={styles.sheetWrap} pointerEvents="box-none">
+            <View
+              style={[
+                styles.sheet,
+                {
+                  backgroundColor: theme.isDark ? '#09090B' : '#FFFFFF',
+                  borderColor: theme.borderStrong,
+                },
+              ]}
+            >
+              {/* Clean Borderless Command Input */}
+              <View style={[styles.inputRow, { borderBottomColor: theme.border }]}>
+                <Search size={17} color={theme.textMuted} />
+                <TextInput
+                  autoFocus
+                  value={query}
+                  onChangeText={setQuery}
+                  placeholder="Jump to any feature or action..."
+                  placeholderTextColor={theme.textMuted}
+                  underlineColorAndroid="transparent"
+                  style={[
+                    styles.input,
+                    { color: theme.text },
+                    Platform.OS === 'web' && ({ outlineStyle: 'none' } as never),
+                  ]}
+                  returnKeyType="search"
+                />
+                <Pressable
+                  onPress={query.length > 0 ? () => setQuery('') : handleClose}
+                  hitSlop={8}
+                  style={[
+                    styles.escBtn,
+                    { backgroundColor: theme.surfaceAlt, borderColor: theme.border },
+                  ]}
+                >
+                  <X size={13} color={theme.textSecondary} />
+                </Pressable>
+              </View>
+
+              {/* Balanced Category Filter Strip */}
+              <View style={styles.chipsRow}>
+                {CATEGORIES.map((c) => {
+                  const active = category === c.id;
+                  return (
+                    <Pressable
+                      key={c.id}
+                      onPress={() => {
+                        hapticTap('light');
+                        setCategory(c.id);
+                      }}
+                      style={[
+                        styles.chip,
+                        {
+                          backgroundColor: active ? theme.primary : theme.surfaceAlt,
+                          borderColor: active ? theme.primary : theme.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 8.5,
+                          fontWeight: '900',
+                          letterSpacing: 0.6,
+                          color: active ? theme.primaryText : theme.textMuted,
+                        }}
+                      >
+                        {c.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              {/* 2-Column Bento Command Grid */}
+              <ScrollView
+                style={{ maxHeight: 380 }}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={styles.gridContent}
+              >
+                {filtered.length === 0 ? (
+                  <Text style={[styles.empty, { color: theme.textMuted }]}>
+                    No match for “{query}”
+                  </Text>
+                ) : (
+                  <View style={styles.bentoGrid}>
+                    {filtered.map((item, idx) => {
+                      const featured = !query.trim() && category === 'all' && idx === 0;
+                      const Icon = item.Icon;
+                      return (
+                        <Pressable
+                          key={item.id}
+                          onPress={() => handleSelect(item)}
+                          style={({ pressed }) => [
+                            styles.tile,
+                            {
+                              backgroundColor: featured
+                                ? theme.primary
+                                : pressed
+                                ? theme.surfacePressed
+                                : theme.surface,
+                              borderColor: featured ? theme.primary : theme.border,
+                            },
+                          ]}
+                        >
+                          <View style={styles.tileTop}>
+                            <Icon
+                              size={15}
+                              color={featured ? theme.primaryText : theme.text}
+                              strokeWidth={2.2}
+                            />
+                            <ArrowUpRight
+                              size={13}
+                              color={featured ? theme.primaryText : theme.textMuted}
+                            />
+                          </View>
+                          <View style={{ marginTop: 14 }}>
+                            <Text
+                              style={[
+                                styles.tileTitle,
+                                { color: featured ? theme.primaryText : theme.text },
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {item.title}
+                            </Text>
+                            <Text
+                              style={[
+                                styles.tileSub,
+                                {
+                                  color: featured ? theme.primaryText : theme.textMuted,
+                                  opacity: featured ? 0.68 : 1,
+                                },
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {item.subtitle}
+                            </Text>
+                          </View>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                )}
+              </ScrollView>
+            </View>
+          </SafeAreaView>
+        </View>
+      </Modal>
+    );
+  }
+);
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.82)',
+    justifyContent: 'flex-start',
+  },
+  sheetWrap: {
+    paddingHorizontal: 14,
+    paddingTop: 26,
+  },
+  sheet: {
+    borderRadius: 26,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  inputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+    height: 54,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  input: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '600',
+    paddingVertical: 0,
+    borderWidth: 0,
+  },
+  escBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chipsRow: {
+    flexDirection: 'row',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  chip: {
+    flex: 1,
+    paddingVertical: 6,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+  },
+  gridContent: {
+    paddingHorizontal: 12,
+    paddingBottom: 14,
+  },
+  bentoGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  tile: {
+    width: '48.6%',
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 13,
+    justifyContent: 'space-between',
+  },
+  tileTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  tileTitle: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+  },
+  tileSub: {
+    fontSize: 10.5,
+    marginTop: 2,
+  },
+  empty: {
+    fontSize: 13,
+    textAlign: 'center',
+    paddingVertical: 30,
+  },
+});

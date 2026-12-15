@@ -91,6 +91,8 @@ export interface SettingsRecord {
   focusBankCapMin?: number;        // Max rollover minutes (default 120)
   focusBankBalanceMin?: number;    // Live saved reward minutes
   focusDebtMin?: number;           // Owed focus minutes accrued from bypasses/temp unlocks
+  contractSignaturePath?: string | null; // SVG path of finger-signed commitment contract
+  contractSignedAt?: number | null;
   autoBlockCategories?: ('Social' | 'Video' | 'Games' | 'Shopping' | 'News')[];
   batterySaverShieldEnabled?: boolean; // Lower optional polling/sensors on low battery
   batterySaverThresholdPct?: number;   // Default 20%
@@ -144,6 +146,8 @@ export interface BlockedItem {
   blockReels: boolean;
   blockExplore: boolean;
   swipeBudget: number;   // 0 = unlimited swipes
+  redirectPackage?: string; // Productive substitute app opened from block screen
+  redirectName?: string;
   pauseSec: number;      // breathing pause before opening
   taperPercent: number;  // weekly shrinking limit %
   taperStartDay: number; // epoch day when taper began

@@ -34,6 +34,8 @@ import { ProgressRing } from '@/components/ui/ProgressRing';
 import { MotionView } from '@/components/ui/MotionView';
 import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel, RegistrationCorners, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import { SectionHeader } from '@/components/ui/ToggleRow';
+import { FlipLockCard } from '@/components/ui/FlipLockCard';
+import { predictOptimalSession } from '@/utils/flowIntelligence';
 import { FOCUS_SOUND_OPTIONS, soundEngine } from '@/services/soundEngine';
 import { Radius, Spacing } from '@/constants/theme';
 import { formatClock, todayKey } from '@/utils/time';
@@ -396,7 +398,7 @@ export default function FocusTabScreen() {
                       { m: 15, tag: 'SPRINT' },
                       { m: 25, tag: 'POMO' },
                       { m: 45, tag: 'DEEP' },
-                      { m: 90, tag: 'MONK' },
+                      { m: 90, tag: 'LONG' },
                     ].map(({ m, tag }) => {
                       const active = focusMin === String(m);
                       return (
@@ -550,6 +552,40 @@ export default function FocusTabScreen() {
                 ))}
               </View>
             </Card>
+
+            {/* Adaptive Flow Predictor (#4) */}
+            {!timer.isRunning && (() => {
+              const pred = predictOptimalSession(db.sessions, Math.floor(nowMs / 3_600_000) * 3_600_000);
+              return (
+                <Card style={{ gap: 8 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <IndexLabel index="FLOW" label={`${pred.windowLabel.toUpperCase()} PREDICTOR`} />
+                    <Pressable
+                      onPress={() => {
+                        hapticTap('medium');
+                        setFocusMin(String(pred.recommendedMin));
+                      }}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 4,
+                        borderRadius: 999,
+                        backgroundColor: theme.primary,
+                      }}
+                    >
+                      <Text style={{ fontSize: 9, fontWeight: '900', letterSpacing: 0.6, color: theme.primaryText }}>
+                        SET {pred.recommendedMin}M
+                      </Text>
+                    </Pressable>
+                  </View>
+                  <Text style={{ fontSize: 12, color: theme.textSecondary, lineHeight: 17 }}>
+                    {pred.summary}
+                  </Text>
+                </Card>
+              );
+            })()}
+
+            {/* Phone Down Flip-Lock Alarm (#1) */}
+            <FlipLockCard />
 
             {/* 2-Column Bento Telemetry: Face-Down Sensor & Sound Studio */}
             <View style={styles.bentoPair}>

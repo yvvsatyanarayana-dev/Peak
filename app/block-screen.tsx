@@ -1,10 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import Svg, { Path } from 'react-native-svg';
+import { FocusLockNative } from '@/modules/focuslock-blocker/src';
 import {
   ArrowLeft,
   BookOpen,
+  Camera,
   Fingerprint,
   Keyboard,
   KeyRound,
@@ -40,6 +44,42 @@ export default function BlockInterventionScreen() {
   const [unlockMode, setUnlockMode] = useState<'none' | 'friction' | 'typing' | 'pin' | 'hold' | 'flashcard'>('none');
   const [selectedReason, setSelectedReason] = useState<string>(INTENT_REASONS[0]);
   const [unlockMinutes, setUnlockMinutes] = useState(5);
+
+  // #3 "Burn Your Scroll" live money & time-cost ticker (runs ONLY while block-screen is visible)
+  const [stareSec, setStareSec] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setStareSec((s) => s + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const hourlyRate = db.settings.hourlyValue ?? 100;
+  const currency = db.settings.currencySymbol ?? '₹';
+  const liveBurnCost = ((stareSec / 3600) * hourlyRate).toFixed(3);
+  const todayUsedMin = item ? Math.round(item.usedTodaySec / 60) : 0;
+  const todayBurnCost = ((todayUsedMin / 60) * hourlyRate).toFixed(0);
+  const yearlyDaysLost = ((todayUsedMin * 365) / 1440).toFixed(1);
+
+  // #4 Mirror-Mode Accountability Lock (100% offline front camera — zero photos saved)
+  const [mirrorOpen, setMirrorOpen] = useState(false);
+  const [camPerm, requestCamPerm] = useCameraPermissions();
+  const handleToggleMirror = async () => {
+    if (Platform.OS === 'web') {
+      Alert.alert('Mirror Mode', 'Front-camera Mirror Mode works on the installed Android/iOS Peak app.');
+      return;
+    }
+    if (mirrorOpen) {
+      setMirrorOpen(false);
+      return;
+    }
+    if (!camPerm?.granted) {
+      const res = await requestCamPerm();
+      if (!res.granted) {
+        Alert.alert('Camera Permission Needed', 'Allow camera access to use offline Mirror Mode. Zero photos are saved.');
+        return;
+      }
+    }
+    hapticTap('medium');
+    setMirrorOpen(true);
+  };
 
   // Inline Hold-to-Unlock state
   const holdTargetSec = db.settings.holdToUnlockSec || 60;
@@ -206,30 +246,131 @@ export default function BlockInterventionScreen() {
             onPress={handleGoBackSafe}
           />
 
-          {/* App-Launch Mirror Prompt (#3) */}
-          {item && (
-            <Card flush style={{ marginTop: 14, overflow: 'hidden' }}>
-              <View style={{ flexDirection: 'row', alignItems: 'stretch' }}>
-                <View style={{ flex: 1, alignItems: 'center', paddingVertical: 11 }}>
-                  <Text style={{ fontSize: 8, fontWeight: '800', letterSpacing: 1.1, color: theme.textMuted }}>
-                    OPENED TODAY
-                  </Text>
-                  <Text style={{ fontSize: 16, fontWeight: '900', color: theme.text, marginTop: 2, fontVariant: ['tabular-nums'] }}>
-                    {item.launchesToday}×
-                  </Text>
-                </View>
-                <View style={{ width: 1, backgroundColor: theme.border }} />
-                <View style={{ flex: 1, alignItems: 'center', paddingVertical: 11 }}>
-                  <Text style={{ fontSize: 8, fontWeight: '800', letterSpacing: 1.1, color: theme.textMuted }}>
-                    TIME USED
-                  </Text>
-                  <Text style={{ fontSize: 16, fontWeight: '900', color: theme.text, marginTop: 2, fontVariant: ['tabular-nums'] }}>
-                    {Math.floor(item.usedTodaySec / 60)}m
-                  </Text>
-                </View>
+          {/* #6 Distraction Substitution Redirect ("Open This Instead") */}
+          {item?.redirectPackage && (
+            <Button
+              title={`Open ${item.redirectName || 'Productive App'} Instead →`}
+              variant="secondary"
+              fullWidth
+              style={{ marginTop: 10 }}
+              onPress={() => {
+                hapticTap('medium');
+                const ok = FocusLockNative.launchApp(item.redirectPackage!);
+                if (!ok) {
+                  Alert.alert('App Not Found', `${item.redirectName || 'Selected app'} is not installed on this device.`);
+                }
+              }}
+            />
+          )}
+
+          {/* #5 Signed Digital Commitment Contract */}
+          {db.settings.contractSignaturePath && (
+            <Card style={{ marginTop: 14, gap: 8 }}>
+              <IndexLabel index="SIGNED" label="YOUR COMMITMENT CONTRACT" />
+              <View
+                style={{
+                  height: 76,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderColor: theme.border,
+                  backgroundColor: theme.isDark ? '#050506' : '#FAFAFA',
+                  overflow: 'hidden',
+                }}
+              >
+                <Svg width="100%" height="100%" viewBox="0 0 320 170" preserveAspectRatio="xMidYMid meet">
+                  <Path
+                    d={db.settings.contractSignaturePath}
+                    fill="none"
+                    stroke={theme.text}
+                    strokeWidth={3.2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </Svg>
               </View>
+              <Text style={{ fontSize: 10, color: theme.textMuted }}>
+                You signed this promise before trying to unlock.
+              </Text>
             </Card>
           )}
+
+          {/* #3 "Burn Your Scroll" Live Money Counter */}
+          <Card inverted style={{ marginTop: 14, gap: 10 }}>
+            <DotGridBackdrop inverted spacing={14} opacity={0.45} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <IndexLabel index="BURN" label="COST RIGHT NOW" inverted />
+              <Text style={{ fontSize: 10, fontWeight: '900', color: theme.primaryText, opacity: 0.72, fontVariant: ['tabular-nums'] }}>
+                {stareSec}s STARING
+              </Text>
+            </View>
+            <Text style={{ color: theme.primaryText, fontSize: 32, fontWeight: '900', letterSpacing: -0.9, fontVariant: ['tabular-nums'] }}>
+              {currency}{liveBurnCost}
+            </Text>
+            <View style={{ flexDirection: 'row', borderTopWidth: 1, borderTopColor: 'rgba(0,0,0,0.14)', paddingTop: 10 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 8, fontWeight: '800', letterSpacing: 1.0, color: theme.primaryText, opacity: 0.6 }}>TODAY COST</Text>
+                <Text style={{ fontSize: 15, fontWeight: '900', color: theme.primaryText, fontVariant: ['tabular-nums'], marginTop: 2 }}>
+                  {currency}{todayBurnCost}
+                </Text>
+              </View>
+              <View style={{ width: 1, backgroundColor: 'rgba(0,0,0,0.14)', marginHorizontal: 10 }} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 8, fontWeight: '800', letterSpacing: 1.0, color: theme.primaryText, opacity: 0.6 }}>YEARLY PACE</Text>
+                <Text style={{ fontSize: 15, fontWeight: '900', color: theme.primaryText, fontVariant: ['tabular-nums'], marginTop: 2 }}>
+                  {yearlyDaysLost} days/yr
+                </Text>
+              </View>
+              <View style={{ width: 1, backgroundColor: 'rgba(0,0,0,0.14)', marginHorizontal: 10 }} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 8, fontWeight: '800', letterSpacing: 1.0, color: theme.primaryText, opacity: 0.6 }}>OPENS</Text>
+                <Text style={{ fontSize: 15, fontWeight: '900', color: theme.primaryText, fontVariant: ['tabular-nums'], marginTop: 2 }}>
+                  {item ? `${item.launchesToday}×` : '—'}
+                </Text>
+              </View>
+            </View>
+          </Card>
+
+          {/* #4 Mirror-Mode Accountability Lock (offline front camera, zero photos saved) */}
+          <Card style={{ marginTop: 14, gap: 10 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Camera size={14} color={theme.text} />
+                <IndexLabel index="MIRROR" label="SELF-ACCOUNTABILITY" />
+              </View>
+              <Pressable
+                onPress={handleToggleMirror}
+                style={{
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 999,
+                  backgroundColor: mirrorOpen ? theme.primary : theme.surfaceAlt,
+                  borderWidth: 1,
+                  borderColor: mirrorOpen ? theme.primary : theme.borderStrong,
+                }}
+              >
+                <Text style={{ fontSize: 9, fontWeight: '900', letterSpacing: 0.7, color: mirrorOpen ? theme.primaryText : theme.text }}>
+                  {mirrorOpen ? 'HIDE' : 'OPEN MIRROR'}
+                </Text>
+              </Pressable>
+            </View>
+            {mirrorOpen && camPerm?.granted && Platform.OS !== 'web' ? (
+              <View style={{ alignItems: 'center', gap: 10 }}>
+                <View style={{ width: 180, height: 180, borderRadius: 90, overflow: 'hidden', borderWidth: 2, borderColor: theme.borderStrong }}>
+                  <CameraView style={{ flex: 1 }} facing="front" />
+                </View>
+                <Text style={{ color: theme.text, fontSize: 14, fontWeight: '800', textAlign: 'center' }}>
+                  Is this worth breaking your {db.streak.current}-day streak?
+                </Text>
+                <Text style={{ color: theme.textMuted, fontSize: 10, textAlign: 'center' }}>
+                  100% offline live reflection · zero photos recorded
+                </Text>
+              </View>
+            ) : (
+              <Text style={{ color: theme.textMuted, fontSize: 11.5 }}>
+                Look yourself in the eye before unlocking. Runs 100% offline — zero photos saved.
+              </Text>
+            )}
+          </Card>
 
           {/* Message From Yourself */}
           {db.settings.personalMessage ? (
@@ -475,7 +616,7 @@ export default function BlockInterventionScreen() {
           {unlockMode === 'friction' && (
             <Card style={{ marginTop: 14, alignItems: 'center' }} borderColor={theme.amber}>
               <Text style={{ color: theme.amber, fontSize: 12, fontWeight: '700' }}>
-                RISING FRICTION COOLDOWN
+                WAIT TIMER
               </Text>
               <Text style={{ color: theme.text, fontSize: 36, fontWeight: '800', marginVertical: 10, fontVariant: ['tabular-nums'] }}>
                 {formatClock(frictionLeft)}

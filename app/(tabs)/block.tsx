@@ -153,6 +153,8 @@ export default function BlockScreen() {
   const [editLaunchLimit, setEditLaunchLimit] = useState('0');
   const [editSessionCap, setEditSessionCap] = useState('0');
   const [editSwipeBudget, setEditSwipeBudget] = useState('0');
+  const [editRedirectPkg, setEditRedirectPkg] = useState('');
+  const [editRedirectName, setEditRedirectName] = useState('');
   const [webInput, setWebInput] = useState('');
   const [webType, setWebType] = useState<'website' | 'keyword'>('website');
 
@@ -311,6 +313,8 @@ export default function BlockScreen() {
     setEditLaunchLimit(String(item.launchLimit));
     setEditSessionCap(String(item.sessionCapMin));
     setEditSwipeBudget(String(item.swipeBudget || 0));
+    setEditRedirectPkg(item.redirectPackage ?? '');
+    setEditRedirectName(item.redirectName ?? '');
   };
 
   const autoCategorySet = useMemo(
@@ -365,6 +369,8 @@ export default function BlockScreen() {
       launchLimit: nextLaunch,
       sessionCapMin: nextCap,
       swipeBudget: nextSwipe,
+      redirectPackage: editRedirectPkg || undefined,
+      redirectName: editRedirectName || undefined,
     });
     hapticTap('success');
     setEditingItemId(null);
@@ -467,7 +473,7 @@ export default function BlockScreen() {
             { label: 'APPS', value: String(blockCounts.enabledApps) },
             { label: 'WEB', value: String(blockCounts.enabledWeb) },
             { label: 'VAULT', value: String(stats.pendingVaultCount) },
-            { label: 'WHITELIST', value: String(blockCounts.whitelisted) },
+            { label: 'ALLOWED', value: String(blockCounts.whitelisted) },
           ]}
         />
 
@@ -495,7 +501,7 @@ export default function BlockScreen() {
                     Allow-Only
                   </Text>
                   <Text style={[styles.bentoTileSub, { color: db.settings.allowOnlyMode ? theme.primaryText : theme.textMuted, opacity: db.settings.allowOnlyMode ? 0.68 : 1 }]}>
-                    Whitelist-only sessions
+                    Allowed apps only
                   </Text>
                 </Pressable>
 
@@ -648,7 +654,7 @@ export default function BlockScreen() {
                 <Smartphone size={28} color={theme.textMuted} />
                 <Text style={[styles.emptyTitle, { color: theme.text }]}>No apps added yet</Text>
                 <Text style={[styles.emptySub, { color: theme.textSecondary }]}>
-                  Add distracting apps to set daily limits, Reels/Shorts blocking, launch caps, or whitelist rules.
+                  Add distracting apps to set daily limits, Reels/Shorts blocking, launch caps, or always-allowed apps.
                 </Text>
                 <Button title="Add First App" compact onPress={() => setAddModalOpen(true)} />
               </Card>
@@ -669,7 +675,7 @@ export default function BlockScreen() {
                       <View style={{ flex: 1 }}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                           <Text style={[styles.appName, { color: theme.text }]}>{item.name}</Text>
-                          {item.isWhitelisted && <Badge label="WHITELIST" tone="emerald" />}
+                          {item.isWhitelisted && <Badge label="ALLOWED" tone="emerald" />}
                           {tempActive && <Badge label={formatRemainingMs(item.tempUnlockUntil, nowMs)} tone="amber" />}
                         </View>
                         <Text style={[styles.appPkg, { color: theme.textMuted }]}>{item.identifier}</Text>
@@ -799,7 +805,7 @@ export default function BlockScreen() {
                         >
                           <CheckCircle2 size={12} color={item.isWhitelisted ? theme.primaryText : theme.textMuted} />
                           <Text style={[styles.bentoControlTxt, { color: item.isWhitelisted ? theme.primaryText : theme.textSecondary }]}>
-                            {item.isWhitelisted ? 'WHITELISTED' : 'WHITELIST'}
+                            {item.isWhitelisted ? 'ALLOWED' : 'ALLOW'}
                           </Text>
                         </Pressable>
 
@@ -1311,6 +1317,44 @@ export default function BlockScreen() {
                     >
                       <Text style={{ fontSize: 10, fontWeight: '800', color: active ? theme.primaryText : theme.textSecondary }}>
                         {preset.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            <View style={{ marginTop: 12 }}>
+              <Text style={{ fontSize: 10, fontWeight: '800', letterSpacing: 1.0, marginBottom: 6, color: theme.textMuted }}>
+                OPEN THIS INSTEAD (SUBSTITUTE APP)
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {[
+                  { name: 'None', pkg: '' },
+                  { name: 'Notes', pkg: 'com.google.android.keep' },
+                  { name: 'Kindle', pkg: 'com.amazon.kindle' },
+                  { name: 'Calendar', pkg: 'com.google.android.calendar' },
+                  { name: 'Calc', pkg: 'com.google.android.calculator' },
+                ].map((opt) => {
+                  const active = editRedirectPkg === opt.pkg;
+                  return (
+                    <Pressable
+                      key={opt.name}
+                      onPress={() => {
+                        setEditRedirectPkg(opt.pkg);
+                        setEditRedirectName(opt.pkg ? opt.name : '');
+                      }}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 7,
+                        borderRadius: 8,
+                        borderWidth: 1,
+                        backgroundColor: active ? theme.primary : theme.surfaceAlt,
+                        borderColor: active ? theme.primary : theme.border,
+                      }}
+                    >
+                      <Text style={{ fontSize: 10, fontWeight: '800', color: active ? theme.primaryText : theme.textSecondary }}>
+                        {opt.name}
                       </Text>
                     </Pressable>
                   );

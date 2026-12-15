@@ -143,6 +143,17 @@ class FocusLockBlockerModule : Module() {
       FocusLockRuleEngine.lastForegroundPkg
     }
 
+    Function("launchApp") { pkg: String ->
+      try {
+        val intent = ctx.packageManager.getLaunchIntentForPackage(pkg) ?: return@Function false
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ctx.startActivity(intent)
+        true
+      } catch (_: Exception) {
+        false
+      }
+    }
+
     Function("isBluetoothAudioConnected") { targetName: String ->
       try {
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager

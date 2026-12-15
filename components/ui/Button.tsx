@@ -72,7 +72,7 @@ export const Button: React.FC<ButtonProps> = React.memo(function Button({
         styles.base,
         {
           height,
-          borderRadius: compact ? Radius.sm : Radius.md,
+          borderRadius: compact ? Radius.sm : 14,
           backgroundColor: pressed
             ? variant === 'secondary'
               ? theme.surfacePressed
@@ -80,8 +80,6 @@ export const Button: React.FC<ButtonProps> = React.memo(function Button({
             : bg,
           borderWidth: variant === 'ghost' ? 0 : 1,
           borderColor,
-          borderTopColor:
-            variant === 'secondary' && theme.isDark ? '#3E3E4A' : borderColor,
           opacity: disabled ? 0.32 : pressed ? 0.86 : 1,
           transform: [{ scale: pressed && !disabled ? 0.985 : 1 }],
         },

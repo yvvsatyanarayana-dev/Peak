@@ -30,6 +30,8 @@ import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { SectionHeader, ToggleRow } from '@/components/ui/ToggleRow';
+import { SleepLockModal } from '@/components/ui/SleepLockModal';
+import { SignaturePadModal } from '@/components/ui/SignaturePadModal';
 import { BentoPageHero } from '@/components/ui/BentoPageHero';
 import { MotionView } from '@/components/ui/MotionView';
 import { GlassAmbientBackdrop, IndexLabel, RegistrationCorners } from '@/components/ui/HudPrimitives';
@@ -92,6 +94,8 @@ export default function RulesScreen() {
     () => !db.settings.biometricLockEnabled
   );
   const [rulesGatePin, setRulesGatePin] = useState('');
+  const [sleepLockOpen, setSleepLockOpen] = useState(false);
+  const [signatureOpen, setSignatureOpen] = useState(false);
   const autoPromptedRef = useRef(false);
 
   const handleUnlockRulesBiometric = useCallback(async () => {
@@ -527,6 +531,32 @@ export default function RulesScreen() {
         </View>
         </MotionView>
 
+        <Button
+          title="Open Sleep-Lock Nightstand Clock"
+          variant="secondary"
+          fullWidth
+          style={{ marginTop: 10 }}
+          onPress={() => {
+            hapticTap('medium');
+            setSleepLockOpen(true);
+          }}
+        />
+
+        <Button
+          title={
+            db.settings.contractSignaturePath
+              ? 'Update Signed Commitment Contract'
+              : 'Sign Commitment Contract'
+          }
+          variant="secondary"
+          fullWidth
+          style={{ marginTop: 8 }}
+          onPress={() => {
+            hapticTap('medium');
+            setSignatureOpen(true);
+          }}
+        />
+
         {pendingChanges.length > 0 && (
           <>
             <SectionHeader title="Pending 24h Delayed Changes" />
@@ -764,7 +794,7 @@ export default function RulesScreen() {
         ))}
 
         {/* Exam Countdown */}
-        <SectionHeader title="Exam Countdown" />
+        <SectionHeader title="Exam Countdown Lock" />
         <Card>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
             <ShieldAlert size={16} color={theme.danger} />
@@ -909,6 +939,25 @@ export default function RulesScreen() {
           </View>
         </View>
       </Modal>
+      {sleepLockOpen && (
+        <SleepLockModal
+          visible={sleepLockOpen}
+          streakDays={db.streak.current}
+          onClose={() => setSleepLockOpen(false)}
+        />
+      )}
+      {signatureOpen && (
+        <SignaturePadModal
+          visible={signatureOpen}
+          onClose={() => setSignatureOpen(false)}
+          onSave={(svgPath) =>
+            updateSettings({
+              contractSignaturePath: svgPath,
+              contractSignedAt: Date.now(),
+            })
+          }
+        />
+      )}
     </SafeAreaView>
   );
 }

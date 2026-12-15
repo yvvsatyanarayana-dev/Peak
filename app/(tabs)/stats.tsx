@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/Button';
 import { SectionHeader } from '@/components/ui/ToggleRow';
 import { BentoPageHero } from '@/components/ui/BentoPageHero';
 import { MotionView } from '@/components/ui/MotionView';
-import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel } from '@/components/ui/HudPrimitives';
+import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import {
   CleanScoreGaugeChart,
   CumulativeFocusChart,
@@ -31,6 +31,12 @@ import {
   YearHeatmapChart,
 } from '@/components/ui/Charts';
 import { UrgeForecastCard } from '@/components/ui/UrgeForecastCard';
+import { TimeThiefCard } from '@/components/ui/TimeThiefCard';
+import { SeismographCard } from '@/components/ui/SeismographCard';
+import { BlackBoxCard } from '@/components/ui/BlackBoxCard';
+import { GhostStreakCard } from '@/components/ui/GhostStreakCard';
+import { PeakWrappedModal } from '@/components/ui/PeakWrappedModal';
+import { computeFatigueReport } from '@/utils/flowIntelligence';
 import { BADGE_DEFINITIONS } from '@/constants/catalog';
 import { buildCsvReport, shareTextFile } from '@/services/exportService';
 import {
@@ -49,6 +55,7 @@ export default function StatsScreen() {
   const stats = useFocusStats();
   const [reportPeriod, setReportPeriod] = useState<ReportPeriod>('week');
   const [showAllCharts, setShowAllCharts] = useState(false);
+  const [wrappedOpen, setWrappedOpen] = useState(false);
   const [topUsedToday, setTopUsedToday] = useState<
     { packageName: string; name: string; minutes: number }[]
   >([]);
@@ -139,7 +146,7 @@ export default function StatsScreen() {
 
   const brutalTruths = useMemo(() => {
     const worst = stats.topTriggerApp
-      ? `${stats.topTriggerApp.name} led distractions (${stats.topTriggerApp.count}× deflected).`
+      ? `${stats.topTriggerApp.name} led distractions (${stats.topTriggerApp.count}× blocked).`
       : 'No distractions logged yet — keep your streak clean.';
     const danger =
       stats.peakTriggerHour !== null
@@ -262,24 +269,37 @@ export default function StatsScreen() {
           </View>
         )}
 
-        {/* Ruled Trigger Report & Year Total Strip */}
-        <Card flush style={{ marginTop: 8, flexDirection: 'row', alignItems: 'stretch' }}>
-          <View style={{ flex: 1.45, padding: 14 }}>
-            <IndexLabel index="TRG" label="TRIGGER REPORT" />
-            <Text style={{ color: theme.text, fontSize: 13, fontWeight: '800', marginTop: 5 }} numberOfLines={1}>
+        {/* Asymmetric Bento Pair: Trigger Report (1.38) + Inverted Year Total (1.00) */}
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, alignItems: 'stretch' }}>
+          <Card style={{ flex: 1.38, justifyContent: 'space-between', minHeight: 96, padding: 15 }}>
+            <IndexLabel index="01" label="TOP DISTRACTION" />
+            <Text style={{ color: theme.text, fontSize: 18, fontWeight: '900', letterSpacing: -0.4 }} numberOfLines={1}>
               {stats.topTriggerApp
-                ? `${stats.topTriggerApp.name} (${stats.topTriggerApp.count}x)`
+                ? stats.topTriggerApp.name
+                : 'Clean slate'}
+            </Text>
+            <Text style={{ color: theme.textMuted, fontSize: 11, fontWeight: '600' }}>
+              {stats.topTriggerApp
+                ? `${stats.topTriggerApp.count}× blocked`
                 : 'No triggers logged yet'}
             </Text>
-          </View>
-          <View style={{ width: 1, backgroundColor: theme.border, marginVertical: 12 }} />
-          <View style={{ flex: 1, padding: 14, alignItems: 'flex-end' }}>
-            <IndexLabel index="YR" label="YEAR TOTAL" />
-            <Text style={{ color: theme.text, fontSize: 16, fontWeight: '900', marginTop: 4, fontVariant: ['tabular-nums'] }}>
+          </Card>
+          <Card inverted style={{ flex: 1, justifyContent: 'space-between', minHeight: 96, padding: 15 }}>
+            <IndexLabel index="02" label="YEAR TOTAL" inverted />
+            <Text
+              style={{
+                color: theme.primaryText,
+                fontSize: 28,
+                fontWeight: '900',
+                letterSpacing: -1.2,
+                fontVariant: ['tabular-nums'],
+              }}
+              numberOfLines={1}
+            >
               {formatMinutesCompact(stats.yearlyFocusMin)}
             </Text>
-          </View>
-        </Card>
+          </Card>
+        </View>
 
         {/* Focus Trend Area Chart */}
         <MotionView delay={70} distance={8}>
@@ -371,6 +391,62 @@ export default function StatsScreen() {
         {/* Urge Forecast, Streak Multiplier & Focus Debt Ledger */}
         <SectionHeader title="Urge Forecast & Streak Boost" />
         <UrgeForecastCard />
+
+        {/* Biggest Time Drains Report */}
+        <SectionHeader title="Biggest Time Drains" />
+        <TimeThiefCard />
+
+        {/* 24-Hour Scroll Activity Graph */}
+        <SectionHeader title="Scroll Activity (24h)" />
+        <SeismographCard />
+
+        {/* Session Black Box Flight Recorder (#2) */}
+        <SectionHeader title="Session Black Box" />
+        <BlackBoxCard />
+
+        {/* Ghost Streak Comeback Challenge (#9) */}
+        <SectionHeader title="Comeback Challenge" />
+        <GhostStreakCard />
+
+        {/* Cognitive Fatigue Detector (#3) */}
+        <SectionHeader title="Brain Fatigue Check" />
+        {(() => {
+          const fatigue = computeFatigueReport(db.sessions);
+          const warn = fatigue.level === 'BURNOUT RISK' || fatigue.level === 'TIRED';
+          return (
+            <Card style={{ gap: 8 }}>
+              <View style={styles.rowBetween}>
+                <IndexLabel index="LOAD" label={fatigue.level} />
+                <Text
+                  style={{
+                    fontSize: 13,
+                    fontWeight: '900',
+                    fontVariant: ['tabular-nums'],
+                    color: fatigue.level === 'BURNOUT RISK' ? theme.danger : theme.text,
+                  }}
+                >
+                  {fatigue.score}%
+                </Text>
+              </View>
+              <SegmentedMeter value={fatigue.score / 100} segments={16} height={6} />
+              <Text style={{ fontSize: 11.5, color: warn ? theme.text : theme.textMuted, lineHeight: 16 }}>
+                {fatigue.recommendation}
+              </Text>
+            </Card>
+          );
+        })()}
+
+        {/* Peak Wrapped 5-Card Story Deck (#9) */}
+        <Button
+          title="Open Peak Wrapped (5-Card Story)"
+          variant="primary"
+          fullWidth
+          style={{ marginTop: 12 }}
+          onPress={() => {
+            hapticTap('medium');
+            setWrappedOpen(true);
+          }}
+        />
 
         {/* Seamless Ruled Completion Rate & Avg Session Strip */}
         <Card flush style={{ flexDirection: 'row', alignItems: 'stretch', marginTop: 8 }}>
@@ -791,6 +867,9 @@ export default function StatsScreen() {
 
         <View style={{ height: 116 }} />
       </ScrollView>
+      {wrappedOpen && (
+        <PeakWrappedModal visible={wrappedOpen} onClose={() => setWrappedOpen(false)} />
+      )}
     </SafeAreaView>
   );
 }

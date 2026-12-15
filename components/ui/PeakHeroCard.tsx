@@ -4,8 +4,8 @@ import Svg, { Circle, Line, Polygon } from 'react-native-svg';
 import { Lock, Shield, ShieldCheck } from 'lucide-react-native';
 import { useFocusLock } from '@/context/FocusLockContext';
 import { Card } from '@/components/ui/Card';
-import { MotionView } from '@/components/ui/MotionView';
-import { DotGridBackdrop, IndexLabel, PulseDot, SegmentedMeter } from '@/components/ui/HudPrimitives';
+import { MotionView, SpecularSweep } from '@/components/ui/MotionView';
+import { DotGridBackdrop, IndexLabel, PulseDot, RegistrationCorners, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import { ProgressRing } from '@/components/ui/ProgressRing';
 
 interface PeakHeroCardProps {
@@ -74,6 +74,18 @@ export const PeakHeroCard: React.FC<PeakHeroCardProps> = React.memo(function Pea
         onPress={onPressGoal}
       >
       <DotGridBackdrop inverted={inv} spacing={14} opacity={0.85} />
+      <SpecularSweep inverted={inv} />
+      <RegistrationCorners
+        size={9}
+        inset={8}
+        color={
+          isLockdown
+            ? 'rgba(240,68,68,0.45)'
+            : inv
+            ? 'rgba(0,0,0,0.22)'
+            : 'rgba(255,255,255,0.22)'
+        }
+      />
 
       {/* Subtle etched mountain wireframe matching Peak icon geometry */}
       <View pointerEvents="none" style={styles.peakEtch}>
@@ -161,26 +173,11 @@ export const PeakHeroCard: React.FC<PeakHeroCardProps> = React.memo(function Pea
 
         <SegmentedMeter
           value={progress}
-          segments={24}
+          segments={20}
           height={5}
           inverted={inv}
-          style={{ marginTop: 14 }}
+          style={{ marginTop: 16 }}
         />
-
-        {/* Precision Hardware Coordinate Ruler (5% increments) */}
-        <View style={styles.rulerRow}>
-          {Array.from({ length: 21 }, (_, idx) => (
-            <View
-              key={idx}
-              style={{
-                width: 1,
-                height: idx % 5 === 0 ? 7 : 3.5,
-                backgroundColor: ruleColor,
-                opacity: idx % 5 === 0 ? 1 : 0.6,
-              }}
-            />
-          ))}
-        </View>
       </View>
 
       {/* Integrated Hairline Footer Bar */}
@@ -212,9 +209,9 @@ const styles = StyleSheet.create({
     bottom: 28,
   },
   body: {
-    paddingHorizontal: 18,
-    paddingTop: 16,
-    paddingBottom: 14,
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    paddingBottom: 18,
   },
   topRow: {
     flexDirection: 'row',
@@ -243,11 +240,11 @@ const styles = StyleSheet.create({
     marginTop: 14,
   },
   clock: {
-    fontSize: 58,
+    fontSize: 62,
     fontWeight: '900',
     fontVariant: ['tabular-nums'],
-    letterSpacing: -3,
-    lineHeight: 62,
+    letterSpacing: -3.2,
+    lineHeight: 65,
   },
   sub: {
     fontSize: 12,

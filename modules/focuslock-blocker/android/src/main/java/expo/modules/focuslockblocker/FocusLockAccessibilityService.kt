@@ -9,10 +9,12 @@ class FocusLockAccessibilityService : AccessibilityService() {
 
   private var lastEventTime = 0L
   private var lastSwipeTime = 0L
+  private var lastScrollPenaltyMs = 0L
   private var lastSectionCheckMs = 0L
   private var lastSwipeResetDay = 0L
   private var lastBlockedPkg: String? = null
   private val swipeCounts = mutableMapOf<String, Int>()
+  private val swipeBurstTimes = ArrayDeque<Long>()
   private val powerManager: PowerManager? by lazy { getSystemService(PowerManager::class.java) }
 
   private val browserUrlBarMap = mapOf(
@@ -131,6 +133,25 @@ class FocusLockAccessibilityService : AccessibilityService() {
       val nextSwipes = (swipeCounts[pkg] ?: 0) + 1
       swipeCounts[pkg] = nextSwipes
       FocusLockRuleEngine.incrementScrollCount(this)
+
+      // #9 Scroll Speed Penalty Meter: detect 5+ frantic swipes within 5.5s (autopilot doomscrolling)
+      swipeBurstTimes.addLast(now)
+      while (swipeBurstTimes.isNotEmpty() && now - swipeBurstTimes.first() > 5500L) {
+        swipeBurstTimes.removeFirst()
+      }
+      if (swipeBurstTimes.size >= 5 && now - lastScrollPenaltyMs >= 30_000L && appRule != null && !appRule.optBoolean("isWhitelisted", false)) {
+        lastScrollPenaltyMs = now
+        val fastEval = RuleEvaluation(
+          true,
+          "Fast scrolling detected (${swipeBurstTimes.size} rapid swipes) · slow down",
+          appRule.optString("id"),
+          appRule.optString("name", pkg),
+          "app",
+          0L
+        )
+        FocusLockRuleEngine.enqueueBlockEvent(this, fastEval)
+        FocusLockOverlayManager.setDimVeil(this, 0.38f)
+      }
 
       val budget = appRule?.optInt("swipeBudget", 0) ?: 0
       if (budget > 0) {

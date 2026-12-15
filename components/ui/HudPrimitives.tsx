@@ -28,25 +28,30 @@ export const SegmentedMeter: React.FC<SegmentedMeterProps> = React.memo(function
   const activeColor = inverted ? theme.primaryText : theme.text;
   const inactiveColor = inverted
     ? theme.isDark
-      ? 'rgba(0,0,0,0.16)'
-      : 'rgba(255,255,255,0.22)'
+      ? 'rgba(0,0,0,0.14)'
+      : 'rgba(255,255,255,0.20)'
     : theme.isDark
-    ? '#232326'
+    ? '#1B1B20'
     : '#E4E4E7';
 
   return (
     <View style={[styles.meterRow, style]}>
-      {Array.from({ length: segments }).map((_, idx) => (
-        <View
-          key={idx}
-          style={{
-            flex: 1,
-            height,
-            borderRadius: height / 2,
-            backgroundColor: idx < filledCount ? activeColor : inactiveColor,
-          }}
-        />
-      ))}
+      {Array.from({ length: segments }).map((_, idx) => {
+        const isOn = idx < filledCount;
+        const isLeading = isOn && idx === filledCount - 1;
+        return (
+          <View
+            key={idx}
+            style={{
+              flex: 1,
+              height,
+              borderRadius: Math.min(2, height / 2),
+              backgroundColor: isOn ? activeColor : inactiveColor,
+              opacity: isOn ? (isLeading ? 1 : 0.88) : 1,
+            }}
+          />
+        );
+      })}
     </View>
   );
 });

@@ -36,12 +36,12 @@ export const DarkTheme: FocusTheme = {
   isDark: true,
   // Machined Obsidian OLED palette — true #000000 canvas, neutral carbon elevation, crisp silver inks
   bg: '#000000',
-  bgElevated: '#080809',
-  surface: '#0C0C0E',
-  surfaceAlt: '#141417',
-  surfacePressed: '#1E1E23',
-  border: '#1F1F24',
-  borderStrong: '#32323A',
+  bgElevated: '#070708',
+  surface: '#0B0B0D',
+  surfaceAlt: '#131316',
+  surfacePressed: '#1D1D22',
+  border: '#1E1E24',
+  borderStrong: '#34343E',
   text: '#FAFAFA',
   textSecondary: '#C4C4CC',
   textMuted: '#8E8E98',
@@ -108,7 +108,7 @@ export const Spacing = {
 export const Radius = {
   sm: 12,
   md: 16,
-  lg: 22,
-  xl: 28,
+  lg: 24,
+  xl: 30,
   pill: 999,
 } as const;

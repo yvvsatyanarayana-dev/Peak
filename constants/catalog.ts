@@ -56,5 +56,5 @@ export const BADGE_DEFINITIONS = [
   { id: 'streak_30', title: 'Deep Master', description: 'Maintain a 30-day focus streak', threshold: 30, metric: 'streak' as const, color: '#FFFFFF' },
   { id: 'saved_60', title: 'Hour Reclaimed', description: 'Resist distractions to save 60 min', threshold: 60, metric: 'savedMin' as const, color: '#FFFFFF' },
   { id: 'focus_300', title: 'Deep Work Club', description: 'Log 5 hours of completed focus', threshold: 300, metric: 'focusMin' as const, color: '#FFFFFF' },
-  { id: 'blocks_10', title: 'Shield Bearer', description: 'Deflect 10 blocked attempts', threshold: 10, metric: 'deflected' as const, color: '#FFFFFF' },
+  { id: 'blocks_10', title: 'Shield Bearer', description: 'Block 10 distractions', threshold: 10, metric: 'deflected' as const, color: '#FFFFFF' },
 ];

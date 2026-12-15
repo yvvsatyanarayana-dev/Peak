@@ -42,6 +42,7 @@ interface FocusLockBlockerNative {
   setDndEnabled(enabled: boolean): boolean;
   isDndActive(): boolean;
   getForegroundPackage(): string;
+  launchApp?(packageName: string): boolean;
   isBluetoothAudioConnected(targetName: string): boolean;
   getPermissionStatus(): NativePermissionStatus;
   openPermissionSettings(type: string): boolean;
@@ -173,6 +174,14 @@ export const FocusLockNative = {
       return JSON.parse(nativeModule.getInstalledApps()) as InstalledAppInfo[];
     } catch {
       return [];
+    }
+  },
+  launchApp(packageName: string): boolean {
+    if (!nativeModule || !packageName) return false;
+    try {
+      return (nativeModule as { launchApp?: (pkg: string) => boolean }).launchApp?.(packageName) ?? false;
+    } catch {
+      return false;
     }
   },
 

@@ -137,28 +137,13 @@ export const BentoPageHero: React.FC<BentoPageHeroProps> = React.memo(function B
         </View>
 
         {typeof progress === 'number' && (
-          <>
-            <SegmentedMeter
-              value={progress}
-              segments={20}
-              height={5}
-              inverted={inv}
-              style={{ marginTop: 12 }}
-            />
-            <View style={styles.rulerRow}>
-              {Array.from({ length: 21 }, (_, idx) => (
-                <View
-                  key={idx}
-                  style={{
-                    width: 1,
-                    height: idx % 5 === 0 ? 6 : 3,
-                    backgroundColor: ruleColor,
-                    opacity: idx % 5 === 0 ? 1 : 0.55,
-                  }}
-                />
-              ))}
-            </View>
-          </>
+          <SegmentedMeter
+            value={progress}
+            segments={18}
+            height={5}
+            inverted={inv}
+            style={{ marginTop: 14 }}
+          />
         )}
       </View>
 
@@ -185,9 +170,9 @@ const styles = StyleSheet.create({
     bottom: 26,
   },
   body: {
-    paddingHorizontal: 18,
-    paddingTop: 15,
-    paddingBottom: 13,
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 16,
   },
   topRow: {
     flexDirection: 'row',
@@ -214,8 +199,8 @@ const styles = StyleSheet.create({
     fontSize: 46,
     fontWeight: '900',
     fontVariant: ['tabular-nums'],
-    letterSpacing: -2.4,
-    lineHeight: 49,
+    letterSpacing: -2.2,
+    lineHeight: 51,
   },
   sub: {
     fontSize: 11.5,

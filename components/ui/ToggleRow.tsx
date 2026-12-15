@@ -13,7 +13,7 @@ interface ToggleRowProps {
   disabled?: boolean;
 }
 
-export const ToggleRow: React.FC<ToggleRowProps> = ({
+export const ToggleRow: React.FC<ToggleRowProps> = React.memo(function ToggleRow({
   title,
   subtitle,
   value,
@@ -21,7 +21,7 @@ export const ToggleRow: React.FC<ToggleRowProps> = ({
   icon,
   iconBg,
   disabled = false,
-}) => {
+}) {
   const { theme, hapticTap } = useFocusLock();
 
   const handlePress = () => {
@@ -71,7 +71,7 @@ export const ToggleRow: React.FC<ToggleRowProps> = ({
       </View>
     </Pressable>
   );
-};
+});
 
 interface SectionHeaderProps {
   title: string;
@@ -79,20 +79,31 @@ interface SectionHeaderProps {
   onAction?: () => void;
 }
 
-export const SectionHeader: React.FC<SectionHeaderProps> = ({ title, actionLabel, onAction }) => {
+export const SectionHeader: React.FC<SectionHeaderProps> = React.memo(function SectionHeader({
+  title,
+  actionLabel,
+  onAction,
+}) {
   const { theme } = useFocusLock();
   return (
     <View style={styles.secRow}>
       <Text style={[styles.secTitle, { color: theme.textMuted }]}>{title.toUpperCase()}</Text>
       <View style={[styles.secRule, { backgroundColor: theme.border }]} />
       {actionLabel && onAction ? (
-        <Pressable onPress={onAction} hitSlop={8}>
+        <Pressable
+          onPress={onAction}
+          hitSlop={8}
+          style={[
+            styles.secActionPill,
+            { backgroundColor: theme.surfaceAlt, borderColor: theme.borderStrong },
+          ]}
+        >
           <Text style={[styles.secAction, { color: theme.text }]}>{actionLabel}</Text>
         </Pressable>
       ) : null}
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   row: {
@@ -129,8 +140,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    marginTop: Spacing.xl,
-    marginBottom: Spacing.sm,
+    marginTop: 24,
+    marginBottom: 10,
     paddingHorizontal: 2,
   },
   secRule: {
@@ -142,9 +153,15 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 1.5,
   },
+  secActionPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+  },
   secAction: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '800',
-    letterSpacing: 0.4,
+    letterSpacing: 0.5,
   },
 });

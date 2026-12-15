@@ -54,6 +54,8 @@ export const LiveRuleMatrix: React.FC = React.memo(function LiveRuleMatrix() {
         styles.cell,
         {
           backgroundColor: sw.value ? theme.primary : theme.surface,
+          borderTopWidth: sw.value ? 0 : StyleSheet.hairlineWidth,
+          borderTopColor: theme.isDark ? '#32323A' : '#E4E4E7',
           opacity: pressed ? 0.88 : 1,
         },
       ]}

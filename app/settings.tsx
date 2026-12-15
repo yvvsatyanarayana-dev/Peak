@@ -853,6 +853,13 @@ export default function SettingsScreen() {
               style={{ flex: 1 }}
             />
           </View>
+          <Button
+            title="Open Pro Suite (Anti-Bypass · Auto-DND · Battery Shield)"
+            variant="secondary"
+            fullWidth
+            style={{ marginTop: 8 }}
+            onPress={() => router.push('/pro-hub')}
+          />
         </Card>
 
         {/* Danger Zone */}

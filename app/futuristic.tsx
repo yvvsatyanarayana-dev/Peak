@@ -3,6 +3,7 @@ import {
   Alert,
   Image,
   Modal,
+  PermissionsAndroid,
   Platform,
   Pressable,
   ScrollView,
@@ -1157,25 +1158,74 @@ export default function FuturisticLabScreen() {
               ))}
             </Card>
 
-            {/* Focus Rooms (Offline Peer Code) */}
-            <SectionHeader title="Focus Rooms (Offline Code)" />
-            <Card>
+            {/* Silent Study Radar Room (Offline BLE Sync) */}
+            <SectionHeader title="Silent Study Radar Room" />
+            <Card inverted={bleActive}>
+              {bleActive && <DotGridBackdrop inverted spacing={14} opacity={0.45} />}
               <View style={styles.rowBetween}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <Users size={15} color={theme.text} />
-                  <IndexLabel index="06" label="STUDY ROOM" />
+                  <Users size={15} color={bleActive ? theme.primaryText : theme.text} />
+                  <IndexLabel index="06" label={bleActive ? 'ROOM LIVE' : 'NEARBY ROOM'} inverted={bleActive} />
                 </View>
-                <Text style={{ color: theme.text, fontSize: 12, fontWeight: '900', fontVariant: ['tabular-nums'] }}>
+                <Text style={{ color: bleActive ? theme.primaryText : theme.text, fontSize: 12, fontWeight: '900', fontVariant: ['tabular-nums'] }}>
                   {db.settings.focusRoomCode ?? 'NO ROOM'}
                 </Text>
               </View>
-              <View style={[styles.inlineRow, { marginTop: 10 }]}>
+
+              {/* Live Radar Count Display */}
+              <View style={{ alignItems: 'center', paddingVertical: 14 }}>
+                <View
+                  style={{
+                    width: 84,
+                    height: 84,
+                    borderRadius: 42,
+                    borderWidth: 1.5,
+                    borderColor: bleActive ? 'rgba(0,0,0,0.22)' : theme.borderStrong,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 58,
+                      height: 58,
+                      borderRadius: 29,
+                      borderWidth: 1,
+                      borderColor: bleActive ? 'rgba(0,0,0,0.35)' : theme.border,
+                      backgroundColor: bleActive ? 'rgba(0,0,0,0.08)' : theme.surfaceAlt,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Text style={{ fontSize: 22, fontWeight: '900', color: bleActive ? theme.primaryText : theme.text, fontVariant: ['tabular-nums'] }}>
+                      {bleActive ? blePeers.length + 1 : 0}
+                    </Text>
+                  </View>
+                </View>
+                <Text style={{ fontSize: 11.5, fontWeight: '800', color: bleActive ? theme.primaryText : theme.textMuted, marginTop: 8 }}>
+                  {bleActive
+                    ? blePeers.length === 0
+                      ? '1 locked in (You) · scanning nearby...'
+                      : `${blePeers.length + 1} people locked in nearby`
+                    : 'Detect Peak friends in the same room via offline Bluetooth'}
+                </Text>
+              </View>
+
+              <View style={[styles.inlineRow, { marginTop: 4 }]}>
                 <TextInput
                   value={roomLabel}
                   onChangeText={setRoomLabel}
                   placeholder="Room label (e.g. Library Table 4)"
-                  placeholderTextColor={theme.textMuted}
-                  style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border, flex: 1 }]}
+                  placeholderTextColor={bleActive ? 'rgba(0,0,0,0.45)' : theme.textMuted}
+                  style={[
+                    styles.input,
+                    {
+                      backgroundColor: bleActive ? 'rgba(0,0,0,0.08)' : theme.surfaceAlt,
+                      color: bleActive ? theme.primaryText : theme.text,
+                      borderColor: bleActive ? 'rgba(0,0,0,0.18)' : theme.border,
+                      flex: 1,
+                    },
+                  ]}
                 />
                 <Button
                   title="Create"
@@ -1188,34 +1238,73 @@ export default function FuturisticLabScreen() {
                 />
               </View>
               <Button
-                title={bleActive ? 'Stop Nearby Room' : 'Find Nearby Study Partners'}
+                title={bleActive ? 'Stop Radar Room' : 'Activate Radar Room'}
                 variant={bleActive ? 'danger' : 'secondary'}
                 compact
                 fullWidth
                 style={{ marginTop: 10 }}
-                onPress={() => {
+                onPress={async () => {
                   if (bleActive) {
                     FocusLockNative.stopBleFocusRoom();
                     setBleActive(false);
                     setBlePeers([]);
-                  } else {
-                    const code = db.settings.focusRoomCode || `PK-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
-                    if (!db.settings.focusRoomCode) updateSettings({ focusRoomCode: code });
-                    const ok = FocusLockNative.startBleFocusRoom(code);
-                    if (!ok) {
-                      Alert.alert('Bluetooth Unavailable', 'Enable Bluetooth & Nearby Devices permission on your Android device to discover nearby study partners.');
+                    return;
+                  }
+                  if (Platform.OS === 'web') {
+                    Alert.alert('Android Required', 'Offline Bluetooth Radar Rooms run on the installed Peak Android app.');
+                    return;
+                  }
+                  if (Platform.OS === 'android' && Number(Platform.Version) >= 31) {
+                    try {
+                      const perms = await PermissionsAndroid.requestMultiple([
+                        PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN,
+                        PermissionsAndroid.PERMISSIONS.BLUETOOTH_ADVERTISE,
+                        PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT,
+                      ]);
+                      const granted = Object.values(perms).every(
+                        (v) => v === PermissionsAndroid.RESULTS.GRANTED
+                      );
+                      if (!granted) {
+                        Alert.alert(
+                          'Nearby Devices Permission Needed',
+                          'Allow Nearby Devices / Bluetooth permission in Android Settings so Radar Room can find friends offline.'
+                        );
+                        return;
+                      }
+                    } catch {
+                      Alert.alert('Permission Error', 'Could not request Bluetooth permissions on this device.');
                       return;
                     }
-                    setBleActive(true);
                   }
+                  const code = db.settings.focusRoomCode || `PK-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+                  if (!db.settings.focusRoomCode) updateSettings({ focusRoomCode: code });
+                  const ok = FocusLockNative.startBleFocusRoom(code);
+                  if (!ok) {
+                    Alert.alert('Bluetooth Off', 'Turn on Bluetooth in Android Quick Settings to activate Radar Room.');
+                    return;
+                  }
+                  setBleActive(true);
+                  hapticTap('success');
                 }}
               />
-              {bleActive && (
-                <Text style={{ color: theme.textMuted, fontSize: 10, marginTop: 8, textAlign: 'center' }}>
-                  {blePeers.length === 0
-                    ? 'Searching nearby devices...'
-                    : `${blePeers.length} nearby peer(s): ${blePeers.map((p) => p.code).join(', ')}`}
-                </Text>
+              {bleActive && blePeers.length > 0 && (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10, justifyContent: 'center' }}>
+                  {blePeers.map((p) => (
+                    <View
+                      key={p.code}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 4,
+                        borderRadius: 999,
+                        backgroundColor: 'rgba(0,0,0,0.12)',
+                      }}
+                    >
+                      <Text style={{ fontSize: 10, fontWeight: '900', color: theme.primaryText }}>
+                        ● {p.code}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
               )}
             </Card>
 
