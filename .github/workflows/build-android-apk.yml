@@ -90,3 +90,13 @@ jobs:
             - Commit: `${{ github.sha }}`
           files: Peak-${{ steps.version.outputs.tag }}.apk
           make_latest: true
+
+      - name: Publish Live OTA Update (if EXPO_TOKEN secret is set)
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -n "$EXPO_TOKEN" ]; then
+            npx --yes eas-cli@latest update --branch production --platform android --non-interactive --message "Peak ${{ steps.version.outputs.tag }} (${{ github.sha }})"
+          else
+            echo "Skipping OTA publish (EXPO_TOKEN secret not configured)."
+          fi
