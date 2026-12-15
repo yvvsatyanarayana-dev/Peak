@@ -27,21 +27,21 @@ export const NOTIFICATION_SOUND_OPTIONS: NotificationSoundOption[] = [
     id: 'tuturu',
     label: 'Tuturu Chime',
     subtitle: 'Bright, friendly completion chime',
-    channelId: 'peak-sound-tuturu',
+    channelId: 'peak-sound-tuturu-v2',
     soundFile: 'peak_chime_tuturu.mp3',
   },
   {
     id: 'pulse',
     label: 'Deep Pulse',
     subtitle: 'Calm, rhythmic focus-end pulse',
-    channelId: 'peak-sound-pulse',
+    channelId: 'peak-sound-pulse-v2',
     soundFile: 'peak_chime_pulse.mp3',
   },
   {
     id: 'alert',
     label: 'Summit Alert',
     subtitle: 'Bold trumpet alert so you never miss it',
-    channelId: 'peak-sound-alert',
+    channelId: 'peak-sound-alert-v2',
     soundFile: 'peak_chime_alert.mp3',
   },
 ];
@@ -84,6 +84,14 @@ export async function configureNotifications(): Promise<boolean> {
         }),
       });
       if (Platform.OS === 'android') {
+        // Delete legacy v1 channels (Android 8+ locks a channel's sound forever once created)
+        for (const legacyId of ['peak-sound-tuturu', 'peak-sound-pulse', 'peak-sound-alert']) {
+          try {
+            await Notifications.deleteNotificationChannelAsync(legacyId);
+          } catch {
+            // ignore if absent
+          }
+        }
         for (const opt of NOTIFICATION_SOUND_OPTIONS) {
           await Notifications.setNotificationChannelAsync(opt.channelId, {
             name: opt.id === 'default' ? 'Focus & Timer Alerts' : `Peak · ${opt.label}`,
