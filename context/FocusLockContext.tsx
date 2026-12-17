@@ -18,6 +18,7 @@ import {
   DailyReview,
   DelayedChange,
   DistractionNote,
+  EncryptedVaultItem,
   EnergyLogRecord,
   FlashcardRecord,
   FocusProfile,
@@ -62,6 +63,13 @@ import {
   setActiveNotificationSound,
 } from '@/services/notificationService';
 import { soundEngine, SoundPreset } from '@/services/soundEngine';
+import {
+  evaluateRuleConditions,
+  getRuleActions,
+  ruleRequiresLocation,
+  sortRulesByPriority,
+} from '@/utils/automationEngine';
+import { shiftRemainingDayBlocks } from '@/utils/timetableAnalytics';
 import { getStreakMultiplier } from '@/utils/urgeForecast';
 
 export interface ActiveTimerState {
@@ -226,6 +234,15 @@ interface FocusLockContextValue {
 
   // Section 7: Graduate Student Planner
   addTimetableBlock: (block: Omit<TimetableBlock, 'id' | 'createdAt'>) => void;
+  importTimetableBlocks: (
+    blocks: Omit<TimetableBlock, 'id' | 'createdAt'>[],
+    opts?: { replaceExisting?: boolean }
+  ) => number;
+  toggleTimetableBlockDone: (id: string, dateKey?: string) => void;
+  shiftTodayTimetable: (shiftMin: number) => number;
+  saveTimetablePreset: (name: string) => void;
+  applyTimetablePreset: (presetId: string) => number;
+  deleteTimetablePreset: (presetId: string) => void;
   updateTimetableBlock: (id: string, patch: Partial<TimetableBlock>) => void;
   deleteTimetableBlock: (id: string) => void;
   updateSemesterConfig: (patch: Partial<SemesterConfig>) => void;
@@ -249,6 +266,10 @@ interface FocusLockContextValue {
   addSkillEntry: (name: string, goalMin?: number) => void;
   logSkillMinutes: (id: string, deltaMin: number) => void;
   deleteSkillEntry: (id: string) => void;
+  setVaultVerifierHash: (hash: string | null) => void;
+  upsertEncryptedVaultItem: (item: EncryptedVaultItem) => void;
+  deleteEncryptedVaultItem: (id: string) => void;
+  resetEncryptedVault: () => void;
 
   // Data Backup / Restore / Reset
   restoreSnapshot: (snapshot: FocusDatabaseSnapshot) => Promise<void>;
@@ -292,9 +313,12 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const lastAutoBlockIdRef = useRef<string | null>(null);
   const lastAutoDndRef = useRef<boolean>(false);
   const cachedTtAutoActiveRef = useRef<boolean>(false);
+  const lastNotifiedTtBlockRef = useRef<string | null>(null);
+  const lastPrepNotifiedTtKeyRef = useRef<string | null>(null);
   const autoPausedForSafeAppRef = useRef<boolean>(false);
   const lastBreakCoachMinRef = useRef<number>(0);
   const lastWindDownDateRef = useRef<string>('');
+  const lastNativeSyncJsonRef = useRef<string>('');
   const lastWallSeenRef = useRef<number>(Date.now());
   const calendarBusyActiveRef = useRef<boolean>(false);
   const lastCalendarPollRef = useRef<number>(0);
@@ -395,7 +419,10 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setDb(patched);
       setActiveNotificationSound(patched.settings.notificationSound ?? 'default');
       setHydrated(true);
-      configureNotifications().catch(() => {});
+      // Defer notification channel configuration until after the first UI frame
+      setTimeout(() => {
+        configureNotifications().catch(() => {});
+      }, 120);
     })();
     return () => {
       mounted = false;
@@ -416,9 +443,12 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const activeTimetableBlock = db.timetableBlocks.find(
         (b) => b.autoBlock && b.day === curDay && isTimeWithinWindow(b.startTime, b.endTime, nowDt)
       );
-      const timetableSessionEndMs = activeTimetableBlock
-        ? Date.now() + Math.max(1, parseHHMM(activeTimetableBlock.endTime) - parseHHMM(nowHHMM)) * 60_000
-        : 0;
+      const timetableSessionEndMs = (() => {
+        if (!activeTimetableBlock) return 0;
+        const diffMin = parseHHMM(activeTimetableBlock.endTime) - parseHHMM(nowHHMM);
+        const remMin = diffMin > 0 ? diffMin : diffMin + 1440;
+        return Date.now() + Math.max(1, remMin) * 60_000;
+      })();
       const timerActive = curTimer.isRunning && curTimer.phase === 'focus';
       const todayKeyStr = todayKey(nowDt);
       const todayFocusMinLive = Math.round(
@@ -426,10 +456,33 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           .filter((s) => todayKey(new Date(s.startTime)) === todayKeyStr)
           .reduce((acc, s) => acc + s.elapsedSec, 0) / 60
       );
-      FocusLockNative.syncRules({
+      const todayBlockedCountLive = db.blockEvents.filter(
+        (ev) => todayKey(new Date(ev.timestamp)) === todayKeyStr && !ev.unlocked
+      ).length;
+      const activeProfile = db.settings.activeProfileId
+        ? db.profiles.find((p) => p.id === db.settings.activeProfileId) ?? null
+        : null;
+      const profileAllowOnly = activeProfile?.mode === 'allow_only';
+      const profileItemSet =
+        activeProfile && activeProfile.itemIds.length > 0
+          ? new Set(activeProfile.itemIds)
+          : null;
+      const effectiveBlockedItems = profileItemSet
+        ? db.blockedItems.map((it) =>
+            profileItemSet.has(it.id) ? { ...it, isEnabled: true } : it
+          )
+        : db.blockedItems;
+
+      const nativePayload = {
         isDarkTheme: db.settings.theme === 'dark' || (db.settings.theme === 'system' && systemScheme !== 'light'),
         personalMessage: db.settings.personalMessage ?? '',
-        allowOnlyMode: db.settings.allowOnlyMode,
+        dailyIntentText: db.settings.dailyIntentText ?? '',
+        dailyGoalMinutes: db.settings.dailyGoalMinutes,
+        todayBlockedCount: todayBlockedCountLive,
+        walletBalanceSec: db.settings.walletBalanceSec,
+        allowOnlyMode: db.settings.allowOnlyMode || profileAllowOnly,
+        activeProfileAllowOnly: profileAllowOnly,
+        activeProfileName: activeProfile?.name ?? '',
         newAppAutoBlock: db.settings.newAppAutoBlock,
         autoBlockCategories: db.settings.autoBlockCategories ?? [],
         todayFocusMin: todayFocusMinLive,
@@ -442,8 +495,17 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         batterySaverShieldEnabled: db.settings.batterySaverShieldEnabled,
         sessionActive: timerActive || !!activeTimetableBlock || calendarBusyActiveRef.current,
         sessionEndMs: timerActive ? Date.now() + curTimer.remainingSec * 1000 : timetableSessionEndMs,
-        blockedItems: db.blockedItems,
+        blockedItems: effectiveBlockedItems,
+      };
+      // Skip expensive native bridge IPC + Kotlin rule re-indexing when blocking state is unchanged
+      const syncFingerprint = JSON.stringify({
+        ...nativePayload,
+        sessionEndMs: nativePayload.sessionActive ? Math.floor(nativePayload.sessionEndMs / 60_000) : 0,
       });
+      if (syncFingerprint !== lastNativeSyncJsonRef.current) {
+        lastNativeSyncJsonRef.current = syncFingerprint;
+        FocusLockNative.syncRules(nativePayload);
+      }
     }, 320);
     return () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
@@ -632,15 +694,82 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
       if (now > lastWallSeenRef.current) lastWallSeenRef.current = now;
 
-      // On minute boundaries, sync native rules only if an Auto-Block timetable slot started/ended
+      // On minute boundaries, evaluate active Timetable block -> Prep Reminder, Bindings, Notify, App Block & Auto-Pomodoro
       if (minuteChanged) {
         const dt = new Date(now);
         const dow = dt.getDay();
-        const curBlock = dbRef.current.timetableBlocks.find(
+        const nowMinOfDay = dt.getHours() * 60 + dt.getMinutes();
+        const todayStr = todayKey(dt);
+
+        // Feature #2: Pre-Block Prep Reminder (5m / 10m / 15m before block start)
+        const prepBlock = dbRef.current.timetableBlocks.find((b) => {
+          if (b.day !== dow || !b.prepMinutes || b.prepMinutes <= 0) return false;
+          const startM = parseHHMM(b.startTime);
+          return startM - nowMinOfDay === b.prepMinutes;
+        });
+        if (prepBlock) {
+          const prepKey = `${todayStr}:${prepBlock.id}:${prepBlock.prepMinutes}`;
+          if (lastPrepNotifiedTtKeyRef.current !== prepKey) {
+            lastPrepNotifiedTtKeyRef.current = prepKey;
+            const locSuffix = prepBlock.location ? ` · ${prepBlock.location}` : '';
+            sendInstantNotification(
+              `Up Next in ${prepBlock.prepMinutes}m: ${prepBlock.title}`,
+              `Starts at ${prepBlock.startTime}${locSuffix}`
+            ).catch(() => {});
+          }
+        }
+
+        const curAnyBlock = dbRef.current.timetableBlocks.find(
+          (b) => b.day === dow && isTimeWithinWindow(b.startTime, b.endTime, dt)
+        );
+        const curAutoBlock = dbRef.current.timetableBlocks.find(
           (b) => b.autoBlock && b.day === dow && isTimeWithinWindow(b.startTime, b.endTime, dt)
         );
-        cachedTtAutoActiveRef.current = !!curBlock;
-        const curId = curBlock?.id ?? null;
+        cachedTtAutoActiveRef.current = !!curAutoBlock;
+        const curAnyId = curAnyBlock?.id ?? null;
+        if (curAnyBlock && curAnyId !== lastNotifiedTtBlockRef.current) {
+          lastNotifiedTtBlockRef.current = curAnyId;
+          if (curAnyBlock.notifyStart !== false) {
+            const suffix = curAnyBlock.autoBlock ? ' · App blocking ON' : '';
+            sendInstantNotification(
+              curAnyBlock.title,
+              `${curAnyBlock.startTime}–${curAnyBlock.endTime}${suffix}`
+            ).catch(() => {});
+          }
+          // Feature #5: Per-Block Profile, Auto-DND & Lo-Fi Track Binding
+          if (curAnyBlock.enableDnd && envRef.current.nativeBridgeAvailable) {
+            lastAutoDndRef.current = true;
+            FocusLockNative.setDndEnabled(true);
+          }
+          if (curAnyBlock.soundPreset) {
+            soundEngine.play(curAnyBlock.soundPreset);
+          }
+          if (curAnyBlock.profileId || curAnyBlock.enableDnd) {
+            setDb((prev) => ({
+              ...prev,
+              settings: {
+                ...prev.settings,
+                ...(curAnyBlock.profileId ? { activeProfileId: curAnyBlock.profileId } : {}),
+                ...(curAnyBlock.enableDnd ? { autoDndEnabled: true } : {}),
+              },
+            }));
+          }
+          if (curAnyBlock.autoPomodoro && !timerRef.current.isRunning) {
+            const sMin = parseHHMM(curAnyBlock.startTime);
+            const eMin = parseHHMM(curAnyBlock.endTime);
+            const durMin = ((eMin - sMin + 1440) % 1440) || 25;
+            const usePomodoro = durMin >= 35;
+            startFocusSession({
+              label: curAnyBlock.title,
+              mode: usePomodoro ? 'pomodoro' : 'custom',
+              focusMin: usePomodoro ? 25 : Math.max(5, durMin),
+              breakMin: 5,
+              cyclesTarget: usePomodoro ? Math.max(1, Math.min(4, Math.floor(durMin / 30))) : 1,
+            });
+          }
+        } else if (!curAnyBlock) {
+          lastNotifiedTtBlockRef.current = null;
+        }
 
         // Break Coach (20-20-20 eye rest) during active focus sessions
         const s = dbRef.current.settings;
@@ -717,14 +846,18 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           calendarBusyActiveRef.current = false;
         }
 
-        if (curId !== lastAutoBlockIdRef.current) {
-          lastAutoBlockIdRef.current = curId;
+        const curAutoId = curAutoBlock?.id ?? null;
+        if (curAutoId !== lastAutoBlockIdRef.current) {
+          lastAutoBlockIdRef.current = curAutoId;
           const curTimer = timerRef.current;
           const timerActive = curTimer.isRunning && curTimer.phase === 'focus';
           const nowMinOfDay = dt.getHours() * 60 + dt.getMinutes();
-          const ttEndMs = curBlock
-            ? now + Math.max(1, parseHHMM(curBlock.endTime) - nowMinOfDay) * 60_000
-            : 0;
+          const ttEndMs = (() => {
+            if (!curAutoBlock) return 0;
+            const diffMin = parseHHMM(curAutoBlock.endTime) - nowMinOfDay;
+            const remMin = diffMin > 0 ? diffMin : diffMin + 1440;
+            return now + Math.max(1, remMin) * 60_000;
+          })();
           FocusLockNative.syncRules({
             isDarkTheme:
               dbRef.current.settings.theme === 'dark' ||
@@ -738,7 +871,7 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             inAppBrowserBlock: dbRef.current.settings.inAppBrowserBlock,
             lockdownActive: dbRef.current.settings.lockdownActive,
             batterySaverShieldEnabled: dbRef.current.settings.batterySaverShieldEnabled,
-            sessionActive: timerActive || !!curBlock,
+            sessionActive: timerActive || !!curAutoBlock,
             sessionEndMs: timerActive ? now + curTimer.remainingSec * 1000 : ttEndMs,
             blockedItems: dbRef.current.blockedItems,
           });
@@ -1009,38 +1142,64 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         return { ...prev, activeScheduleId: nextId, activeScheduleName: nextName };
       });
 
-      // Real-time Automation Rule Evaluation (charging, battery threshold, time window)
+      // Real-time Multi-Condition Automation Rule Evaluation (IF -> AND -> THEN, priority-sorted)
       const curEnv = envRef.current;
-      const triggeredRule = currentDb.automationRules.find((r) => {
+      const wifiSsid = curEnv.nativeBridgeAvailable ? FocusLockNative.getCurrentWifiSsid() : null;
+      const evalCtx = {
+        nowDate,
+        isCharging: curEnv.isCharging,
+        batteryLevel: curEnv.batteryLevel,
+        wifiSsid: wifiSsid || null,
+      };
+      const sortedRules = sortRulesByPriority(currentDb.automationRules);
+      const triggeredRule = sortedRules.find((r) => {
         if (!r.enabled) return false;
         if (r.lastTriggeredAt && now - r.lastTriggeredAt < 5 * 60 * 1000) return false;
-        if (r.triggerType === 'charging') return curEnv.isCharging;
-        if (r.triggerType === 'battery' && curEnv.batteryLevel !== null) {
-          const pct = Math.round(curEnv.batteryLevel * 100);
-          const threshold = parseInt(r.triggerValue.replace(/[^0-9]/g, ''), 10);
-          return !Number.isNaN(threshold) && threshold > 0 && pct <= threshold;
-        }
-        if (r.triggerType === 'time' && r.triggerValue.includes('-')) {
-          const [start, end] = r.triggerValue.split('-').map((v) => v.trim());
-          return start && end ? isTimeWithinWindow(start, end, nowDate) : false;
-        }
-        if (r.triggerType === 'wifi' && curEnv.nativeBridgeAvailable) {
-          const currentSsid = FocusLockNative.getCurrentWifiSsid();
-          return (
-            !!currentSsid &&
-            currentSsid.toLowerCase() === r.triggerValue.trim().toLowerCase()
-          );
-        }
-        return false;
+        // Rules with GPS conditions are evaluated in the GPS watcher below.
+        if (ruleRequiresLocation(r)) return false;
+        return evaluateRuleConditions(r, evalCtx);
       });
-      if (triggeredRule && currentDb.settings.activeProfileId !== triggeredRule.profileId) {
-        setDb((prev) => ({
-          ...prev,
-          settings: { ...prev.settings, activeProfileId: triggeredRule.profileId },
-          automationRules: prev.automationRules.map((r) =>
-            r.id === triggeredRule.id ? { ...r, lastTriggeredAt: now } : r
-          ),
-        }));
+      if (triggeredRule) {
+        const actions = getRuleActions(triggeredRule);
+        const alreadyActive =
+          currentDb.settings.activeProfileId === actions.profileId &&
+          (!actions.startLockdownMinutes ||
+            (currentDb.settings.lockdownActive &&
+              (currentDb.settings.lockdownUntil ?? 0) > now + 60_000)) &&
+          (!actions.enableDnd || currentDb.settings.autoDndEnabled) &&
+          (!actions.soundPreset || soundEngine.getPreset() === actions.soundPreset);
+        if (!alreadyActive) {
+          if (actions.enableDnd && curEnv.nativeBridgeAvailable) {
+            lastAutoDndRef.current = true;
+            FocusLockNative.setDndEnabled(true);
+          }
+          if (actions.soundPreset) {
+            soundEngine.play(actions.soundPreset);
+          }
+          setDb((prev) => {
+            const nextLockdownUntil =
+              actions.startLockdownMinutes && actions.startLockdownMinutes > 0
+                ? Math.max(
+                    prev.settings.lockdownUntil ?? 0,
+                    now + actions.startLockdownMinutes * 60_000
+                  )
+                : prev.settings.lockdownUntil;
+            return {
+              ...prev,
+              settings: {
+                ...prev.settings,
+                activeProfileId: actions.profileId,
+                ...(actions.enableDnd ? { autoDndEnabled: true } : {}),
+                ...(actions.startLockdownMinutes && actions.startLockdownMinutes > 0
+                  ? { lockdownActive: true, lockdownUntil: nextLockdownUntil }
+                  : {}),
+              },
+              automationRules: prev.automationRules.map((r) =>
+                r.id === triggeredRule.id ? { ...r, lastTriggeredAt: now } : r
+              ),
+            };
+          });
+        }
       }
 
       // Real-time Exam Countdown Auto-Tightening
@@ -1076,8 +1235,8 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         geoBattPct <= (dbRef.current.settings.batterySaverThresholdPct ?? 20)
           ? 300_000
           : 180_000;
-      const locRules = currentDb.automationRules.filter(
-        (r) => r.enabled && r.triggerType === 'location' && r.latitude !== null && r.longitude !== null
+      const locRules = sortedRules.filter(
+        (r) => r.enabled && ruleRequiresLocation(r)
       );
       if (locRules.length > 0 && Platform.OS !== 'web' && now - lastGeoPollRef.current >= geoIntervalMs) {
         lastGeoPollRef.current = now;
@@ -1087,23 +1246,64 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             const perm = await Location.getForegroundPermissionsAsync();
             if (perm.status !== 'granted') return;
             const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+            const latestEnv = envRef.current;
+            const geoWifiSsid = latestEnv.nativeBridgeAvailable
+              ? FocusLockNative.getCurrentWifiSsid()
+              : null;
+            const geoEvalCtx = {
+              nowDate: new Date(),
+              isCharging: latestEnv.isCharging,
+              batteryLevel: latestEnv.batteryLevel,
+              wifiSsid: geoWifiSsid || null,
+              gps: { latitude: pos.coords.latitude, longitude: pos.coords.longitude },
+            };
             const matchedGeo = locRules.find((r) => {
-              const dist = haversineMeters(
-                pos.coords.latitude,
-                pos.coords.longitude,
-                r.latitude as number,
-                r.longitude as number
-              );
-              return dist <= r.radiusMeters;
+              if (r.lastTriggeredAt && Date.now() - r.lastTriggeredAt < 5 * 60 * 1000) return false;
+              return evaluateRuleConditions(r, geoEvalCtx);
             });
-            if (matchedGeo && dbRef.current.settings.activeProfileId !== matchedGeo.profileId) {
-              setDb((prev) => ({
-                ...prev,
-                settings: { ...prev.settings, activeProfileId: matchedGeo.profileId },
-                automationRules: prev.automationRules.map((r) =>
-                  r.id === matchedGeo.id ? { ...r, lastTriggeredAt: Date.now() } : r
-                ),
-              }));
+            if (matchedGeo) {
+              const actions = getRuleActions(matchedGeo);
+              const snap = dbRef.current;
+              const nowTs = Date.now();
+              const alreadyActive =
+                snap.settings.activeProfileId === actions.profileId &&
+                (!actions.startLockdownMinutes ||
+                  (snap.settings.lockdownActive &&
+                    (snap.settings.lockdownUntil ?? 0) > nowTs + 60_000)) &&
+                (!actions.enableDnd || snap.settings.autoDndEnabled) &&
+                (!actions.soundPreset || soundEngine.getPreset() === actions.soundPreset);
+              if (!alreadyActive) {
+                if (actions.enableDnd && latestEnv.nativeBridgeAvailable) {
+                  lastAutoDndRef.current = true;
+                  FocusLockNative.setDndEnabled(true);
+                }
+                if (actions.soundPreset) {
+                  soundEngine.play(actions.soundPreset);
+                }
+                setDb((prev) => {
+                  const nextLockdownUntil =
+                    actions.startLockdownMinutes && actions.startLockdownMinutes > 0
+                      ? Math.max(
+                          prev.settings.lockdownUntil ?? 0,
+                          nowTs + actions.startLockdownMinutes * 60_000
+                        )
+                      : prev.settings.lockdownUntil;
+                  return {
+                    ...prev,
+                    settings: {
+                      ...prev.settings,
+                      activeProfileId: actions.profileId,
+                      ...(actions.enableDnd ? { autoDndEnabled: true } : {}),
+                      ...(actions.startLockdownMinutes && actions.startLockdownMinutes > 0
+                        ? { lockdownActive: true, lockdownUntil: nextLockdownUntil }
+                        : {}),
+                    },
+                    automationRules: prev.automationRules.map((r) =>
+                      r.id === matchedGeo.id ? { ...r, lastTriggeredAt: nowTs } : r
+                    ),
+                  };
+                });
+              }
             }
           } catch {
             // non-fatal GPS read guard
@@ -1127,16 +1327,37 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           const usageMap = new Map(usageRows.map((u) => [u.packageName, Math.round(u.totalTimeMs / 1000)]));
           setDb((prev) => {
             let changed = false;
+            let walletDrainSec = 0;
             const nextItems = prev.blockedItems.map((it) => {
               if (it.type !== 'app') return it;
               const liveSec = usageMap.get(it.identifier);
               if (liveSec !== undefined && liveSec !== it.usedTodaySec) {
                 changed = true;
+                const delta = liveSec - it.usedTodaySec;
+                if (
+                  delta > 0 &&
+                  delta <= 300 &&
+                  it.isEnabled &&
+                  !it.isWhitelisted &&
+                  prev.settings.walletBalanceSec > 0 &&
+                  ((it.tempUnlockUntil && it.tempUnlockUntil > now) || it.dailyLimitMin > 0)
+                ) {
+                  walletDrainSec += delta;
+                }
                 return { ...it, usedTodaySec: liveSec };
               }
               return it;
             });
-            return changed ? { ...prev, blockedItems: nextItems } : prev;
+            if (!changed) return prev;
+            if (walletDrainSec > 0 && prev.settings.walletBalanceSec > 0) {
+              const nextWallet = Math.max(0, prev.settings.walletBalanceSec - walletDrainSec);
+              return {
+                ...prev,
+                settings: { ...prev.settings, walletBalanceSec: nextWallet },
+                blockedItems: nextItems,
+              };
+            }
+            return { ...prev, blockedItems: nextItems };
           });
         }
       }
@@ -1147,10 +1368,51 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const theme = useMemo<FocusTheme>(() => {
     const mode = db.settings.theme;
-    if (mode === 'light') return LightTheme;
-    if (mode === 'dark') return DarkTheme;
-    return systemScheme === 'light' ? LightTheme : DarkTheme;
-  }, [db.settings.theme, systemScheme]);
+    const base =
+      mode === 'light'
+        ? LightTheme
+        : mode === 'dark'
+        ? DarkTheme
+        : systemScheme === 'light'
+        ? LightTheme
+        : DarkTheme;
+    const preset = db.settings.accentPreset ?? 'white';
+    if (preset === 'white') return base;
+    if (preset === 'emerald') {
+      return {
+        ...base,
+        primary: '#10B981',
+        primaryText: '#04120C',
+        primarySoft: 'rgba(16,185,129,0.14)',
+        accent: '#34D399',
+      };
+    }
+    if (preset === 'cyan') {
+      return {
+        ...base,
+        primary: '#38BDF8',
+        primaryText: '#04111A',
+        primarySoft: 'rgba(56,189,248,0.14)',
+        accent: '#7DD3FC',
+      };
+    }
+    if (preset === 'amber') {
+      return {
+        ...base,
+        primary: '#F59E0B',
+        primaryText: '#170F02',
+        primarySoft: 'rgba(245,158,11,0.15)',
+        accent: '#FBBF24',
+      };
+    }
+    return {
+      ...base,
+      primary: '#EF4444',
+      primaryText: '#FFFFFF',
+      primarySoft: 'rgba(239,68,68,0.15)',
+      accent: '#F87171',
+    };
+  }, [db.settings.theme, db.settings.accentPreset, systemScheme]);
 
   // Actions
   const updateSettings = useCallback((patch: Partial<SettingsRecord>) => {
@@ -1425,8 +1687,16 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, []);
 
   const addAutomationRule = useCallback((rule: Omit<AutomationRule, 'id' | 'createdAt' | 'lastTriggeredAt'>) => {
+    const primaryCond = rule.conditions && rule.conditions.length > 0 ? rule.conditions[0] : null;
     const entry: AutomationRule = {
       ...rule,
+      triggerType: primaryCond ? primaryCond.type : rule.triggerType,
+      triggerValue: primaryCond ? primaryCond.value : rule.triggerValue,
+      latitude: primaryCond?.latitude ?? rule.latitude,
+      longitude: primaryCond?.longitude ?? rule.longitude,
+      radiusMeters: primaryCond?.radiusMeters ?? rule.radiusMeters,
+      profileId: rule.actions?.profileId || rule.profileId,
+      priority: rule.priority ?? 'normal',
       id: generateId('rule'),
       lastTriggeredAt: null,
       createdAt: Date.now(),
@@ -2196,6 +2466,107 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     hapticTap('light');
   }, [hapticTap]);
 
+  const importTimetableBlocks = useCallback(
+    (
+      blocks: Omit<TimetableBlock, 'id' | 'createdAt'>[],
+      opts?: { replaceExisting?: boolean }
+    ): number => {
+      if (blocks.length === 0) return 0;
+      const nowTs = Date.now();
+      const entries: TimetableBlock[] = blocks.map((b, idx) => ({
+        ...b,
+        id: `${generateId('tt')}_${idx}`,
+        createdAt: nowTs + idx,
+      }));
+      setDb((prev) => {
+        const base = opts?.replaceExisting ? [] : prev.timetableBlocks;
+        const existingKeys = new Set(
+          base.map((x) => `${x.day}|${x.startTime}|${x.endTime}|${x.title.toLowerCase()}`)
+        );
+        const deduped = entries.filter(
+          (x) => !existingKeys.has(`${x.day}|${x.startTime}|${x.endTime}|${x.title.toLowerCase()}`)
+        );
+        return { ...prev, timetableBlocks: [...base, ...deduped] };
+      });
+      hapticTap('success');
+      return entries.length;
+    },
+    [hapticTap]
+  );
+
+  const toggleTimetableBlockDone = useCallback((id: string, dateKey?: string) => {
+    const key = dateKey || todayKey(new Date());
+    setDb((prev) => ({
+      ...prev,
+      timetableBlocks: prev.timetableBlocks.map((b) => {
+        if (b.id !== id) return b;
+        const list = b.completedDates ?? [];
+        const has = list.includes(key);
+        return {
+          ...b,
+          completedDates: has ? list.filter((d) => d !== key) : [...list, key],
+        };
+      }),
+    }));
+  }, []);
+
+  const shiftTodayTimetable = useCallback((shiftMin: number): number => {
+    const dt = new Date();
+    const dow = dt.getDay();
+    const nowMin = dt.getHours() * 60 + dt.getMinutes();
+    const todayStr = todayKey(dt);
+    const { nextBlocks, shiftedCount } = shiftRemainingDayBlocks(
+      dbRef.current.timetableBlocks,
+      dow,
+      shiftMin,
+      nowMin,
+      todayStr
+    );
+    if (shiftedCount > 0) {
+      setDb((prev) => ({ ...prev, timetableBlocks: nextBlocks }));
+      hapticTap('success');
+    }
+    return shiftedCount;
+  }, [hapticTap]);
+
+  const saveTimetablePreset = useCallback((name: string) => {
+    const clean = name.trim();
+    if (!clean) return;
+    const nowTs = Date.now();
+    const snapshotBlocks = dbRef.current.timetableBlocks.map(({ id: _id, createdAt: _c, completedDates: _d, ...rest }) => rest);
+    setDb((prev) => {
+      const existing = prev.timetablePresets ?? [];
+      const found = existing.find((p) => p.name.toLowerCase() === clean.toLowerCase());
+      const next = found
+        ? existing.map((p) => (p.id === found.id ? { ...p, blocks: snapshotBlocks, updatedAt: nowTs } : p))
+        : [{ id: generateId('ttpreset'), name: clean, blocks: snapshotBlocks, updatedAt: nowTs }, ...existing];
+      return { ...prev, timetablePresets: next };
+    });
+    hapticTap('success');
+  }, [hapticTap]);
+
+  const applyTimetablePreset = useCallback((presetId: string): number => {
+    const preset = (dbRef.current.timetablePresets ?? []).find((p) => p.id === presetId);
+    if (!preset) return 0;
+    const nowTs = Date.now();
+    const rebuilt = preset.blocks.map((b, idx) => ({
+      ...b,
+      id: `${generateId('tt')}_${idx}`,
+      createdAt: nowTs + idx,
+    }));
+    setDb((prev) => ({ ...prev, timetableBlocks: rebuilt }));
+    hapticTap('success');
+    return rebuilt.length;
+  }, [hapticTap]);
+
+  const deleteTimetablePreset = useCallback((presetId: string) => {
+    setDb((prev) => ({
+      ...prev,
+      timetablePresets: (prev.timetablePresets ?? []).filter((p) => p.id !== presetId),
+    }));
+    hapticTap('light');
+  }, [hapticTap]);
+
   const updateTimetableBlock = useCallback((id: string, patch: Partial<TimetableBlock>) => {
     setDb((prev) => ({
       ...prev,
@@ -2436,6 +2807,37 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setDb((prev) => ({ ...prev, skills: prev.skills.filter((s) => s.id !== id) }));
   }, []);
 
+  const setVaultVerifierHash = useCallback((hash: string | null) => {
+    setDb((prev) => ({ ...prev, vaultVerifierHash: hash }));
+  }, []);
+
+  const upsertEncryptedVaultItem = useCallback((item: EncryptedVaultItem) => {
+    setDb((prev) => {
+      const existing = prev.encryptedVaultItems ?? [];
+      const idx = existing.findIndex((x) => x.id === item.id);
+      const next =
+        idx >= 0
+          ? existing.map((x, i) => (i === idx ? item : x))
+          : [item, ...existing];
+      return { ...prev, encryptedVaultItems: next };
+    });
+  }, []);
+
+  const deleteEncryptedVaultItem = useCallback((id: string) => {
+    setDb((prev) => ({
+      ...prev,
+      encryptedVaultItems: (prev.encryptedVaultItems ?? []).filter((x) => x.id !== id),
+    }));
+  }, []);
+
+  const resetEncryptedVault = useCallback(() => {
+    setDb((prev) => ({
+      ...prev,
+      vaultVerifierHash: null,
+      encryptedVaultItems: [],
+    }));
+  }, []);
+
   const value = useMemo<FocusLockContextValue>(
     () => ({
       hydrated,
@@ -2514,6 +2916,12 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       incrementScrollEvents,
       startTwoMinuteFocus,
       addTimetableBlock,
+      importTimetableBlocks,
+      toggleTimetableBlockDone,
+      shiftTodayTimetable,
+      saveTimetablePreset,
+      applyTimetablePreset,
+      deleteTimetablePreset,
       updateTimetableBlock,
       deleteTimetableBlock,
       updateSemesterConfig,
@@ -2537,6 +2945,10 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       addSkillEntry,
       logSkillMinutes,
       deleteSkillEntry,
+      setVaultVerifierHash,
+      upsertEncryptedVaultItem,
+      deleteEncryptedVaultItem,
+      resetEncryptedVault,
       restoreSnapshot,
       resetAllData,
     }),
@@ -2617,6 +3029,12 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       incrementScrollEvents,
       startTwoMinuteFocus,
       addTimetableBlock,
+      importTimetableBlocks,
+      toggleTimetableBlockDone,
+      shiftTodayTimetable,
+      saveTimetablePreset,
+      applyTimetablePreset,
+      deleteTimetablePreset,
       updateTimetableBlock,
       deleteTimetableBlock,
       updateSemesterConfig,
@@ -2640,6 +3058,10 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       addSkillEntry,
       logSkillMinutes,
       deleteSkillEntry,
+      setVaultVerifierHash,
+      upsertEncryptedVaultItem,
+      deleteEncryptedVaultItem,
+      resetEncryptedVault,
       restoreSnapshot,
       resetAllData,
     ]

@@ -115,14 +115,14 @@ const styles = StyleSheet.create({
   iconBox: {
     width: 34,
     height: 34,
-    borderRadius: Radius.sm,
+    borderRadius: 11,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   meta: { flex: 1 },
-  title: { fontSize: 14, fontWeight: '600', letterSpacing: -0.1 },
-  subtitle: { fontSize: 11, marginTop: 2, lineHeight: 15 },
+  title: { fontSize: 14, fontWeight: '700', letterSpacing: -0.15 },
+  subtitle: { fontSize: 11.5, marginTop: 2, lineHeight: 15.5 },
   track: {
     width: 44,
     height: 26,

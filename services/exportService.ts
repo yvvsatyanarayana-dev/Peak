@@ -227,3 +227,49 @@ export async function pickTextFile(): Promise<string | null> {
   const FileSystem = await import('expo-file-system/legacy');
   return FileSystem.readAsStringAsync(asset.uri, { encoding: FileSystem.EncodingType.UTF8 });
 }
+
+export async function pickTimetableFile(): Promise<{ name: string; content: string } | null> {
+  const DocumentPicker = await import('expo-document-picker');
+  const result = await DocumentPicker.getDocumentAsync({
+    type: ['text/markdown', 'text/calendar', 'text/plain', 'application/pdf', '*/*'],
+    copyToCacheDirectory: true,
+  });
+  if (result.canceled || !result.assets?.[0]) return null;
+  const asset = result.assets[0];
+  const name = asset.name || 'timetable.md';
+  if (Platform.OS === 'web') {
+    const res = await fetch(asset.uri);
+    const buf = await res.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    if (name.toLowerCase().endsWith('.pdf')) {
+      let raw = '';
+      for (let i = 0; i < bytes.length; i++) raw += String.fromCharCode(bytes[i]);
+      return { name, content: raw };
+    }
+    return { name, content: new TextDecoder('utf-8').decode(bytes) };
+  }
+  const FileSystem = await import('expo-file-system/legacy');
+  if (name.toLowerCase().endsWith('.pdf')) {
+    const b64 = await FileSystem.readAsStringAsync(asset.uri, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    const clean = b64.replace(/[^A-Za-z0-9+/=]/g, '');
+    let raw = '';
+    for (let i = 0; i < clean.length; i += 4) {
+      const a = chars.indexOf(clean[i]);
+      const b = chars.indexOf(clean[i + 1]);
+      const c = clean[i + 2] === '=' ? -1 : chars.indexOf(clean[i + 2]);
+      const d = clean[i + 3] === '=' ? -1 : chars.indexOf(clean[i + 3]);
+      const triple = (a << 18) | (b << 12) | ((c < 0 ? 0 : c) << 6) | (d < 0 ? 0 : d);
+      raw += String.fromCharCode((triple >> 16) & 255);
+      if (c >= 0) raw += String.fromCharCode((triple >> 8) & 255);
+      if (d >= 0) raw += String.fromCharCode(triple & 255);
+    }
+    return { name, content: raw };
+  }
+  const content = await FileSystem.readAsStringAsync(asset.uri, {
+    encoding: FileSystem.EncodingType.UTF8,
+  });
+  return { name, content };
+}

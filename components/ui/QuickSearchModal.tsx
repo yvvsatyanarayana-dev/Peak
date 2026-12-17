@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Modal,
   Platform,
@@ -15,6 +15,7 @@ import {
   BarChart3,
   CalendarClock,
   Headphones,
+  Lock,
   Play,
   Search,
   Settings,
@@ -61,6 +62,28 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = React.memo(
     const { theme, startFocusSession, startQuickBlock, hapticTap } = useFocusLock();
     const [query, setQuery] = useState('');
     const [category, setCategory] = useState<SearchCategory>('all');
+    const [listReady, setListReady] = useState(false);
+    const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+
+    const focusInputNow = () => {
+      inputRef.current?.focus();
+    };
+
+    useEffect(() => {
+      if (!visible) {
+        setListReady(false);
+        return;
+      }
+      const raf = requestAnimationFrame(() => {
+        focusInputNow();
+        setListReady(true);
+      });
+      const t = setTimeout(focusInputNow, 45);
+      return () => {
+        cancelAnimationFrame(raf);
+        clearTimeout(t);
+      };
+    }, [visible]);
 
     const entries = useMemo<SearchEntry[]>(
       () => [
@@ -132,6 +155,15 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = React.memo(
           keywords: 'notifications held vault silent alerts',
           Icon: ShieldBan,
           route: '/(tabs)/block?tab=notifications',
+        },
+        {
+          id: 'pro_encrypted_vault',
+          title: 'Private Vault',
+          subtitle: 'Zero-knowledge encrypted notes',
+          category: 'pro',
+          keywords: 'vault encrypted zero knowledge password secret key notes journal offline',
+          Icon: Lock,
+          route: '/vault',
         },
         {
           id: 'blk_screen',
@@ -263,7 +295,14 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = React.memo(
     };
 
     return (
-      <Modal visible={visible} animationType="fade" transparent onRequestClose={handleClose}>
+      <Modal
+        visible={visible}
+        animationType="none"
+        statusBarTranslucent
+        transparent
+        onShow={focusInputNow}
+        onRequestClose={handleClose}
+      >
         <View style={styles.backdrop}>
           <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
           <SafeAreaView style={styles.sheetWrap} pointerEvents="box-none">
@@ -280,6 +319,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = React.memo(
               <View style={[styles.inputRow, { borderBottomColor: theme.border }]}>
                 <Search size={17} color={theme.textMuted} />
                 <TextInput
+                  ref={inputRef}
                   autoFocus
                   value={query}
                   onChangeText={setQuery}
@@ -339,14 +379,15 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = React.memo(
                 })}
               </View>
 
-              {/* 2-Column Bento Command Grid */}
+              {/* 2-Column Bento Command Grid (deferred 1 frame so keyboard opens first) */}
               <ScrollView
                 style={{ maxHeight: 380 }}
                 keyboardShouldPersistTaps="handled"
                 showsVerticalScrollIndicator={false}
+                removeClippedSubviews={Platform.OS === 'android'}
                 contentContainerStyle={styles.gridContent}
               >
-                {filtered.length === 0 ? (
+                {!listReady ? null : filtered.length === 0 ? (
                   <Text style={[styles.empty, { color: theme.textMuted }]}>
                     No match for “{query}”
                   </Text>

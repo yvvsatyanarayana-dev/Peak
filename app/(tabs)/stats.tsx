@@ -35,6 +35,7 @@ import { TimeThiefCard } from '@/components/ui/TimeThiefCard';
 import { SeismographCard } from '@/components/ui/SeismographCard';
 import { BlackBoxCard } from '@/components/ui/BlackBoxCard';
 import { GhostStreakCard } from '@/components/ui/GhostStreakCard';
+import { DistractionGraphCard } from '@/components/ui/DistractionGraphCard';
 import { PeakWrappedModal } from '@/components/ui/PeakWrappedModal';
 import { computeFatigueReport } from '@/utils/flowIntelligence';
 import { BADGE_DEFINITIONS } from '@/constants/catalog';
@@ -64,8 +65,9 @@ export default function StatsScreen() {
   // charts (including 364-day heatmap) and query PackageManager/UsageStats without blocking.
   useEffect(() => {
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
     const raf = requestAnimationFrame(() => {
-      const timer = setTimeout(() => {
+      timer = setTimeout(() => {
         if (cancelled) return;
         setShowAllCharts(true);
         const raw = FocusLockNative.getUsageStatsToday();
@@ -85,11 +87,11 @@ export default function StatsScreen() {
             }))
         );
       }, 0);
-      return () => clearTimeout(timer);
     });
     return () => {
       cancelled = true;
       cancelAnimationFrame(raf);
+      if (timer) clearTimeout(timer);
     };
   }, []);
 
@@ -659,6 +661,10 @@ export default function StatsScreen() {
             <CumulativeFocusChart data={stats.weeklyDays} />
           </Card>
         </View>
+
+        {/* On-Device Distraction Graph */}
+        <SectionHeader title="Distraction Graph" />
+        <DistractionGraphCard />
 
         {/* 5-Axis Discipline Radar & 28-Day Focus Velocity Matrix */}
         <SectionHeader title="Discipline Radar & 28-Day Velocity" />

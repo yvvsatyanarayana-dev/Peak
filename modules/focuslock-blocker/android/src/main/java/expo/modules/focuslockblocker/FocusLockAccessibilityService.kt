@@ -171,7 +171,10 @@ class FocusLockAccessibilityService : AccessibilityService() {
       }
     }
 
-    // 1. Whole-app check (plus split-screen multi-window scan ONLY on real window switches)
+    // 1. Fast-path: if this app is already blocked and this isn't a window switch, skip redundant evaluation
+    if (lastBlockedPkg == pkg && !isWindowChange) return
+
+    // Whole-app check (plus split-screen multi-window scan ONLY on real window switches)
     val eval = FocusLockRuleEngine.evaluateApp(this, pkg)
     if (eval.blocked) {
       FocusLockOverlayManager.hideTempCountdown(this)
@@ -219,10 +222,10 @@ class FocusLockAccessibilityService : AccessibilityService() {
     }
 
     // Battery Saver: skip expensive rootInActiveWindow IPC completely unless this event actually needs DOM inspection
-    val clsLower = event.className?.toString()?.lowercase() ?: ""
-    val isInAppWebView =
-      rulesObj.optBoolean("inAppBrowserBlock", false) &&
-        (clsLower.contains("webview") || clsLower.contains("customtab"))
+    val isInAppWebView = if (rulesObj.optBoolean("inAppBrowserBlock", false)) {
+      val clsLower = event.className?.toString()?.lowercase() ?: ""
+      clsLower.contains("webview") || clsLower.contains("customtab")
+    } else false
     val isBrowser = browsers.contains(pkg)
     val shouldBlockReels = !isScroll && FocusLockRuleEngine.shouldBlockSection(this, pkg, "reels")
     val shouldBlockExplore = !isScroll && FocusLockRuleEngine.shouldBlockSection(this, pkg, "explore")

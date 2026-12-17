@@ -15,9 +15,10 @@ export const UrgeForecastCard: React.FC = React.memo(function UrgeForecastCard()
     () => computeUrgeForecast(db.blockEvents),
     [db.blockEvents]
   );
+  const streakCurrent = db.streak.current;
   const multiplier = useMemo(
-    () => getStreakMultiplier(db.streak.current),
-    [db.streak.current]
+    () => getStreakMultiplier(streakCurrent),
+    [streakCurrent]
   );
   const debtMin = Math.max(0, Math.round(db.settings.focusDebtMin ?? 0));
   const maxBar = Math.max(1, forecast.peakHourCount);

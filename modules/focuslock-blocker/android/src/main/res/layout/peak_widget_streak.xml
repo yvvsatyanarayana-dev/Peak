@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/streak_widget_root"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:orientation="vertical"
+  android:gravity="center_vertical"
+  android:padding="14dp"
+  android:background="@drawable/peak_widget_card_bg">
+
+  <TextView
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:text="STREAK"
+    android:textColor="#8E8E98"
+    android:textSize="9sp"
+    android:textStyle="bold"
+    android:letterSpacing="0.16" />
+
+  <TextView
+    android:id="@+id/streak_value"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:text="0d"
+    android:textColor="#FAFAFA"
+    android:textSize="32sp"
+    android:textStyle="bold"
+    android:layout_marginTop="2dp" />
+
+  <TextView
+    android:id="@+id/streak_goal_text"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:text="0 / 120m today"
+    android:textColor="#C4C4CC"
+    android:textSize="11sp"
+    android:layout_marginTop="6dp" />
+
+  <ProgressBar
+    android:id="@+id/streak_progress"
+    style="?android:attr/progressBarStyleHorizontal"
+    android:layout_width="match_parent"
+    android:layout_height="6dp"
+    android:layout_marginTop="6dp"
+    android:max="100"
+    android:progress="0"
+    android:progressDrawable="@drawable/peak_widget_progress" />
+
+</LinearLayout>

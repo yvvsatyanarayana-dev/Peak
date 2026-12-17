@@ -6,15 +6,20 @@ export interface SQLiteDbLike {
 
 const DB_NAME = 'focuslock_offline.db';
 let sqliteDb: SQLiteDbLike | null = null;
+let sqliteInitPromise: Promise<SQLiteDbLike | null> | null = null;
 
 export async function getNativeSqliteDb(): Promise<SQLiteDbLike | null> {
   if (sqliteDb) return sqliteDb;
-  try {
-    const SQLite = await import('expo-sqlite');
-    const db = (await SQLite.openDatabaseAsync(DB_NAME)) as SQLiteDbLike;
-    await db.execAsync(`
-      PRAGMA journal_mode = WAL;
-      CREATE TABLE IF NOT EXISTS kv_store (
+  if (sqliteInitPromise) return sqliteInitPromise;
+  sqliteInitPromise = (async () => {
+    try {
+      const SQLite = await import('expo-sqlite');
+      const db = (await SQLite.openDatabaseAsync(DB_NAME)) as SQLiteDbLike;
+      await db.execAsync(`
+        PRAGMA journal_mode = WAL;
+        PRAGMA synchronous = NORMAL;
+        PRAGMA temp_store = MEMORY;
+        CREATE TABLE IF NOT EXISTS kv_store (
         key TEXT PRIMARY KEY NOT NULL,
         value TEXT NOT NULL,
         updated_at INTEGER NOT NULL
@@ -62,9 +67,12 @@ export async function getNativeSqliteDb(): Promise<SQLiteDbLike | null> {
         data TEXT NOT NULL
       );
     `);
-    sqliteDb = db;
-    return db;
-  } catch {
-    return null;
-  }
+      sqliteDb = db;
+      return db;
+    } catch {
+      sqliteInitPromise = null;
+      return null;
+    }
+  })();
+  return sqliteInitPromise;
 }

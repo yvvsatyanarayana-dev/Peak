@@ -21,6 +21,7 @@ import {
   Check,
   DatabaseBackup,
   KeyRound,
+  Lock,
   Moon,
   ShieldCheck,
   Smartphone,
@@ -351,6 +352,54 @@ export default function SettingsScreen() {
                   <Icon size={15} color={active ? theme.primaryText : theme.textMuted} />
                   <Text style={{ fontSize: 12, fontWeight: '800', color: active ? theme.primaryText : theme.textSecondary }}>
                     {opt.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Text style={[styles.lbl, { color: theme.textMuted, marginTop: 12 }]}>
+            Accent Tint
+          </Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
+            {([
+              { id: 'white', label: 'Pure', swatch: theme.isDark ? '#FAFAFA' : '#09090B' },
+              { id: 'emerald', label: 'Emerald', swatch: '#10B981' },
+              { id: 'cyan', label: 'Ice', swatch: '#38BDF8' },
+              { id: 'amber', label: 'Amber', swatch: '#F59E0B' },
+              { id: 'crimson', label: 'Crimson', swatch: '#EF4444' },
+            ] as const).map((acc) => {
+              const active = (db.settings.accentPreset ?? 'white') === acc.id;
+              return (
+                <Pressable
+                  key={acc.id}
+                  onPress={() => {
+                    hapticTap('light');
+                    updateSettings({ accentPreset: acc.id });
+                  }}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 6,
+                    paddingHorizontal: 10,
+                    paddingVertical: 7,
+                    borderRadius: 999,
+                    borderWidth: 1,
+                    backgroundColor: active ? theme.primary : theme.surfaceAlt,
+                    borderColor: active ? theme.primary : theme.border,
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: 4,
+                      backgroundColor: acc.swatch,
+                      borderWidth: 1,
+                      borderColor: 'rgba(128,128,128,0.4)',
+                    }}
+                  />
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: active ? theme.primaryText : theme.textSecondary }}>
+                    {acc.label}
                   </Text>
                 </Pressable>
               );
@@ -720,6 +769,15 @@ export default function SettingsScreen() {
               style={{ flex: 1 }}
             />
           </View>
+          <Button
+            title={`Open Private Vault${(db.encryptedVaultItems?.length ?? 0) > 0 ? ` (${db.encryptedVaultItems.length})` : ''}`}
+            variant="secondary"
+            compact
+            fullWidth
+            icon={<Lock size={14} color={theme.text} />}
+            onPress={() => router.push('/vault' as never)}
+            style={{ marginTop: 10 }}
+          />
         </Card>
 
         {/* Android Native & Uninstall Protection */}

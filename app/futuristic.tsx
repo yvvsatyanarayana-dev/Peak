@@ -7,6 +7,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -51,6 +52,11 @@ import {
 } from '@/components/ui/FuturisticVisuals';
 import { FocusLockNative } from '@/modules/focuslock-blocker/src';
 import { Radius, Spacing } from '@/constants/theme';
+import {
+  decodeStudySyncPacket,
+  encodeStudySyncPacket,
+  StudySyncPacket,
+} from '@/utils/p2pStudySync';
 import { formatClock, todayKey } from '@/utils/time';
 
 type LabTab = 'sensors' | 'mind' | 'climb' | 'ritual';
@@ -134,10 +140,13 @@ export default function FuturisticLabScreen() {
   const [top2, setTop2] = useState('');
   const [top3, setTop3] = useState('');
 
-  // Focus Room & BLE Nearby
+  // Focus Room & BLE Nearby + Offline P2P Sync
   const [roomLabel, setRoomLabel] = useState(db.settings.focusRoomLabel ?? '');
   const [bleActive, setBleActive] = useState(false);
   const [blePeers, setBlePeers] = useState<{ code: string; lastSeenMs: number }[]>([]);
+  const [syncInput, setSyncInput] = useState('');
+  const [syncedPeers, setSyncedPeers] = useState<StudySyncPacket[]>([]);
+  const [syncFocusMin, setSyncFocusMin] = useState(45);
 
   useEffect(() => {
     if (!bleActive) return;
@@ -1302,6 +1311,231 @@ export default function FuturisticLabScreen() {
                       <Text style={{ fontSize: 10, fontWeight: '900', color: theme.primaryText }}>
                         ● {p.code}
                       </Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+
+              {/* Offline P2P Study Sync (Room + Timer + Streak Packet) */}
+              <View
+                style={{
+                  height: StyleSheet.hairlineWidth,
+                  backgroundColor: bleActive ? 'rgba(0,0,0,0.18)' : theme.border,
+                  marginVertical: 12,
+                }}
+              />
+              <View style={styles.rowBetween}>
+                <Text
+                  style={{
+                    fontSize: 10,
+                    fontWeight: '800',
+                    letterSpacing: 0.9,
+                    color: bleActive ? theme.primaryText : theme.textMuted,
+                  }}
+                >
+                  PEER-TO-PEER SYNC PACKET
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 4 }}>
+                  {[25, 45, 90].map((m) => {
+                    const active = syncFocusMin === m;
+                    return (
+                      <Pressable
+                        key={m}
+                        onPress={() => setSyncFocusMin(m)}
+                        style={{
+                          paddingHorizontal: 8,
+                          paddingVertical: 3,
+                          borderRadius: 999,
+                          backgroundColor: active
+                            ? bleActive
+                              ? theme.primaryText
+                              : theme.text
+                            : bleActive
+                              ? 'rgba(0,0,0,0.10)'
+                              : theme.surfaceAlt,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 10,
+                            fontWeight: '800',
+                            color: active
+                              ? bleActive
+                                ? theme.primary
+                                : theme.bg
+                              : bleActive
+                                ? theme.primaryText
+                                : theme.textMuted,
+                          }}
+                        >
+                          {m}m
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+              <Button
+                title="Share Sync Invite (Offline)"
+                variant="secondary"
+                compact
+                fullWidth
+                style={{ marginTop: 8 }}
+                onPress={async () => {
+                  const code =
+                    db.settings.focusRoomCode ||
+                    `PK-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+                  const label = roomLabel.trim() || db.settings.focusRoomLabel || 'Study Room';
+                  if (!db.settings.focusRoomCode) {
+                    updateSettings({ focusRoomCode: code, focusRoomLabel: label });
+                  }
+                  const packet = encodeStudySyncPacket({
+                    roomCode: code,
+                    roomLabel: label,
+                    sender: db.settings.examTitle || db.settings.focusRoomLabel || 'Friend',
+                    focusMinutes: timer.isRunning
+                      ? Math.max(5, Math.round(timer.totalSec / 60))
+                      : syncFocusMin,
+                    streakDays: db.streak.current,
+                    isRunning: timer.isRunning,
+                  });
+                  try {
+                    await Share.share({
+                      message: `Join my Peak offline study room "${label}" (${code}):\n${packet}`,
+                    });
+                    hapticTap('success');
+                  } catch {
+                    Alert.alert('Sync Packet Ready', packet);
+                  }
+                }}
+              />
+              <View style={[styles.inlineRow, { marginTop: 8 }]}>
+                <TextInput
+                  value={syncInput}
+                  onChangeText={setSyncInput}
+                  placeholder="Paste PEAK-SYNC:... packet"
+                  placeholderTextColor={bleActive ? 'rgba(0,0,0,0.45)' : theme.textMuted}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  style={[
+                    styles.input,
+                    {
+                      backgroundColor: bleActive ? 'rgba(0,0,0,0.08)' : theme.surfaceAlt,
+                      color: bleActive ? theme.primaryText : theme.text,
+                      borderColor: bleActive ? 'rgba(0,0,0,0.18)' : theme.border,
+                      flex: 1,
+                    },
+                  ]}
+                />
+                <Button
+                  title="Join"
+                  compact
+                  onPress={() => {
+                    const match = syncInput.match(/PEAK-SYNC:[A-Za-z0-9+/=]+/);
+                    const decoded = decodeStudySyncPacket(match ? match[0] : syncInput);
+                    if (!decoded) {
+                      Alert.alert(
+                        'Invalid Sync Code',
+                        'Paste a valid PEAK-SYNC:... invite from a friend.'
+                      );
+                      return;
+                    }
+                    updateSettings({
+                      focusRoomCode: decoded.roomCode,
+                      focusRoomLabel: decoded.roomLabel,
+                    });
+                    setRoomLabel(decoded.roomLabel);
+                    setSyncFocusMin(decoded.focusMinutes);
+                    setSyncedPeers((prev) => [
+                      decoded,
+                      ...prev.filter(
+                        (p) => !(p.roomCode === decoded.roomCode && p.sender === decoded.sender)
+                      ),
+                    ]);
+                    setSyncInput('');
+                    hapticTap('success');
+                    Alert.alert(
+                      `Synced with ${decoded.sender}`,
+                      `Room: ${decoded.roomLabel} (${decoded.roomCode})\nSession: ${decoded.focusMinutes}m · Streak: ${decoded.streakDays}d`,
+                      [
+                        { text: 'Stay Here', style: 'cancel' },
+                        {
+                          text: `Start ${decoded.focusMinutes}m`,
+                          onPress: () => {
+                            startFocusSession({
+                              label: `${decoded.roomLabel} (with ${decoded.sender})`,
+                              mode: 'custom',
+                              focusMin: decoded.focusMinutes,
+                            });
+                            router.push('/focus');
+                          },
+                        },
+                      ]
+                    );
+                  }}
+                />
+              </View>
+              {syncedPeers.length > 0 && (
+                <View style={{ marginTop: 10, gap: 6 }}>
+                  {syncedPeers.map((peer) => (
+                    <View
+                      key={`${peer.roomCode}-${peer.sender}`}
+                      style={[
+                        styles.rowBetween,
+                        {
+                          paddingHorizontal: 10,
+                          paddingVertical: 7,
+                          borderRadius: 10,
+                          backgroundColor: bleActive ? 'rgba(0,0,0,0.10)' : theme.surfaceAlt,
+                        },
+                      ]}
+                    >
+                      <View>
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: '800',
+                            color: bleActive ? theme.primaryText : theme.text,
+                          }}
+                        >
+                          {peer.sender} · {peer.roomCode}
+                        </Text>
+                        <Text
+                          style={{
+                            fontSize: 10,
+                            fontWeight: '600',
+                            color: bleActive ? 'rgba(0,0,0,0.65)' : theme.textMuted,
+                          }}
+                        >
+                          {peer.focusMinutes}m session · {peer.streakDays}d streak{peer.isRunning ? ' · LIVE' : ''}
+                        </Text>
+                      </View>
+                      <Pressable
+                        onPress={() => {
+                          startFocusSession({
+                            label: `${peer.roomLabel} (with ${peer.sender})`,
+                            mode: 'custom',
+                            focusMin: peer.focusMinutes,
+                          });
+                          router.push('/focus');
+                        }}
+                        style={{
+                          paddingHorizontal: 10,
+                          paddingVertical: 5,
+                          borderRadius: 999,
+                          backgroundColor: bleActive ? theme.primaryText : theme.text,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 10,
+                            fontWeight: '800',
+                            color: bleActive ? theme.primary : theme.bg,
+                          }}
+                        >
+                          MATCH
+                        </Text>
+                      </Pressable>
                     </View>
                   ))}
                 </View>

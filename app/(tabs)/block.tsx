@@ -33,12 +33,13 @@ import { Button } from '@/components/ui/Button';
 import { SectionHeader } from '@/components/ui/ToggleRow';
 import { BentoPageHero } from '@/components/ui/BentoPageHero';
 import { MotionView } from '@/components/ui/MotionView';
-import { GlassAmbientBackdrop, IndexLabel } from '@/components/ui/HudPrimitives';
+import { GlassAmbientBackdrop, IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import { ANDROID_APP_CATALOG } from '@/constants/catalog';
 import { FocusLockNative, InstalledAppInfo } from '@/modules/focuslock-blocker/src';
 import { APP_CATEGORIES, AppCategoryId, detectAppCategory } from '@/constants/appCategories';
 import { Radius, Spacing } from '@/constants/theme';
 import { formatRemainingMs, isValidDomainOrKeyword } from '@/utils/time';
+import { evaluateUrlAgainstRules, isValidRegexPattern } from '@/utils/urlMatcher';
 
 type BlockTab = 'apps' | 'web' | 'vault';
 
@@ -156,7 +157,8 @@ export default function BlockScreen() {
   const [editRedirectPkg, setEditRedirectPkg] = useState('');
   const [editRedirectName, setEditRedirectName] = useState('');
   const [webInput, setWebInput] = useState('');
-  const [webType, setWebType] = useState<'website' | 'keyword'>('website');
+  const [webType, setWebType] = useState<'website' | 'keyword' | 'url_path' | 'regex'>('website');
+  const [liveTestUrl, setLiveTestUrl] = useState('');
 
   const q = searchQuery.trim().toLowerCase();
   const allAppsOnly = useMemo(
@@ -206,10 +208,17 @@ export default function BlockScreen() {
     () =>
       db.blockedItems.filter(
         (i) =>
-          (i.type === 'website' || i.type === 'keyword') &&
+          (i.type === 'website' ||
+            i.type === 'keyword' ||
+            i.type === 'url_path' ||
+            i.type === 'regex') &&
           (!q || i.name.toLowerCase().includes(q) || i.identifier.toLowerCase().includes(q))
       ),
     [db.blockedItems, q]
+  );
+  const liveTestResult = useMemo(
+    () => evaluateUrlAgainstRules(liveTestUrl, db.blockedItems),
+    [liveTestUrl, db.blockedItems]
   );
   const pendingVault = useMemo(
     () => db.vaultNotifications.filter((v) => !v.released),
@@ -377,14 +386,38 @@ export default function BlockScreen() {
   };
 
   const handleAddWebOrKeyword = () => {
-    if (!isValidDomainOrKeyword(webInput)) return;
+    const clean = webInput.trim();
+    if (!clean) return;
+    if (webType === 'regex') {
+      const check = isValidRegexPattern(clean);
+      if (!check.ok) {
+        Alert.alert('Invalid Regex', check.error || 'Enter a valid regular expression.');
+        return;
+      }
+    } else if (webType === 'url_path') {
+      if (!clean.includes('/')) {
+        Alert.alert('Add a Path', 'Include a slash for URL path rules (e.g. youtube.com/shorts).');
+        return;
+      }
+    } else if (!isValidDomainOrKeyword(clean)) {
+      return;
+    }
+    const categoryLabel =
+      webType === 'url_path'
+        ? 'URL Path'
+        : webType === 'regex'
+          ? 'Regex'
+          : webType === 'keyword'
+            ? 'Keyword'
+            : 'Website';
     addBlockedItem({
       type: webType,
-      name: webInput.trim(),
-      identifier: webInput.trim(),
-      category: webType === 'website' ? 'Website' : 'Keyword',
+      name: clean,
+      identifier: clean,
+      category: categoryLabel,
     });
     setWebInput('');
+    hapticTap('success');
   };
 
   return (
@@ -664,17 +697,51 @@ export default function BlockScreen() {
                 const caps = getAppCapabilities(item.identifier);
                 const isFullBlock = !item.isWhitelisted && item.dailyLimitMin === 0;
                 const subControlsDisabled = item.isWhitelisted || isFullBlock;
+                const appCat = item.category || detectAppCategory(item.identifier) || 'App';
+                const usedMin = Math.floor(item.usedTodaySec / 60);
+                const limitRatio =
+                  item.dailyLimitMin > 0
+                    ? Math.min(1, item.usedTodaySec / (item.dailyLimitMin * 60))
+                    : 0;
+                const catTone =
+                  appCat === 'Social'
+                    ? 'violet'
+                    : appCat === 'Video'
+                    ? 'danger'
+                    : appCat === 'Games'
+                    ? 'amber'
+                    : 'cyan';
                 return (
                   <Card key={item.id} style={{ marginBottom: 10 }}>
                     <View style={styles.appTop}>
-                      <View style={[styles.appIcon, { backgroundColor: item.isWhitelisted ? theme.emeraldSoft : theme.primarySoft }]}>
-                        <Text style={{ color: item.isWhitelisted ? theme.emerald : theme.accent, fontWeight: '800', fontSize: 16 }}>
-                          {item.name.slice(0, 1).toUpperCase()}
+                      <View
+                        style={[
+                          styles.appIcon,
+                          {
+                            backgroundColor: item.isWhitelisted ? theme.emeraldSoft : theme.surfaceAlt,
+                            borderWidth: 1,
+                            borderColor: item.isWhitelisted
+                              ? theme.emerald
+                              : item.isEnabled
+                              ? theme.borderStrong
+                              : theme.border,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={{
+                            color: item.isWhitelisted ? theme.emerald : theme.text,
+                            fontWeight: '900',
+                            fontSize: 15,
+                          }}
+                        >
+                          {item.name.slice(0, 2).toUpperCase()}
                         </Text>
                       </View>
                       <View style={{ flex: 1 }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                           <Text style={[styles.appName, { color: theme.text }]}>{item.name}</Text>
+                          <Badge label={appCat.toUpperCase()} tone={catTone} />
                           {item.isWhitelisted && <Badge label="ALLOWED" tone="emerald" />}
                           {tempActive && <Badge label={formatRemainingMs(item.tempUnlockUntil, nowMs)} tone="amber" />}
                         </View>
@@ -703,7 +770,7 @@ export default function BlockScreen() {
                           <Badge
                             label={
                               item.dailyLimitMin > 0
-                                ? `Limit ${Math.floor(item.usedTodaySec / 60)}/${item.dailyLimitMin}m today`
+                                ? `Limit ${usedMin}/${item.dailyLimitMin}m today`
                                 : 'Full Block'
                             }
                             tone={item.dailyLimitMin > 0 ? 'cyan' : 'primary'}
@@ -717,6 +784,13 @@ export default function BlockScreen() {
                         </>
                       )}
                     </Pressable>
+
+                    {/* Sleek Used-vs-Limit Progress Meter */}
+                    {!item.isWhitelisted && item.dailyLimitMin > 0 && (
+                      <View style={{ marginTop: 8 }}>
+                        <SegmentedMeter value={limitRatio} segments={16} height={4} />
+                      </View>
+                    )}
 
                     {/* App-Aware Precision Switchboard */}
                     <View style={[styles.ruledHousing, { borderColor: theme.border, backgroundColor: theme.border, borderRadius: 12, marginTop: 12 }]}>
@@ -925,45 +999,59 @@ export default function BlockScreen() {
           <MotionView delay={40} distance={8}>
             <Card style={{ marginTop: Spacing.md }}>
               <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
-                Block a website domain or keyword in supported browsers
+                Block a domain, keyword, URL path, or custom regex pattern
               </Text>
-              <View style={styles.typeRow}>
-                <Pressable
-                  onPress={() => setWebType('website')}
-                  style={[
-                    styles.miniToggle,
-                    {
-                      backgroundColor: webType === 'website' ? theme.primarySoft : theme.surfaceAlt,
-                      borderColor: webType === 'website' ? theme.primary : theme.border,
-                    },
-                  ]}
-                >
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: webType === 'website' ? theme.accent : theme.textSecondary }}>
-                    Website Domain
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => setWebType('keyword')}
-                  style={[
-                    styles.miniToggle,
-                    {
-                      backgroundColor: webType === 'keyword' ? theme.cyanSoft : theme.surfaceAlt,
-                      borderColor: webType === 'keyword' ? theme.cyan : theme.border,
-                    },
-                  ]}
-                >
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: webType === 'keyword' ? theme.cyan : theme.textSecondary }}>
-                    Keyword Match
-                  </Text>
-                </Pressable>
+              <View style={[styles.typeRow, { flexWrap: 'wrap' }]}>
+                {(
+                  [
+                    { id: 'website', label: 'Domain' },
+                    { id: 'keyword', label: 'Keyword' },
+                    { id: 'url_path', label: 'URL Path' },
+                    { id: 'regex', label: 'Regex' },
+                  ] as const
+                ).map((opt) => {
+                  const active = webType === opt.id;
+                  return (
+                    <Pressable
+                      key={opt.id}
+                      onPress={() => setWebType(opt.id)}
+                      style={[
+                        styles.miniToggle,
+                        {
+                          backgroundColor: active ? theme.primarySoft : theme.surfaceAlt,
+                          borderColor: active ? theme.primary : theme.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: '700',
+                          color: active ? theme.accent : theme.textSecondary,
+                        }}
+                      >
+                        {opt.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
               </View>
               <View style={styles.inlineAdd}>
                 <TextInput
                   value={webInput}
                   onChangeText={setWebInput}
-                  placeholder={webType === 'website' ? 'e.g. reddit.com' : 'e.g. shorts'}
+                  placeholder={
+                    webType === 'website'
+                      ? 'e.g. reddit.com'
+                      : webType === 'keyword'
+                        ? 'e.g. shorts'
+                        : webType === 'url_path'
+                          ? 'e.g. youtube.com/shorts'
+                          : 'e.g. ^.*(reels|shorts).*$'
+                  }
                   placeholderTextColor={theme.textMuted}
                   autoCapitalize="none"
+                  autoCorrect={false}
                   style={[
                     styles.input,
                     { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border, flex: 1 },
@@ -973,34 +1061,86 @@ export default function BlockScreen() {
               </View>
             </Card>
 
-            <SectionHeader title="Blocked Websites & Keywords" />
+            {/* Live URL Tester */}
+            <Card style={{ marginTop: 10 }}>
+              <View style={styles.appTop}>
+                <IndexLabel index="LIVE" label="URL RULE TESTER" />
+                {liveTestUrl.trim().length > 0 && (
+                  <Badge
+                    label={liveTestResult.matched ? 'BLOCKED' : 'ALLOWED'}
+                    tone={liveTestResult.matched ? 'danger' : 'emerald'}
+                  />
+                )}
+              </View>
+              <TextInput
+                value={liveTestUrl}
+                onChangeText={setLiveTestUrl}
+                placeholder="Test any URL (e.g. https://youtube.com/shorts/123)"
+                placeholderTextColor={theme.textMuted}
+                autoCapitalize="none"
+                autoCorrect={false}
+                style={[
+                  styles.input,
+                  { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border, marginTop: 8 },
+                ]}
+              />
+              {liveTestUrl.trim().length > 0 && (
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontWeight: '700',
+                    marginTop: 6,
+                    color: liveTestResult.matched ? theme.danger : theme.emerald,
+                  }}
+                >
+                  {liveTestResult.reason}
+                </Text>
+              )}
+            </Card>
+
+            <SectionHeader title="Blocked Websites, Paths & Regex" />
             {webItems.length === 0 ? (
               <Card style={styles.emptyCard}>
                 <Globe size={28} color={theme.textMuted} />
-                <Text style={[styles.emptyTitle, { color: theme.text }]}>No domains or keywords yet</Text>
+                <Text style={[styles.emptyTitle, { color: theme.text }]}>No URL rules yet</Text>
                 <Text style={[styles.emptySub, { color: theme.textSecondary }]}>
-                  Blocks matching URLs and search keywords offline in Chrome, Firefox, Brave, and Edge.
+                  Block domains, keywords, exact URL paths, or regex patterns offline.
                 </Text>
               </Card>
             ) : (
-              webItems.map((w) => (
-                <Card key={w.id} style={{ marginBottom: 8 }}>
-                  <View style={styles.appTop}>
-                    <Badge label={w.type.toUpperCase()} tone={w.type === 'website' ? 'cyan' : 'violet'} />
-                    <Text style={[styles.appName, { color: theme.text, flex: 1, marginLeft: 8 }]}>
-                      {w.identifier}
-                    </Text>
-                    <Pressable onPress={() => handleToggleItem(w.id, w.identifier, w.isEnabled)} style={{ paddingHorizontal: 8 }}>
-                      <Text style={{ fontSize: 12, fontWeight: '700', color: w.isEnabled ? theme.emerald : theme.textMuted }}>
-                        {w.isEnabled ? 'ON' : 'OFF'}
+              webItems.map((w) => {
+                const badgeLabel =
+                  w.type === 'url_path' ? 'PATH' : w.type.toUpperCase();
+                const badgeTone =
+                  w.type === 'regex'
+                    ? 'danger'
+                    : w.type === 'url_path'
+                      ? 'emerald'
+                      : w.type === 'website'
+                        ? 'cyan'
+                        : 'violet';
+                return (
+                  <Card key={w.id} style={{ marginBottom: 8 }}>
+                    <View style={styles.appTop}>
+                      <Badge label={badgeLabel} tone={badgeTone} />
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.appName, { color: theme.text, flex: 1, marginLeft: 8 }]}
+                      >
+                        {w.identifier}
                       </Text>
-                    </Pressable>
-                    <Pressable onPress={() => handleDeleteItem(w.id, w.identifier)} style={{ padding: 4 }}>
-                      <Trash2 size={16} color={theme.textMuted} />
-                    </Pressable>
-                  </View>
-                </Card>
-              ))
+                      <Pressable onPress={() => handleToggleItem(w.id, w.identifier, w.isEnabled)} style={{ paddingHorizontal: 8 }}>
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: w.isEnabled ? theme.emerald : theme.textMuted }}>
+                          {w.isEnabled ? 'ON' : 'OFF'}
+                        </Text>
+                      </Pressable>
+                      <Pressable onPress={() => handleDeleteItem(w.id, w.identifier)} style={{ padding: 4 }}>
+                        <Trash2 size={16} color={theme.textMuted} />
+                      </Pressable>
+                    </View>
+                  </Card>
+                );
+              })
             )}
           </MotionView>
         )}

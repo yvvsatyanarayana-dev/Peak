@@ -1,22 +1,29 @@
 import React, { useMemo } from 'react';
-import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
+  ArrowDown,
+  ArrowUp,
   ArrowUpRight,
   BatteryCharging,
   BellOff,
   BookOpen,
   CheckCircle2,
   Circle,
+  Eye,
+  EyeOff,
   Headphones,
+  LayoutGrid,
   Lock,
   Moon,
   Play,
   QrCode,
   Settings,
+  SlidersHorizontal,
   Square,
   Sun,
+  X,
   Zap,
 } from 'lucide-react-native';
 import { useFocusLock, useFocusStats } from '@/context/FocusLockContext';
@@ -25,17 +32,40 @@ import { QuickCaptureModal } from '@/components/ui/QuickCaptureModal';
 import { PeakHeroCard } from '@/components/ui/PeakHeroCard';
 import { MotionView } from '@/components/ui/MotionView';
 import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel, PulseDot, SegmentedMeter } from '@/components/ui/HudPrimitives';
-import { GridCrosshair, MicroRuler } from '@/components/ui/TelemetryCrosshair';
 import { ActivityFeed } from '@/components/ui/ActivityFeed';
 import { FocusDuelTicket } from '@/components/ui/FocusDuelTicket';
 import { MicroSparkline } from '@/components/ui/MicroSparkline';
 import { LiveRuleMatrix } from '@/components/ui/LiveRuleMatrix';
+import { TimeLeftCard } from '@/components/ui/TimeLeftCard';
 import { ChameleonEmblem } from '@/components/ui/ChameleonEmblem';
 import { Radius, Spacing } from '@/constants/theme';
 import { daysUntilDate, formatClock, formatMinutesCompact, formatRemainingMs, todayKey } from '@/utils/time';
 
+const DEFAULT_HOME_SECTIONS = [
+  'summary',
+  'wallet',
+  'trend',
+  'actions',
+  'time',
+  'matrix',
+  'hubs',
+  'feed',
+] as const;
+
+const HOME_SECTION_LABELS: Record<string, string> = {
+  summary: '01–03 · Focus, Streak & Saved',
+  wallet: '04–06 · Wallet, Blocked & Power',
+  trend: '07–08 · 7D Trend & Next Task',
+  actions: 'Primary Command Bar',
+  time: 'Day Clock & Routine Countdown',
+  matrix: 'Real-Time Shield Switchboard',
+  hubs: 'Pro Suite, Labs & Planner',
+  feed: 'Activity Feed & Focus Duel',
+};
+
 export default function HomeScreen() {
   const [captureOpen, setCaptureOpen] = React.useState(false);
+  const [layoutModalOpen, setLayoutModalOpen] = React.useState(false);
   const [intentDraft, setIntentDraft] = React.useState('');
   const [editingIntent, setEditingIntent] = React.useState(false);
   const router = useRouter();
@@ -80,6 +110,37 @@ export default function HomeScreen() {
   );
   const activeHero = isQuickActive || timer.isRunning;
   const nextTask = useMemo(() => db.tasks.find((t) => !t.done) ?? null, [db.tasks]);
+  const isMinimalHome = !!db.settings.minimalHomeMode;
+
+  const orderedHomeSections = useMemo(() => {
+    const saved = db.settings.homeTileOrder ?? [];
+    const valid = saved.filter((id) => (DEFAULT_HOME_SECTIONS as readonly string[]).includes(id));
+    const missing = DEFAULT_HOME_SECTIONS.filter((id) => !valid.includes(id));
+    return [...valid, ...missing];
+  }, [db.settings.homeTileOrder]);
+
+  const hiddenHomeSet = useMemo(
+    () => new Set(db.settings.hiddenHomeTiles ?? []),
+    [db.settings.hiddenHomeTiles]
+  );
+
+  const moveHomeSection = (id: string, dir: -1 | 1) => {
+    const list = [...orderedHomeSections];
+    const idx = list.indexOf(id);
+    const target = idx + dir;
+    if (idx < 0 || target < 0 || target >= list.length) return;
+    [list[idx], list[target]] = [list[target], list[idx]];
+    hapticTap('light');
+    updateSettings({ homeTileOrder: list });
+  };
+
+  const toggleHomeSectionVisible = (id: string) => {
+    const next = new Set(hiddenHomeSet);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    hapticTap('light');
+    updateSettings({ hiddenHomeTiles: Array.from(next) });
+  };
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
@@ -114,6 +175,21 @@ export default function HomeScreen() {
             </View>
           </View>
           <View style={styles.topActions}>
+            <Pressable
+              onPress={() => {
+                hapticTap('light');
+                updateSettings({ minimalHomeMode: !isMinimalHome });
+              }}
+              style={[
+                styles.squareBtn,
+                {
+                  backgroundColor: isMinimalHome ? theme.primary : theme.surface,
+                  borderColor: isMinimalHome ? theme.primary : theme.border,
+                },
+              ]}
+            >
+              <LayoutGrid size={15} color={isMinimalHome ? theme.primaryText : theme.textSecondary} />
+            </Pressable>
             <Pressable
               onPress={() => {
                 hapticTap('light');
@@ -490,8 +566,10 @@ export default function HomeScreen() {
           </View>
         )}
 
-        {/* BENTO ROW 3: Unified Ruled 3-Column Metric Strip */}
-        <MotionView delay={40} distance={8}>
+        {(() => {
+          const sections: Record<string, React.ReactNode> = {
+            summary: (
+              <MotionView key="summary" delay={40} distance={8}>
         <Card flush style={{ marginTop: 8, flexDirection: 'row', alignItems: 'stretch' }}>
           <View style={styles.ruledCell}>
             <IndexLabel index="01" label="FOCUS" />
@@ -513,9 +591,10 @@ export default function HomeScreen() {
           </View>
         </Card>
         </MotionView>
-
-        {/* BENTO ROW 4: Asymmetric Apple-Grade Cluster (Tall Wallet Left · Blocked + Willpower Right) */}
-        <MotionView delay={65} distance={8}>
+            ),
+            wallet: (
+              <View key="wallet">
+              <MotionView delay={65} distance={8}>
         {(() => {
           const willpowerPct = Math.max(
             0,
@@ -661,9 +740,10 @@ export default function HomeScreen() {
             </View>
           </Card>
         )}
-
-        {/* BENTO ROW 5: 7-Day Sparkline & Next Task */}
-        <View style={[styles.bentoRow, { marginTop: 8 }]}>
+              </View>
+            ),
+            trend: (
+              <View key="trend" style={[styles.bentoRow, { marginTop: 8 }]}>
           <Card
             style={{ flex: 1.38, justifyContent: 'space-between', minHeight: 112, padding: 15 }}
             onPress={() => router.push('/(tabs)/stats')}
@@ -703,9 +783,9 @@ export default function HomeScreen() {
             </View>
           </Card>
         </View>
-
-        {/* BENTO ROW 6: Unified Ruled Primary Action Command Bar */}
-        <Card flush style={{ marginTop: 8, flexDirection: 'row', alignItems: 'stretch' }}>
+            ),
+            actions: (
+              <Card key="actions" flush style={{ marginTop: 8, flexDirection: 'row', alignItems: 'stretch' }}>
           <Pressable
             onPress={() => router.push('/(tabs)/focus')}
             style={({ pressed }) => ({
@@ -776,12 +856,11 @@ export default function HomeScreen() {
             </View>
           </Pressable>
         </Card>
-
-        {/* BENTO ROW 6: 2x2 Real-Time Shield Layer Switchboard */}
-        <LiveRuleMatrix />
-
-        {/* Pro Suite + Peak Labs Ruled Split Strip */}
-        <MotionView delay={115} distance={8}>
+            ),
+            time: <TimeLeftCard key="time" />,
+            matrix: <LiveRuleMatrix key="matrix" />,
+            hubs: (
+              <MotionView key="hubs" delay={115} distance={8}>
         <View style={[styles.bentoRow, { marginTop: 8 }]}>
           <Card
             onPress={() => router.push('/pro-hub')}
@@ -846,10 +925,11 @@ export default function HomeScreen() {
             </View>
           </View>
         </Card>
-        <QuickCaptureModal visible={captureOpen} onClose={() => setCaptureOpen(false)} />
+        {captureOpen && <QuickCaptureModal visible={captureOpen} onClose={() => setCaptureOpen(false)} />}
         </MotionView>
-
-        {/* Exam / Deadline Countdown Lock */}
+            ),
+            feed: (
+              <View key="feed">
         {examCountdown && (
           <Card
             inverted
@@ -885,6 +965,61 @@ export default function HomeScreen() {
         <View style={{ marginTop: 12 }}>
           <FocusDuelTicket />
         </View>
+              </View>
+            ),
+          };
+
+          if (isMinimalHome) {
+            return (
+              <View style={{ gap: 8, marginTop: 2 }}>
+                {sections.actions}
+                <Card
+                  style={{ justifyContent: 'space-between', minHeight: 96, padding: 15, marginTop: 2 }}
+                  onPress={() => {
+                    if (nextTask) toggleTask(nextTask.id);
+                    else router.push('/(tabs)/focus');
+                  }}
+                >
+                  <View style={styles.rowBetween}>
+                    <IndexLabel index="NEXT" label="FOCUS TASK" />
+                    {nextTask ? (
+                      <Circle size={14} color={theme.textMuted} />
+                    ) : (
+                      <CheckCircle2 size={14} color={theme.textMuted} />
+                    )}
+                  </View>
+                  <Text style={{ color: theme.text, fontSize: 13, fontWeight: '700', marginTop: 6 }} numberOfLines={2}>
+                    {nextTask ? nextTask.title : 'Queue empty — tap to add task'}
+                  </Text>
+                </Card>
+                <Pressable
+                  onPress={() => {
+                    hapticTap('light');
+                    updateSettings({ minimalHomeMode: false });
+                  }}
+                  style={{
+                    alignSelf: 'center',
+                    paddingHorizontal: 14,
+                    paddingVertical: 8,
+                    borderRadius: 999,
+                    borderWidth: 1,
+                    borderColor: theme.border,
+                    backgroundColor: theme.surface,
+                    marginTop: 4,
+                  }}
+                >
+                  <Text style={{ fontSize: 10, fontWeight: '800', letterSpacing: 1, color: theme.textMuted }}>
+                    MINIMAL MODE ON · SHOW ALL TILES
+                  </Text>
+                </Pressable>
+              </View>
+            );
+          }
+
+          return orderedHomeSections
+            .filter((id) => !hiddenHomeSet.has(id))
+            .map((id) => sections[id]);
+        })()}
 
         {/* BENTO ROW 7: Telemetry Strip */}
         <Card style={{ marginTop: 8, paddingVertical: 12 }}>
@@ -908,8 +1043,116 @@ export default function HomeScreen() {
           </View>
         </Card>
 
+        {!isMinimalHome && (
+          <Pressable
+            onPress={() => {
+              hapticTap('light');
+              setLayoutModalOpen(true);
+            }}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              marginTop: 12,
+              paddingVertical: 10,
+              borderRadius: 999,
+              borderWidth: 1,
+              borderColor: theme.border,
+              backgroundColor: theme.surface,
+            }}
+          >
+            <SlidersHorizontal size={12} color={theme.textMuted} />
+            <Text style={{ fontSize: 10, fontWeight: '800', letterSpacing: 1, color: theme.textMuted }}>
+              CUSTOMIZE BENTO LAYOUT
+            </Text>
+          </Pressable>
+        )}
+
         <View style={{ height: 116 }} />
       </ScrollView>
+
+      {layoutModalOpen && (
+        <Modal visible={layoutModalOpen} animationType="fade" transparent onRequestClose={() => setLayoutModalOpen(false)}>
+          <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'flex-end', padding: 14 }}>
+            <Card style={{ maxHeight: '78%' }}>
+              <View style={[styles.rowBetween, { marginBottom: 10 }]}>
+                <IndexLabel index="BENTO" label="HOME LAYOUT EDITOR" />
+                <Pressable onPress={() => setLayoutModalOpen(false)} hitSlop={8}>
+                  <X size={18} color={theme.textMuted} />
+                </Pressable>
+              </View>
+              <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 340 }}>
+                <View style={{ gap: 6 }}>
+                  {orderedHomeSections.map((id, idx) => {
+                    const isHidden = hiddenHomeSet.has(id);
+                    return (
+                      <View
+                        key={id}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 8,
+                          paddingHorizontal: 10,
+                          paddingVertical: 9,
+                          borderRadius: 12,
+                          borderWidth: 1,
+                          borderColor: theme.border,
+                          backgroundColor: theme.surfaceAlt,
+                          opacity: isHidden ? 0.5 : 1,
+                        }}
+                      >
+                        <Text style={{ flex: 1, fontSize: 12, fontWeight: '700', color: theme.text }}>
+                          {HOME_SECTION_LABELS[id] ?? id}
+                        </Text>
+                        <Pressable onPress={() => moveHomeSection(id, -1)} disabled={idx === 0} hitSlop={6}>
+                          <ArrowUp size={15} color={idx === 0 ? theme.borderStrong : theme.textSecondary} />
+                        </Pressable>
+                        <Pressable
+                          onPress={() => moveHomeSection(id, 1)}
+                          disabled={idx === orderedHomeSections.length - 1}
+                          hitSlop={6}
+                        >
+                          <ArrowDown
+                            size={15}
+                            color={idx === orderedHomeSections.length - 1 ? theme.borderStrong : theme.textSecondary}
+                          />
+                        </Pressable>
+                        <Pressable onPress={() => toggleHomeSectionVisible(id)} hitSlop={6}>
+                          {isHidden ? (
+                            <EyeOff size={15} color={theme.textMuted} />
+                          ) : (
+                            <Eye size={15} color={theme.text} />
+                          )}
+                        </Pressable>
+                      </View>
+                    );
+                  })}
+                </View>
+              </ScrollView>
+              <Pressable
+                onPress={() => {
+                  hapticTap('medium');
+                  updateSettings({ homeTileOrder: [...DEFAULT_HOME_SECTIONS], hiddenHomeTiles: [] });
+                }}
+                style={{
+                  marginTop: 12,
+                  paddingVertical: 10,
+                  borderRadius: 999,
+                  backgroundColor: theme.surfaceAlt,
+                  borderWidth: 1,
+                  borderColor: theme.border,
+                  alignItems: 'center',
+                }}
+              >
+                <Text style={{ fontSize: 11, fontWeight: '800', color: theme.textSecondary }}>
+                  RESET DEFAULT LAYOUT
+                </Text>
+              </Pressable>
+            </Card>
+          </View>
+        </Modal>
+      )}
     </SafeAreaView>
   );
 }

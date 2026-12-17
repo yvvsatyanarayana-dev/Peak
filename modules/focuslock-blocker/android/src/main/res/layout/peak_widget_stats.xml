@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/stats_widget_root"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:orientation="horizontal"
+  android:gravity="center_vertical"
+  android:padding="12dp"
+  android:background="@drawable/peak_widget_card_bg">
+
+  <LinearLayout
+    android:layout_width="0dp"
+    android:layout_height="wrap_content"
+    android:layout_weight="1"
+    android:gravity="center"
+    android:orientation="vertical">
+
+    <TextView
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:text="FOCUS"
+      android:textColor="#8E8E98"
+      android:textSize="9sp"
+      android:textStyle="bold"
+      android:letterSpacing="0.14" />
+
+    <TextView
+      android:id="@+id/stats_focus_val"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:text="0m"
+      android:textColor="#FAFAFA"
+      android:textSize="18sp"
+      android:textStyle="bold"
+      android:layout_marginTop="2dp" />
+  </LinearLayout>
+
+  <LinearLayout
+    android:layout_width="0dp"
+    android:layout_height="wrap_content"
+    android:layout_weight="1"
+    android:gravity="center"
+    android:orientation="vertical">
+
+    <TextView
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:text="STREAK"
+      android:textColor="#8E8E98"
+      android:textSize="9sp"
+      android:textStyle="bold"
+      android:letterSpacing="0.14" />
+
+    <TextView
+      android:id="@+id/stats_streak_val"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:text="0d"
+      android:textColor="#FAFAFA"
+      android:textSize="18sp"
+      android:textStyle="bold"
+      android:layout_marginTop="2dp" />
+  </LinearLayout>
+
+  <LinearLayout
+    android:layout_width="0dp"
+    android:layout_height="wrap_content"
+    android:layout_weight="1"
+    android:gravity="center"
+    android:orientation="vertical">
+
+    <TextView
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:text="BLOCKED"
+      android:textColor="#8E8E98"
+      android:textSize="9sp"
+      android:textStyle="bold"
+      android:letterSpacing="0.14" />
+
+    <TextView
+      android:id="@+id/stats_blocked_val"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:text="0"
+      android:textColor="#FAFAFA"
+      android:textSize="18sp"
+      android:textStyle="bold"
+      android:layout_marginTop="2dp" />
+  </LinearLayout>
+
+</LinearLayout>

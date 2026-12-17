@@ -43,10 +43,20 @@ object FocusLockRuleEngine {
   private fun prefs(context: Context): SharedPreferences =
     context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+  private data class CompiledWebRule(
+    val item: JSONObject,
+    val id: String?,
+    val name: String,
+    val type: String,
+    val rawId: String,
+    val cleanLower: String,
+    val regex: Regex?
+  )
+
   @Volatile private var cachedRulesRaw: String = ""
   @Volatile private var cachedRulesObj: JSONObject = JSONObject()
   @Volatile private var cachedItemsByPkg: Map<String, JSONObject> = emptyMap()
-  @Volatile private var cachedWebRules: List<JSONObject> = emptyList()
+  @Volatile private var cachedWebRules: List<CompiledWebRule> = emptyList()
   @Volatile private var cachedRulesLoaded: Boolean = false
   @Volatile private var hasPendingBlockEvents: Boolean = true
   @Volatile private var hasPendingVaultNotifications: Boolean = true
@@ -59,7 +69,7 @@ object FocusLockRuleEngine {
 
   private fun rebuildRuleIndex(obj: JSONObject) {
     val map = HashMap<String, JSONObject>()
-    val web = ArrayList<JSONObject>()
+    val web = ArrayList<CompiledWebRule>()
     val items = obj.optJSONArray("blockedItems")
     if (items != null) {
       for (i in 0 until items.length()) {
@@ -74,8 +84,32 @@ object FocusLockRuleEngine {
               map[id] = it
             }
           }
-        } else if (type == "website" || type == "keyword") {
-          if (it.optBoolean("isEnabled", true)) web.add(it)
+        } else if (type == "website" || type == "keyword" || type == "url_path" || type == "regex") {
+          if (!it.optBoolean("isEnabled", true)) continue
+          val rawId = it.optString("identifier").trim()
+          if (rawId.length < 2) continue
+          val cleanLower = rawId.lowercase()
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .removePrefix("www.")
+          val compiledRegex = if (type == "regex") {
+            try {
+              Regex(rawId, RegexOption.IGNORE_CASE)
+            } catch (_: Exception) {
+              null
+            }
+          } else null
+          web.add(
+            CompiledWebRule(
+              item = it,
+              id = it.optString("id"),
+              name = it.optString("name", rawId),
+              type = type,
+              rawId = rawId,
+              cleanLower = cleanLower,
+              regex = compiledRegex
+            )
+          )
         }
       }
     }
@@ -365,10 +399,17 @@ object FocusLockRuleEngine {
       }
     }
 
-    if (allowOnly && (rules.optBoolean("sessionActive", false) || quickBlockUntil > now)) {
+    val profileAllowOnly = rules.optBoolean("activeProfileAllowOnly", false)
+    if (allowOnly && (profileAllowOnly || rules.optBoolean("sessionActive", false) || quickBlockUntil > now)) {
+      val profName = rules.optString("activeProfileName", "").trim()
+      val reason = if (profileAllowOnly && profName.isNotEmpty()) {
+        "$profName profile (Allow-Only) active"
+      } else {
+        "Allow-Only Mode active"
+      }
       return RuleEvaluation(
         true,
-        "Allow-Only Mode active",
+        reason,
         null,
         packageName,
         "app",
@@ -383,23 +424,36 @@ object FocusLockRuleEngine {
     if (!cachedRulesLoaded) getRulesJson(context)
     val webRules = cachedWebRules
     if (webRules.isEmpty()) return RuleEvaluation(false, "", null, "", "website", 0L)
-    val normalized = text.lowercase()
+    val rawTrimmed = text.trim()
+    val normalized = rawTrimmed.lowercase()
+      .removePrefix("https://")
+      .removePrefix("http://")
+      .removePrefix("www.")
     val now = System.currentTimeMillis()
 
-    for (item in webRules) {
-      val type = item.optString("type")
-      val tempUntil = item.optLong("tempUnlockUntil", 0L)
+    for (rule in webRules) {
+      val tempUntil = rule.item.optLong("tempUnlockUntil", 0L)
       if (tempUntil > now) continue
 
-      val identifier = item.optString("identifier").lowercase().trim()
-      if (identifier.length >= 2 && normalized.contains(identifier)) {
-        val reason = if (type == "website") "Blocked website: $identifier" else "Blocked keyword: $identifier"
+      val matched = when (rule.type) {
+        "url_path" -> normalized.startsWith(rule.cleanLower) || normalized.contains(rule.cleanLower)
+        "regex" -> rule.regex != null && (rule.regex.containsMatchIn(normalized) || rule.regex.containsMatchIn(rawTrimmed))
+        else -> normalized.contains(rule.cleanLower)
+      }
+
+      if (matched) {
+        val reason = when (rule.type) {
+          "url_path" -> "Blocked URL path: ${rule.rawId}"
+          "regex" -> "Blocked by regex: ${rule.rawId}"
+          "website" -> "Blocked website: ${rule.rawId}"
+          else -> "Blocked keyword: ${rule.rawId}"
+        }
         return RuleEvaluation(
           true,
           reason,
-          item.optString("id"),
-          item.optString("name", identifier),
-          type,
+          rule.id,
+          rule.name,
+          rule.type,
           300L
         )
       }

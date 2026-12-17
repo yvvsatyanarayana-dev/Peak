@@ -9,7 +9,6 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import Svg, { Polygon } from 'react-native-svg';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Calendar,
@@ -235,20 +234,10 @@ export default function FocusTabScreen() {
         </View>
 
         {subTab === 'timer' && (
-          <MotionView distance={10}>
+          <MotionView distance={10} style={{ gap: 12 }}>
             <Card flush style={{ alignItems: 'stretch' }}>
               <View style={styles.timerCard}>
                 <DotGridBackdrop spacing={15} opacity={0.85} />
-                <View pointerEvents="none" style={{ position: 'absolute', top: 10, right: -12 }}>
-                  <Svg width={150} height={100} viewBox="0 0 150 100">
-                    <Polygon
-                      points="10,100 80,8 148,100"
-                      fill="none"
-                      stroke={theme.isDark ? 'rgba(255,255,255,0.045)' : 'rgba(9,9,11,0.04)'}
-                      strokeWidth={1.3}
-                    />
-                  </Svg>
-                </View>
                 <RegistrationCorners size={10} inset={10} />
               <View
                 style={[
@@ -264,8 +253,10 @@ export default function FocusTabScreen() {
                     size={248}
                     strokeWidth={8}
                     progress={progress}
-                    color={theme.text}
+                    color={timer.phase === 'break' ? theme.emerald : theme.primary}
                     trackColor={theme.surfaceAlt}
+                    showTicks
+                    breathing={timer.isRunning && !timer.isPaused}
                   >
                     <IndexLabel
                       index={timer.phase === 'break' ? 'BRK' : 'TMR'}
@@ -1193,7 +1184,7 @@ const styles = StyleSheet.create({
   },
   soundHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
   soundGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  bentoPair: { flexDirection: 'row', gap: 8, marginTop: 8 },
+  bentoPair: { flexDirection: 'row', gap: 10, marginTop: 0 },
   bentoTile: { flex: 1, padding: 14 },
   bentoTileTitle: { fontSize: 14, fontWeight: '800', marginTop: 10, letterSpacing: -0.2 },
   bentoTileSub: { fontSize: 10, fontWeight: '600', marginTop: 2 },

@@ -82,36 +82,64 @@ class FocusLockQuickTileService : TileService() {
 
 class FocusLockWidgetActionReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
-    if (intent.action != FocusLockWidgetProvider.ACTION_TOGGLE_LOCK) return
     val rules = FocusLockRuleEngine.getRulesJson(context)
     val lockdown = rules.optBoolean("lockdownActive", false)
-    val active = FocusLockRuleEngine.isQuickBlockActive(context)
-    if (active) {
-      // Refuse unlocking from widget while Lockdown is active
-      if (!lockdown) {
-        FocusLockRuleEngine.setQuickBlockUntil(context, 0L)
+    when (intent.action) {
+      FocusLockWidgetProvider.ACTION_TOGGLE_LOCK -> {
+        val active = FocusLockRuleEngine.isQuickBlockActive(context)
+        if (active) {
+          // Refuse unlocking from widget while Lockdown is active
+          if (!lockdown) {
+            FocusLockRuleEngine.setQuickBlockUntil(context, 0L)
+          }
+        } else {
+          FocusLockRuleEngine.setQuickBlockUntil(context, System.currentTimeMillis() + 30L * 60L * 1000L)
+        }
+        FocusLockWidgetProvider.refreshAll(context)
       }
-    } else {
-      FocusLockRuleEngine.setQuickBlockUntil(context, System.currentTimeMillis() + 30L * 60L * 1000L)
+      FocusLockWidgetProvider.ACTION_LOCK_DURATION -> {
+        val minutes = intent.getIntExtra("minutes", 30).coerceIn(5, 240)
+        val until = System.currentTimeMillis() + minutes.toLong() * 60L * 1000L
+        FocusLockRuleEngine.setQuickBlockUntil(context, until)
+        FocusLockWidgetProvider.refreshAll(context)
+      }
     }
-    FocusLockWidgetProvider.refreshAll(context)
   }
+}
+
+private fun makeOpenAppPendingIntent(context: Context, requestCode: Int): PendingIntent? {
+  val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null
+  return PendingIntent.getActivity(
+    context,
+    requestCode,
+    launchIntent,
+    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+  )
 }
 
 class FocusLockWidgetProvider : AppWidgetProvider() {
   companion object {
     const val ACTION_TOGGLE_LOCK = "expo.modules.focuslockblocker.ACTION_TOGGLE_LOCK"
+    const val ACTION_LOCK_DURATION = "expo.modules.focuslockblocker.ACTION_LOCK_DURATION"
+
+    private fun refreshProvider(context: Context, manager: AppWidgetManager, cls: Class<*>) {
+      val ids = manager.getAppWidgetIds(ComponentName(context, cls))
+      if (ids.isEmpty()) return
+      val intent = Intent(context, cls).apply {
+        action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
+        putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+      }
+      context.sendBroadcast(intent)
+    }
 
     fun refreshAll(context: Context) {
       try {
         val manager = AppWidgetManager.getInstance(context)
-        val ids = manager.getAppWidgetIds(ComponentName(context, FocusLockWidgetProvider::class.java))
-        if (ids.isEmpty()) return
-        val intent = Intent(context, FocusLockWidgetProvider::class.java).apply {
-          action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
-          putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
-        }
-        context.sendBroadcast(intent)
+        refreshProvider(context, manager, FocusLockWidgetProvider::class.java)
+        refreshProvider(context, manager, FocusLockQuickLockWidgetProvider::class.java)
+        refreshProvider(context, manager, FocusLockStreakWidgetProvider::class.java)
+        refreshProvider(context, manager, FocusLockStatsWidgetProvider::class.java)
+        refreshProvider(context, manager, FocusLockIntentWidgetProvider::class.java)
       } catch (_: Exception) {
         // non-fatal
       }
@@ -125,15 +153,7 @@ class FocusLockWidgetProvider : AppWidgetProvider() {
     val focusMin = rules.optInt("todayFocusMin", 0)
     val streak = rules.optInt("streakDays", 0)
 
-    val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
-    val openAppPending = if (launchIntent != null) {
-      PendingIntent.getActivity(
-        context,
-        0,
-        launchIntent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-      )
-    } else null
+    val openAppPending = makeOpenAppPendingIntent(context, 0)
 
     val toggleIntent = Intent(context, FocusLockWidgetActionReceiver::class.java).apply {
       action = ACTION_TOGGLE_LOCK
@@ -161,6 +181,114 @@ class FocusLockWidgetProvider : AppWidgetProvider() {
         views.setOnClickPendingIntent(R.id.widget_root, openAppPending)
       }
       views.setOnClickPendingIntent(R.id.widget_action_btn, togglePending)
+      appWidgetManager.updateAppWidget(appWidgetId, views)
+    }
+  }
+}
+
+class FocusLockQuickLockWidgetProvider : AppWidgetProvider() {
+  private fun makeLockPending(context: Context, requestCode: Int, minutes: Int): PendingIntent {
+    val intent = Intent(context, FocusLockWidgetActionReceiver::class.java).apply {
+      action = FocusLockWidgetProvider.ACTION_LOCK_DURATION
+      `package` = context.packageName
+      putExtra("minutes", minutes)
+    }
+    return PendingIntent.getBroadcast(
+      context,
+      requestCode,
+      intent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+  }
+
+  override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+    val active = FocusLockRuleEngine.isQuickBlockActive(context)
+    val rules = FocusLockRuleEngine.getRulesJson(context)
+    val lockdown = rules.optBoolean("lockdownActive", false)
+    val openAppPending = makeOpenAppPendingIntent(context, 10)
+    val p25 = makeLockPending(context, 25, 25)
+    val p45 = makeLockPending(context, 45, 45)
+    val p90 = makeLockPending(context, 90, 90)
+
+    for (appWidgetId in appWidgetIds) {
+      val views = RemoteViews(context.packageName, R.layout.peak_widget_quicklock)
+      views.setTextViewText(
+        R.id.ql_status_badge,
+        if (lockdown) "LOCKDOWN" else if (active) "LOCKED" else "STANDBY"
+      )
+      if (openAppPending != null) {
+        views.setOnClickPendingIntent(R.id.ql_widget_root, openAppPending)
+      }
+      views.setOnClickPendingIntent(R.id.ql_btn_25, p25)
+      views.setOnClickPendingIntent(R.id.ql_btn_45, p45)
+      views.setOnClickPendingIntent(R.id.ql_btn_90, p90)
+      appWidgetManager.updateAppWidget(appWidgetId, views)
+    }
+  }
+}
+
+class FocusLockStreakWidgetProvider : AppWidgetProvider() {
+  override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+    val rules = FocusLockRuleEngine.getRulesJson(context)
+    val focusMin = rules.optInt("todayFocusMin", 0)
+    val goalMin = rules.optInt("dailyGoalMinutes", 120).coerceAtLeast(1)
+    val streak = rules.optInt("streakDays", 0)
+    val pct = ((focusMin.toFloat() / goalMin.toFloat()) * 100f).toInt().coerceIn(0, 100)
+    val openAppPending = makeOpenAppPendingIntent(context, 20)
+
+    for (appWidgetId in appWidgetIds) {
+      val views = RemoteViews(context.packageName, R.layout.peak_widget_streak)
+      views.setTextViewText(R.id.streak_value, "${streak}d")
+      views.setTextViewText(R.id.streak_goal_text, "$focusMin / ${goalMin}m today")
+      views.setProgressBar(R.id.streak_progress, 100, pct, false)
+      if (openAppPending != null) {
+        views.setOnClickPendingIntent(R.id.streak_widget_root, openAppPending)
+      }
+      appWidgetManager.updateAppWidget(appWidgetId, views)
+    }
+  }
+}
+
+class FocusLockStatsWidgetProvider : AppWidgetProvider() {
+  override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+    val rules = FocusLockRuleEngine.getRulesJson(context)
+    val focusMin = rules.optInt("todayFocusMin", 0)
+    val streak = rules.optInt("streakDays", 0)
+    val blocked = rules.optInt("todayBlockedCount", 0)
+    val openAppPending = makeOpenAppPendingIntent(context, 30)
+
+    for (appWidgetId in appWidgetIds) {
+      val views = RemoteViews(context.packageName, R.layout.peak_widget_stats)
+      views.setTextViewText(R.id.stats_focus_val, "${focusMin}m")
+      views.setTextViewText(R.id.stats_streak_val, "${streak}d")
+      views.setTextViewText(R.id.stats_blocked_val, "$blocked")
+      if (openAppPending != null) {
+        views.setOnClickPendingIntent(R.id.stats_widget_root, openAppPending)
+      }
+      appWidgetManager.updateAppWidget(appWidgetId, views)
+    }
+  }
+}
+
+class FocusLockIntentWidgetProvider : AppWidgetProvider() {
+  override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+    val active = FocusLockRuleEngine.isQuickBlockActive(context)
+    val rules = FocusLockRuleEngine.getRulesJson(context)
+    val lockdown = rules.optBoolean("lockdownActive", false)
+    val rawIntent = rules.optString("dailyIntentText", "").trim()
+    val intentText = if (rawIntent.isNotEmpty()) rawIntent else "Stay locked in. Zero distractions."
+    val openAppPending = makeOpenAppPendingIntent(context, 40)
+
+    for (appWidgetId in appWidgetIds) {
+      val views = RemoteViews(context.packageName, R.layout.peak_widget_intent)
+      views.setTextViewText(
+        R.id.intent_shield_badge,
+        if (lockdown) "LOCKDOWN" else if (active) "SHIELD ON" else "STANDBY"
+      )
+      views.setTextViewText(R.id.intent_text, intentText)
+      if (openAppPending != null) {
+        views.setOnClickPendingIntent(R.id.intent_widget_root, openAppPending)
+      }
       appWidgetManager.updateAppWidget(appWidgetId, views)
     }
   }

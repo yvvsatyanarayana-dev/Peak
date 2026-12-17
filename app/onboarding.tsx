@@ -4,11 +4,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
   ArrowRight,
+  BookOpen,
+  Briefcase,
   Check,
   CheckCircle2,
   ChevronRight,
   Circle,
   Lock,
+  Shield,
   ShieldCheck,
   Smartphone,
   Target,
@@ -22,13 +25,29 @@ import { ANDROID_APP_CATALOG } from '@/constants/catalog';
 import { FocusLockNative, NativePermissionStatus } from '@/modules/focuslock-blocker/src';
 import { Radius, Spacing } from '@/constants/theme';
 
-const TOTAL_STEPS = 4;
+const TOTAL_STEPS = 5;
+
+const ONBOARDING_PROFILES: {
+  id: string | null;
+  name: string;
+  tag: string;
+  desc: string;
+  Icon: typeof BookOpen;
+}[] = [
+  { id: 'prof_study', name: 'Study', tag: 'BLOCK MODE', desc: 'Blocks social & video distractions during study.', Icon: BookOpen },
+  { id: 'prof_work', name: 'Work', tag: 'BLOCK MODE', desc: 'Keeps work hours clean without interrupting tools.', Icon: Briefcase },
+  { id: 'prof_exam', name: 'Exam', tag: 'STRICT', desc: 'Tighter protection for high-stakes exam prep.', Icon: Shield },
+  { id: null, name: 'Decide later', tag: 'STANDBY', desc: 'Pick or customize profiles anytime in Rules.', Icon: Circle },
+];
 
 export default function OnboardingScreen() {
   const router = useRouter();
   const { theme, db, updateSettings, addBlockedItem, hapticTap } = useFocusLock();
   const [step, setStep] = useState(0);
   const [goalMin, setGoalMin] = useState(db.settings.dailyGoalMinutes || 120);
+  const [selectedProfileId, setSelectedProfileId] = useState<string | null>(
+    db.settings.activeProfileId ?? 'prof_study'
+  );
   const [selectedPkgs, setSelectedPkgs] = useState<string[]>([]);
   const [perms, setPerms] = useState<NativePermissionStatus>(() => FocusLockNative.getPermissionStatus());
 
@@ -60,7 +79,11 @@ export default function OnboardingScreen() {
         });
       }
     }
-    updateSettings({ onboardingDone: true, dailyGoalMinutes: goalMin });
+    updateSettings({
+      onboardingDone: true,
+      dailyGoalMinutes: goalMin,
+      activeProfileId: selectedProfileId,
+    });
     hapticTap('success');
     router.replace('/(tabs)');
   };
@@ -230,8 +253,84 @@ export default function OnboardingScreen() {
           </View>
         )}
 
-        {/* STEP 3 — Optional First Block List Selection */}
+        {/* STEP 3 — Starting Focus Profile */}
         {step === 2 && (
+          <View style={styles.stepWrap}>
+            <View style={[styles.heroEmblem, { backgroundColor: theme.surface, borderColor: theme.borderStrong }]}>
+              <RegistrationCorners size={10} inset={8} />
+              <Shield size={40} color={theme.text} strokeWidth={1.8} />
+            </View>
+            <Text style={[styles.h1, { color: theme.text }]}>Choose your focus mode</Text>
+            <Text style={[styles.p, { color: theme.textSecondary }]}>
+              Pick a starting profile for your day. Sleep (Allow-Only) stays off until you whitelist essential apps.
+            </Text>
+
+            <View style={{ width: '100%', gap: 8, marginTop: 20 }}>
+              {ONBOARDING_PROFILES.map((prof) => {
+                const active = selectedProfileId === prof.id;
+                const Icon = prof.Icon;
+                return (
+                  <Pressable
+                    key={prof.name}
+                    onPress={() => {
+                      hapticTap('light');
+                      setSelectedProfileId(prof.id);
+                    }}
+                    style={[
+                      styles.profTile,
+                      {
+                        backgroundColor: active ? theme.primary : theme.surface,
+                        borderColor: active ? theme.primary : theme.border,
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.profIconBox,
+                        {
+                          backgroundColor: active ? 'rgba(0,0,0,0.12)' : theme.surfaceAlt,
+                        },
+                      ]}
+                    >
+                      <Icon size={18} color={active ? theme.primaryText : theme.text} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <View style={styles.rowBetween}>
+                        <Text style={{ fontSize: 15, fontWeight: '800', color: active ? theme.primaryText : theme.text }}>
+                          {prof.name}
+                        </Text>
+                        <Text
+                          style={{
+                            fontSize: 9,
+                            fontWeight: '800',
+                            letterSpacing: 0.8,
+                            color: active ? theme.primaryText : theme.textMuted,
+                            opacity: active ? 0.75 : 1,
+                          }}
+                        >
+                          {prof.tag}
+                        </Text>
+                      </View>
+                      <Text
+                        style={{
+                          fontSize: 11.5,
+                          marginTop: 3,
+                          color: active ? theme.primaryText : theme.textMuted,
+                          opacity: active ? 0.82 : 1,
+                        }}
+                      >
+                        {prof.desc}
+                      </Text>
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        )}
+
+        {/* STEP 4 — Optional First Block List Selection */}
+        {step === 3 && (
           <View style={{ flex: 1, paddingTop: 6 }}>
             <Text style={[styles.h1, { color: theme.text, textAlign: 'left' }]}>
               Pick apps to guard
@@ -291,8 +390,8 @@ export default function OnboardingScreen() {
           </View>
         )}
 
-        {/* STEP 4 — Live Android Permissions Setup */}
-        {step === 3 && (
+        {/* STEP 5 — Live Android Permissions Setup */}
+        {step === 4 && (
           <View style={{ flex: 1, paddingTop: 6 }}>
             <View style={[styles.rowBetween, { marginBottom: 4 }]}>
               <Text style={[styles.h1, { color: theme.text, textAlign: 'left', marginTop: 0 }]}>
@@ -362,7 +461,7 @@ export default function OnboardingScreen() {
         <View style={styles.footer}>
           {step < TOTAL_STEPS - 1 ? (
             <Button
-              title={step === 2 && selectedPkgs.length > 0 ? `Continue (${selectedPkgs.length} Selected)` : 'Continue'}
+              title={step === 3 && selectedPkgs.length > 0 ? `Continue (${selectedPkgs.length} Selected)` : 'Continue'}
               fullWidth
               icon={<ArrowRight size={16} color={theme.primaryText} />}
               onPress={() => {
@@ -442,6 +541,21 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  profTile: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+  },
+  profIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   permRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   footer: { marginTop: 24, gap: 6 },
 });

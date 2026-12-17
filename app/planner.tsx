@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Alert,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -13,11 +14,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
   AlertTriangle,
+  Bell,
   BookOpen,
   Briefcase,
-  CalendarClock,
   CheckCircle2,
   Circle,
+  Clock,
+  FileUp,
   GraduationCap,
   Play,
   Plus,
@@ -31,9 +34,11 @@ import { BentoPageHero } from '@/components/ui/BentoPageHero';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { QuickCaptureModal } from '@/components/ui/QuickCaptureModal';
+import { WeekTimetableGrid } from '@/components/ui/WeekTimetableGrid';
 import { SectionHeader } from '@/components/ui/ToggleRow';
 import { IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import {
+  AutomationSoundPreset,
   PlannerArea,
   PlannerBlockCategory,
   PlannerPriority,
@@ -42,6 +47,9 @@ import {
   TimetableBlock,
 } from '@/types/models';
 import { Radius, Spacing } from '@/constants/theme';
+import { pickTimetableFile } from '@/services/exportService';
+import { computeRoutineAdherence } from '@/utils/timetableAnalytics';
+import { parseTimetableInput, TimetableParseResult } from '@/utils/timetableParser';
 import { addDaysKey, daysUntilDate, isTimeWithinWindow, parseHHMM, todayKey } from '@/utils/time';
 
 type PlannerTab = 'today' | 'timetable' | 'tasks' | 'research' | 'progress';
@@ -82,6 +90,12 @@ export default function PlannerScreen() {
     nowMs,
     startFocusSession,
     addTimetableBlock,
+    importTimetableBlocks,
+    toggleTimetableBlockDone,
+    shiftTodayTimetable,
+    saveTimetablePreset,
+    applyTimetablePreset,
+    deleteTimetablePreset,
     updateTimetableBlock,
     deleteTimetableBlock,
     updateSemesterConfig,
@@ -112,10 +126,11 @@ export default function PlannerScreen() {
   const [tab, setTab] = useState<PlannerTab>('today');
   const [captureOpen, setCaptureOpen] = useState(false);
   const today = todayKey();
+  const nowMinBucket = Math.floor(nowMs / 60_000);
   const { todayDay, nowMin } = useMemo(() => {
-    const dt = new Date(nowMs);
+    const dt = new Date(nowMinBucket * 60_000);
     return { todayDay: dt.getDay(), nowMin: dt.getHours() * 60 + dt.getMinutes() };
-  }, [nowMs]);
+  }, [nowMinBucket]);
 
   // Timetable state
   const [selectedDay, setSelectedDay] = useState<number>(todayDay);
@@ -124,6 +139,21 @@ export default function PlannerScreen() {
   const [ttEnd, setTtEnd] = useState('10:00');
   const [ttCategory, setTtCategory] = useState<PlannerBlockCategory>('class');
   const [ttAutoBlock, setTtAutoBlock] = useState(true);
+  const [ttImportOpen, setTtImportOpen] = useState(false);
+  const [ttPasteText, setTtPasteText] = useState('');
+  const [ttParsed, setTtParsed] = useState<TimetableParseResult | null>(null);
+  const [ttApplyAllDays, setTtApplyAllDays] = useState(true);
+  const [ttReplaceExisting, setTtReplaceExisting] = useState(false);
+  const [ttView, setTtView] = useState<'list' | 'grid'>('list');
+  const [ttPrepMin, setTtPrepMin] = useState<number>(0);
+  const [ttPresetName, setTtPresetName] = useState('');
+  const [ttProfileId, setTtProfileId] = useState<string | null>(null);
+  const [ttDnd, setTtDnd] = useState(false);
+  const [ttSound, setTtSound] = useState<AutomationSoundPreset | null>(null);
+  const [editingGridBlockId, setEditingGridBlockId] = useState<string | null>(null);
+  const [gridEditTitle, setGridEditTitle] = useState('');
+  const [gridEditStart, setGridEditStart] = useState('');
+  const [gridEditEnd, setGridEditEnd] = useState('');
   const [semName, setSemName] = useState(db.semesterConfig.name);
   const [semExams, setSemExams] = useState(db.semesterConfig.examWeeksLabel);
   const [semHolidays, setSemHolidays] = useState(db.semesterConfig.holidaysLabel);
@@ -173,6 +203,16 @@ export default function PlannerScreen() {
     [db.timetableBlocks, selectedDay]
   );
 
+  const adherence = useMemo(
+    () => computeRoutineAdherence(db.timetableBlocks, new Date(nowMinBucket * 60_000)),
+    [db.timetableBlocks, nowMinBucket]
+  );
+
+  const profileNameMap = useMemo(
+    () => new Map(db.profiles.map((p) => [p.id, p.name])),
+    [db.profiles]
+  );
+
   const clashes = useMemo(() => {
     const found: [TimetableBlock, TimetableBlock][] = [];
     for (let i = 0; i < dayBlocks.length; i += 1) {
@@ -212,8 +252,8 @@ export default function PlannerScreen() {
   }, [dayBlocks]);
 
   const currentBlock = useMemo(
-    () => todayBlocks.find((b) => isTimeWithinWindow(b.startTime, b.endTime, new Date(nowMs))) ?? null,
-    [todayBlocks, nowMs]
+    () => todayBlocks.find((b) => isTimeWithinWindow(b.startTime, b.endTime, new Date(nowMinBucket * 60_000))) ?? null,
+    [todayBlocks, nowMinBucket]
   );
   const nextBlock = useMemo(
     () => todayBlocks.find((b) => parseHHMM(b.startTime) > nowMin) ?? null,
@@ -531,6 +571,358 @@ export default function PlannerScreen() {
                 </View>
               </View>
             </Card>
+
+            {/* Feature #3: Weekly Routine Adherence Score & Streak */}
+            {db.timetableBlocks.length > 0 && (
+              <Card>
+                <View style={styles.rowBetween}>
+                  <IndexLabel index="SCORE" label="WEEKLY ROUTINE ADHERENCE" />
+                  <Text style={{ fontSize: 13, fontWeight: '900', color: theme.text, fontVariant: ['tabular-nums'] }}>
+                    {adherence.weeklyRatePct}% · {adherence.streakDays}D STREAK
+                  </Text>
+                </View>
+                <View style={{ flexDirection: 'row', gap: 6, marginTop: 10, alignItems: 'flex-end' }}>
+                  {adherence.dailyBars.map((bar) => (
+                    <View key={bar.dateKey} style={{ flex: 1, alignItems: 'center', gap: 4 }}>
+                      <View
+                        style={{
+                          width: '100%',
+                          height: 28,
+                          borderRadius: 6,
+                          backgroundColor: theme.surfaceAlt,
+                          justifyContent: 'flex-end',
+                          overflow: 'hidden',
+                        }}
+                      >
+                        <View
+                          style={{
+                            width: '100%',
+                            height: `${Math.max(bar.pct > 0 ? 12 : 0, bar.pct)}%`,
+                            backgroundColor: bar.pct >= 75 ? theme.emerald : theme.primary,
+                          }}
+                        />
+                      </View>
+                      <Text style={{ fontSize: 9, fontWeight: '800', color: theme.textMuted }}>
+                        {bar.dayLabel}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+                {adherence.mostSkippedTitle && (
+                  <Text style={{ fontSize: 11, color: theme.textMuted, marginTop: 8 }}>
+                    Most skipped: <Text style={{ color: theme.textSecondary, fontWeight: '700' }}>{adherence.mostSkippedTitle}</Text> ({adherence.mostSkippedCount}×)
+                  </Text>
+                )}
+              </Card>
+            )}
+
+            {/* Feature #7: 1-Tap Routine Presets (Normal vs Exam Week) */}
+            <Card>
+              <View style={styles.rowBetween}>
+                <IndexLabel index="PRESETS" label="ROUTINE TEMPLATES" />
+                <Text style={{ fontSize: 10, fontWeight: '800', color: theme.textMuted }}>
+                  {(db.timetablePresets ?? []).length} SAVED
+                </Text>
+              </View>
+              <View style={[styles.inlineRow, { marginTop: 8 }]}>
+                <TextInput
+                  value={ttPresetName}
+                  onChangeText={setTtPresetName}
+                  placeholder="Preset name (e.g. Normal Week / Exam Week)"
+                  placeholderTextColor={theme.textMuted}
+                  style={[styles.input, { flex: 1, backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border }]}
+                />
+                <Button
+                  title="Save"
+                  compact
+                  onPress={() => {
+                    if (db.timetableBlocks.length === 0) {
+                      Alert.alert('Empty Timetable', 'Add or import blocks before saving a preset.');
+                      return;
+                    }
+                    const name = ttPresetName.trim() || 'Normal Week';
+                    saveTimetablePreset(name);
+                    setTtPresetName('');
+                    Alert.alert('Preset Saved', `Saved ${db.timetableBlocks.length} blocks as "${name}".`);
+                  }}
+                />
+              </View>
+              {(db.timetablePresets ?? []).length > 0 && (
+                <View style={[styles.chipWrap, { marginTop: 8 }]}>
+                  {(db.timetablePresets ?? []).map((p) => (
+                    <View key={p.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                      <Pressable
+                        onPress={() => {
+                          const count = applyTimetablePreset(p.id);
+                          Alert.alert('Preset Loaded', `Switched to "${p.name}" (${count} blocks).`);
+                        }}
+                        style={[styles.miniChip, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}
+                      >
+                        <Text style={{ fontSize: 10, fontWeight: '800', color: theme.text }}>
+                          {p.name} ({p.blocks.length})
+                        </Text>
+                      </Pressable>
+                      <Pressable onPress={() => deleteTimetablePreset(p.id)} hitSlop={6}>
+                        <X size={12} color={theme.textMuted} />
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </Card>
+
+            {/* Feature #1 Toggle: Day List vs 7-Day Timeline Grid */}
+            <View style={styles.rowBetween}>
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                {(['list', 'grid'] as const).map((mode) => {
+                  const active = ttView === mode;
+                  return (
+                    <Pressable
+                      key={mode}
+                      onPress={() => setTtView(mode)}
+                      style={[
+                        styles.miniChip,
+                        {
+                          backgroundColor: active ? theme.primary : theme.surface,
+                          borderColor: active ? theme.primary : theme.border,
+                        },
+                      ]}
+                    >
+                      <Text style={{ fontSize: 10, fontWeight: '800', color: active ? theme.primaryText : theme.textSecondary }}>
+                        {mode === 'list' ? 'DAY LIST' : '7D GRID'}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              {/* Feature #4: Shift Remaining Day */}
+              {selectedDay === todayDay && dayBlocks.length > 0 && (
+                <View style={{ flexDirection: 'row', gap: 4 }}>
+                  {[15, 30, 45].map((m) => (
+                    <Pressable
+                      key={m}
+                      onPress={() => {
+                        const count = shiftTodayTimetable(m);
+                        if (count === 0) {
+                          Alert.alert('Nothing to Shift', 'No upcoming uncompleted blocks left today.');
+                        } else {
+                          Alert.alert('Schedule Shifted', `Moved ${count} remaining block${count === 1 ? '' : 's'} forward by +${m}m.`);
+                        }
+                      }}
+                      style={[styles.miniChip, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}
+                    >
+                      <Text style={{ fontSize: 9.5, fontWeight: '800', color: theme.textSecondary }}>
+                        +{m}M
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
+            </View>
+
+            {ttView === 'grid' && (
+              <Card>
+                <IndexLabel index="WEEK" label="7-DAY TIMELINE · LIVE NOW LINE" />
+                <View style={{ marginTop: 10 }}>
+                  <WeekTimetableGrid
+                    blocks={db.timetableBlocks}
+                    selectedDay={selectedDay}
+                    todayDay={todayDay}
+                    nowMin={nowMin}
+                    onSelectDay={(d) => {
+                      setSelectedDay(d);
+                      setTtView('list');
+                    }}
+                    onSelectBlock={(b) => {
+                      hapticTap('light');
+                      setEditingGridBlockId(b.id);
+                      setGridEditTitle(b.title);
+                      setGridEditStart(b.startTime);
+                      setGridEditEnd(b.endTime);
+                    }}
+                  />
+                </View>
+              </Card>
+            )}
+
+            {/* Import Timetable (.md / .pdf / .ics or Paste) */}
+            <Card>
+              <View style={styles.rowBetween}>
+                <View style={{ flex: 1 }}>
+                  <IndexLabel index="IMPORT" label="MD · PDF · ICS TIMETABLE" />
+                  <Text style={{ fontSize: 11, color: theme.textMuted, marginTop: 3 }}>
+                    Auto-arms app blocking, notifications & Pomodoro on study blocks.
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => setTtImportOpen((v) => !v)}
+                  style={[styles.miniChip, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}
+                >
+                  <Text style={{ fontSize: 10, fontWeight: '800', color: theme.text }}>
+                    {ttImportOpen ? 'HIDE' : 'OPEN'}
+                  </Text>
+                </Pressable>
+              </View>
+
+              <View style={[styles.inlineRow, { marginTop: 10 }]}>
+                <Button
+                  title="Import File (.md / .pdf / .ics)"
+                  variant="secondary"
+                  compact
+                  icon={<FileUp size={13} color={theme.text} />}
+                  style={{ flex: 1 }}
+                  onPress={async () => {
+                    try {
+                      const picked = await pickTimetableFile();
+                      if (!picked) return;
+                      const res = parseTimetableInput(picked.name, picked.content);
+                      setTtParsed(res);
+                      setTtImportOpen(true);
+                      if (res.blocks.length === 0 && res.warnings.length > 0) {
+                        Alert.alert('Could Not Read Rows', res.warnings[0]);
+                      } else {
+                        hapticTap('success');
+                      }
+                    } catch (err) {
+                      Alert.alert(
+                        'Import Error',
+                        err instanceof Error ? err.message : 'Unable to read timetable file.'
+                      );
+                    }
+                  }}
+                />
+              </View>
+
+              {ttImportOpen && (
+                <View style={{ marginTop: 10 }}>
+                  <TextInput
+                    value={ttPasteText}
+                    onChangeText={(txt) => {
+                      setTtPasteText(txt);
+                      if (txt.trim().length > 8) {
+                        setTtParsed(parseTimetableInput('pasted.md', txt));
+                      } else {
+                        setTtParsed(null);
+                      }
+                    }}
+                    placeholder="Or paste your Markdown table / schedule text here..."
+                    placeholderTextColor={theme.textMuted}
+                    multiline
+                    textAlignVertical="top"
+                    style={[
+                      styles.input,
+                      {
+                        height: 100,
+                        paddingTop: 10,
+                        backgroundColor: theme.surfaceAlt,
+                        color: theme.text,
+                        borderColor: theme.border,
+                      },
+                    ]}
+                  />
+
+                  {ttParsed && (
+                    <View style={{ marginTop: 10 }}>
+                      {ttParsed.warnings.length > 0 && (
+                        <Text style={{ fontSize: 11, color: theme.danger, fontWeight: '700', marginBottom: 6 }}>
+                          {ttParsed.warnings[0]}
+                        </Text>
+                      )}
+                      {ttParsed.blocks.length > 0 && (
+                        <>
+                          <Text style={{ fontSize: 11.5, fontWeight: '800', color: theme.emerald }}>
+                            Parsed {ttParsed.blocks.length} blocks ({ttParsed.blocks.filter((b) => b.autoBlock).length} Auto-Block · {ttParsed.blocks.filter((b) => b.autoPomodoro).length} Auto-Pomodoro)
+                          </Text>
+                          <View style={[styles.chipWrap, { marginTop: 8 }]}>
+                            <Pressable
+                              onPress={() => setTtApplyAllDays(true)}
+                              style={[
+                                styles.miniChip,
+                                {
+                                  backgroundColor: ttApplyAllDays ? theme.primary : theme.surfaceAlt,
+                                  borderColor: ttApplyAllDays ? theme.primary : theme.border,
+                                },
+                              ]}
+                            >
+                              <Text style={{ fontSize: 10, fontWeight: '800', color: ttApplyAllDays ? theme.primaryText : theme.textSecondary }}>
+                                ALL 7 DAYS
+                              </Text>
+                            </Pressable>
+                            <Pressable
+                              onPress={() => setTtApplyAllDays(false)}
+                              style={[
+                                styles.miniChip,
+                                {
+                                  backgroundColor: !ttApplyAllDays ? theme.primary : theme.surfaceAlt,
+                                  borderColor: !ttApplyAllDays ? theme.primary : theme.border,
+                                },
+                              ]}
+                            >
+                              <Text style={{ fontSize: 10, fontWeight: '800', color: !ttApplyAllDays ? theme.primaryText : theme.textSecondary }}>
+                                ONLY {DAYS[selectedDay]}
+                              </Text>
+                            </Pressable>
+                            <Pressable
+                              onPress={() => setTtReplaceExisting((v) => !v)}
+                              style={[
+                                styles.miniChip,
+                                {
+                                  backgroundColor: ttReplaceExisting ? theme.dangerSoft : theme.surfaceAlt,
+                                  borderColor: ttReplaceExisting ? theme.danger : theme.border,
+                                },
+                              ]}
+                            >
+                              <Text style={{ fontSize: 10, fontWeight: '800', color: ttReplaceExisting ? theme.danger : theme.textSecondary }}>
+                                {ttReplaceExisting ? 'REPLACE OLD' : 'APPEND'}
+                              </Text>
+                            </Pressable>
+                          </View>
+                          <Button
+                            title={`Apply ${ttParsed.blocks.length} Blocks Now`}
+                            compact
+                            fullWidth
+                            style={{ marginTop: 10 }}
+                            onPress={() => {
+                              const targetDays = ttApplyAllDays ? [0, 1, 2, 3, 4, 5, 6] : [selectedDay];
+                              const expanded = ttParsed.blocks.flatMap((pb) => {
+                                const daysForBlock =
+                                  !ttApplyAllDays
+                                    ? [selectedDay]
+                                    : pb.days && pb.days.length > 0
+                                      ? pb.days
+                                      : targetDays;
+                                return daysForBlock.map((d) => ({
+                                  title: pb.title,
+                                  day: d,
+                                  startTime: pb.startTime,
+                                  endTime: pb.endTime,
+                                  category: pb.category,
+                                  location: pb.location,
+                                  autoBlock: pb.autoBlock,
+                                  autoPomodoro: pb.autoPomodoro,
+                                  notifyStart: pb.notifyStart,
+                                }));
+                              });
+                              const added = importTimetableBlocks(expanded, {
+                                replaceExisting: ttReplaceExisting,
+                              });
+                              setTtParsed(null);
+                              setTtPasteText('');
+                              setTtImportOpen(false);
+                              Alert.alert(
+                                'Timetable Imported',
+                                `Added ${added} blocks with live notifications, app blocking & Pomodoro triggers.`
+                              );
+                            }}
+                          />
+                        </>
+                      )}
+                    </View>
+                  )}
+                </View>
+              )}
+            </Card>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
               {DAYS.map((d, idx) => {
                 const active = selectedDay === idx;
@@ -624,6 +1016,73 @@ export default function PlannerScreen() {
                     AUTO-BLOCK
                   </Text>
                 </Pressable>
+                <Pressable
+                  onPress={() => {
+                    const cycle = [0, 5, 10, 15];
+                    setTtPrepMin(cycle[(cycle.indexOf(ttPrepMin) + 1) % cycle.length]);
+                  }}
+                  style={[
+                    styles.miniChip,
+                    {
+                      backgroundColor: ttPrepMin > 0 ? theme.primary : theme.surfaceAlt,
+                      borderColor: ttPrepMin > 0 ? theme.primary : theme.border,
+                    },
+                  ]}
+                >
+                  <Text style={{ fontSize: 10, fontWeight: '800', color: ttPrepMin > 0 ? theme.primaryText : theme.textSecondary }}>
+                    {ttPrepMin > 0 ? `PREP -${ttPrepMin}M` : 'PREP OFF'}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setTtDnd((v) => !v)}
+                  style={[
+                    styles.miniChip,
+                    {
+                      backgroundColor: ttDnd ? theme.primary : theme.surfaceAlt,
+                      borderColor: ttDnd ? theme.primary : theme.border,
+                    },
+                  ]}
+                >
+                  <Text style={{ fontSize: 10, fontWeight: '800', color: ttDnd ? theme.primaryText : theme.textSecondary }}>
+                    {ttDnd ? 'DND ON' : 'DND'}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    const cycle: (AutomationSoundPreset | null)[] = [null, 'lofi', 'piano', 'pad', 'acoustic', 'ambient'];
+                    setTtSound(cycle[(cycle.indexOf(ttSound) + 1) % cycle.length]);
+                  }}
+                  style={[
+                    styles.miniChip,
+                    {
+                      backgroundColor: ttSound ? theme.primary : theme.surfaceAlt,
+                      borderColor: ttSound ? theme.primary : theme.border,
+                    },
+                  ]}
+                >
+                  <Text style={{ fontSize: 10, fontWeight: '800', color: ttSound ? theme.primaryText : theme.textSecondary }}>
+                    {ttSound ? ttSound.toUpperCase() : 'LO-FI'}
+                  </Text>
+                </Pressable>
+                {db.profiles.length > 0 && (
+                  <Pressable
+                    onPress={() => {
+                      const ids: (string | null)[] = [null, ...db.profiles.map((p) => p.id)];
+                      setTtProfileId(ids[(ids.indexOf(ttProfileId) + 1) % ids.length]);
+                    }}
+                    style={[
+                      styles.miniChip,
+                      {
+                        backgroundColor: ttProfileId ? theme.primary : theme.surfaceAlt,
+                        borderColor: ttProfileId ? theme.primary : theme.border,
+                      },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 10, fontWeight: '800', color: ttProfileId ? theme.primaryText : theme.textSecondary }}>
+                      {ttProfileId ? (profileNameMap.get(ttProfileId) ?? 'PROFILE').toUpperCase() : 'PROFILE'}
+                    </Text>
+                  </Pressable>
+                )}
               </View>
               <Button
                 title="Add Block"
@@ -639,6 +1098,10 @@ export default function PlannerScreen() {
                     endTime: ttEnd.trim() || '10:00',
                     category: ttCategory,
                     autoBlock: ttAutoBlock,
+                    prepMinutes: ttPrepMin > 0 ? ttPrepMin : null,
+                    profileId: ttProfileId,
+                    enableDnd: ttDnd,
+                    soundPreset: ttSound,
                   });
                   setTtTitle('');
                 }}
@@ -646,65 +1109,196 @@ export default function PlannerScreen() {
               />
             </Card>
 
-            {dayBlocks.map((b) => (
-              <Card key={b.id} style={styles.rowBetween}>
-                <View style={{ flex: 1 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <CalendarClock size={14} color={theme.textSecondary} />
-                    <Text style={[styles.itemTitle, { color: theme.text }]}>{b.title}</Text>
+            {dayBlocks.map((b) => {
+              const isDoneToday = !!b.completedDates?.includes(today);
+              const isActiveNow =
+                b.day === todayDay && isTimeWithinWindow(b.startTime, b.endTime, new Date(nowMinBucket * 60_000));
+              return (
+                <Card
+                  key={b.id}
+                  style={{
+                    borderColor: isActiveNow ? theme.primary : theme.border,
+                  }}
+                >
+                  <View style={styles.rowBetween}>
+                    <Pressable
+                      onPress={() => {
+                        hapticTap('light');
+                        toggleTimetableBlockDone(b.id, today);
+                      }}
+                      style={{ marginRight: 8 }}
+                      hitSlop={8}
+                    >
+                      {isDoneToday ? (
+                        <CheckCircle2 size={18} color={theme.emerald} />
+                      ) : (
+                        <Circle size={18} color={theme.textMuted} />
+                      )}
+                    </Pressable>
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Text
+                          style={[
+                            styles.itemTitle,
+                            {
+                              color: isDoneToday ? theme.textMuted : theme.text,
+                              textDecorationLine: isDoneToday ? 'line-through' : 'none',
+                            },
+                          ]}
+                        >
+                          {b.title}
+                        </Text>
+                        {isActiveNow && (
+                          <Text style={{ fontSize: 9, fontWeight: '900', color: theme.emerald }}>
+                            LIVE
+                          </Text>
+                        )}
+                      </View>
+                      <Text style={[styles.metaTxt, { color: theme.textMuted }]}>
+                        {fmt12h(b.startTime)} – {fmt12h(b.endTime)} · {b.category.toUpperCase()}
+                        {b.autoBlock ? ' · SHIELD' : ''}
+                        {b.autoPomodoro ? ' · POMO' : ''}
+                        {b.prepMinutes ? ` · -${b.prepMinutes}M` : ''}
+                        {b.profileId ? ` · ${(profileNameMap.get(b.profileId) ?? 'PROF').toUpperCase()}` : ''}
+                        {b.enableDnd ? ' · DND' : ''}
+                        {b.soundPreset ? ` · ${b.soundPreset.toUpperCase()}` : ''}
+                      </Text>
+                    </View>
+                    <Pressable
+                      onPress={() => {
+                        hapticTap('light');
+                        updateTimetableBlock(b.id, { autoBlock: !b.autoBlock });
+                      }}
+                      style={[
+                        styles.miniChip,
+                        {
+                          backgroundColor: b.autoBlock ? theme.primary : theme.surfaceAlt,
+                          borderColor: b.autoBlock ? theme.primary : theme.border,
+                          marginRight: 4,
+                        },
+                      ]}
+                    >
+                      <Shield size={10} color={b.autoBlock ? theme.primaryText : theme.textMuted} />
+                    </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        hapticTap('light');
+                        updateTimetableBlock(b.id, { autoPomodoro: !b.autoPomodoro });
+                      }}
+                      style={[
+                        styles.miniChip,
+                        {
+                          backgroundColor: b.autoPomodoro ? theme.primary : theme.surfaceAlt,
+                          borderColor: b.autoPomodoro ? theme.primary : theme.border,
+                          marginRight: 4,
+                        },
+                      ]}
+                    >
+                      <Clock size={10} color={b.autoPomodoro ? theme.primaryText : theme.textMuted} />
+                    </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        hapticTap('light');
+                        updateTimetableBlock(b.id, { notifyStart: b.notifyStart === false });
+                      }}
+                      style={[
+                        styles.miniChip,
+                        {
+                          backgroundColor: b.notifyStart !== false ? theme.primary : theme.surfaceAlt,
+                          borderColor: b.notifyStart !== false ? theme.primary : theme.border,
+                          marginRight: 6,
+                        },
+                      ]}
+                    >
+                      <Bell size={10} color={b.notifyStart !== false ? theme.primaryText : theme.textMuted} />
+                    </Pressable>
+                    <Pressable onPress={() => deleteTimetableBlock(b.id)} hitSlop={8}>
+                      <Trash2 size={15} color={theme.textMuted} />
+                    </Pressable>
                   </View>
-                  <Text style={[styles.metaTxt, { color: theme.textMuted }]}>
-                    {fmt12h(b.startTime)} – {fmt12h(b.endTime)} · {b.category.toUpperCase()}
-                    {b.autoBlock ? ' · AUTO-BLOCK' : ''}
-                  </Text>
-                </View>
-                <Pressable
-                  onPress={() => {
-                    hapticTap('light');
-                    updateTimetableBlock(b.id, { autoBlock: !b.autoBlock });
-                  }}
-                  style={[
-                    styles.miniChip,
-                    {
-                      backgroundColor: b.autoBlock ? theme.primary : theme.surfaceAlt,
-                      borderColor: b.autoBlock ? theme.primary : theme.border,
-                      marginRight: 6,
-                    },
-                  ]}
-                >
-                  <Shield size={10} color={b.autoBlock ? theme.primaryText : theme.textMuted} />
-                </Pressable>
-                <Pressable
-                  onPress={() => {
-                    hapticTap('light');
-                    addTimetableBlock({
-                      title: b.title,
-                      day: (b.day + 1) % 7,
-                      startTime: b.startTime,
-                      endTime: b.endTime,
-                      category: b.category,
-                      autoBlock: b.autoBlock,
-                    });
-                  }}
-                  style={[styles.miniChip, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, marginRight: 6 }]}
-                >
-                  <Text style={{ fontSize: 10, fontWeight: '800', color: theme.textSecondary }}>
-                    + {DAYS[(b.day + 1) % 7]}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => updateTimetableBlock(b.id, { day: (b.day + 1) % 7 })}
-                  style={[styles.miniChip, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, marginRight: 6 }]}
-                >
-                  <Text style={{ fontSize: 10, fontWeight: '800', color: theme.textSecondary }}>
-                    MOVE → {DAYS[(b.day + 1) % 7]}
-                  </Text>
-                </Pressable>
-                <Pressable onPress={() => deleteTimetableBlock(b.id)} hitSlop={8}>
-                  <Trash2 size={15} color={theme.textMuted} />
-                </Pressable>
-              </Card>
-            ))}
+                  {/* Per-Block Bindings & Prep Reminder Bar (#2 & #5) */}
+                  <View style={[styles.chipWrap, { marginTop: 8 }]}>
+                    <Pressable
+                      onPress={() => {
+                        hapticTap('light');
+                        const cycle = [0, 5, 10, 15];
+                        const cur = b.prepMinutes ?? 0;
+                        const next = cycle[(cycle.indexOf(cur) + 1) % cycle.length];
+                        updateTimetableBlock(b.id, { prepMinutes: next > 0 ? next : null });
+                      }}
+                      style={[
+                        styles.miniChip,
+                        {
+                          backgroundColor: b.prepMinutes ? theme.primarySoft : theme.surfaceAlt,
+                          borderColor: b.prepMinutes ? theme.primary : theme.border,
+                        },
+                      ]}
+                    >
+                      <Text style={{ fontSize: 9.5, fontWeight: '800', color: b.prepMinutes ? theme.accent : theme.textMuted }}>
+                        {b.prepMinutes ? `PREP -${b.prepMinutes}M` : 'PREP'}
+                      </Text>
+                    </Pressable>
+                    {db.profiles.length > 0 && (
+                      <Pressable
+                        onPress={() => {
+                          hapticTap('light');
+                          const ids: (string | null)[] = [null, ...db.profiles.map((p) => p.id)];
+                          const cur = b.profileId ?? null;
+                          updateTimetableBlock(b.id, { profileId: ids[(ids.indexOf(cur) + 1) % ids.length] });
+                        }}
+                        style={[
+                          styles.miniChip,
+                          {
+                            backgroundColor: b.profileId ? theme.primarySoft : theme.surfaceAlt,
+                            borderColor: b.profileId ? theme.primary : theme.border,
+                          },
+                        ]}
+                      >
+                        <Text style={{ fontSize: 9.5, fontWeight: '800', color: b.profileId ? theme.accent : theme.textMuted }}>
+                          {b.profileId ? (profileNameMap.get(b.profileId) ?? 'PROFILE').toUpperCase() : 'PROFILE'}
+                        </Text>
+                      </Pressable>
+                    )}
+                    <Pressable
+                      onPress={() => {
+                        hapticTap('light');
+                        updateTimetableBlock(b.id, { enableDnd: !b.enableDnd });
+                      }}
+                      style={[
+                        styles.miniChip,
+                        {
+                          backgroundColor: b.enableDnd ? theme.primarySoft : theme.surfaceAlt,
+                          borderColor: b.enableDnd ? theme.primary : theme.border,
+                        },
+                      ]}
+                    >
+                      <Text style={{ fontSize: 9.5, fontWeight: '800', color: b.enableDnd ? theme.accent : theme.textMuted }}>
+                        {b.enableDnd ? 'DND ON' : 'DND'}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        hapticTap('light');
+                        const cycle: (AutomationSoundPreset | null)[] = [null, 'lofi', 'piano', 'pad', 'acoustic', 'ambient'];
+                        const cur = b.soundPreset ?? null;
+                        updateTimetableBlock(b.id, { soundPreset: cycle[(cycle.indexOf(cur) + 1) % cycle.length] });
+                      }}
+                      style={[
+                        styles.miniChip,
+                        {
+                          backgroundColor: b.soundPreset ? theme.primarySoft : theme.surfaceAlt,
+                          borderColor: b.soundPreset ? theme.primary : theme.border,
+                        },
+                      ]}
+                    >
+                      <Text style={{ fontSize: 9.5, fontWeight: '800', color: b.soundPreset ? theme.accent : theme.textMuted }}>
+                        {b.soundPreset ? b.soundPreset.toUpperCase() : 'LO-FI'}
+                      </Text>
+                    </Pressable>
+                  </View>
+                </Card>
+              );
+            })}
 
             <SectionHeader title="Free Slot Finder" />
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -1430,6 +2024,163 @@ export default function PlannerScreen() {
         <View style={{ height: 48 }} />
       </ScrollView>
       <QuickCaptureModal visible={captureOpen} onClose={() => setCaptureOpen(false)} />
+      {editingGridBlockId && (() => {
+        const blk = db.timetableBlocks.find((x) => x.id === editingGridBlockId);
+        if (!blk) return null;
+        const isDoneToday = !!blk.completedDates?.includes(today);
+        return (
+          <Modal
+            visible
+            animationType="fade"
+            transparent
+            onRequestClose={() => setEditingGridBlockId(null)}
+          >
+            <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'flex-end', padding: 14 }}>
+              <Card>
+                <View style={[styles.rowBetween, { marginBottom: 10 }]}>
+                  <IndexLabel index={DAYS[blk.day] ?? 'DAY'} label="QUICK EDIT BLOCK" />
+                  <Pressable onPress={() => setEditingGridBlockId(null)} hitSlop={8}>
+                    <X size={18} color={theme.textMuted} />
+                  </Pressable>
+                </View>
+
+                <TextInput
+                  value={gridEditTitle}
+                  onChangeText={setGridEditTitle}
+                  placeholder="Block title"
+                  placeholderTextColor={theme.textMuted}
+                  style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border }]}
+                />
+                <View style={styles.inlineRow}>
+                  <TextInput
+                    value={gridEditStart}
+                    onChangeText={setGridEditStart}
+                    placeholder="09:00"
+                    placeholderTextColor={theme.textMuted}
+                    style={[styles.input, { flex: 1, backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border }]}
+                  />
+                  <Text style={{ color: theme.textMuted, fontWeight: '700' }}>to</Text>
+                  <TextInput
+                    value={gridEditEnd}
+                    onChangeText={setGridEditEnd}
+                    placeholder="10:00"
+                    placeholderTextColor={theme.textMuted}
+                    style={[styles.input, { flex: 1, backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border }]}
+                  />
+                </View>
+
+                <View style={[styles.chipWrap, { marginTop: 10 }]}>
+                  <Pressable
+                    onPress={() => {
+                      hapticTap('light');
+                      toggleTimetableBlockDone(blk.id, today);
+                    }}
+                    style={[
+                      styles.miniChip,
+                      {
+                        backgroundColor: isDoneToday ? theme.emeraldSoft : theme.surfaceAlt,
+                        borderColor: isDoneToday ? theme.emerald : theme.border,
+                      },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 10, fontWeight: '800', color: isDoneToday ? theme.emerald : theme.textSecondary }}>
+                      {isDoneToday ? 'DONE TODAY' : 'MARK DONE'}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => updateTimetableBlock(blk.id, { autoBlock: !blk.autoBlock })}
+                    style={[
+                      styles.miniChip,
+                      {
+                        backgroundColor: blk.autoBlock ? theme.primary : theme.surfaceAlt,
+                        borderColor: blk.autoBlock ? theme.primary : theme.border,
+                      },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 10, fontWeight: '800', color: blk.autoBlock ? theme.primaryText : theme.textSecondary }}>
+                      SHIELD
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => updateTimetableBlock(blk.id, { autoPomodoro: !blk.autoPomodoro })}
+                    style={[
+                      styles.miniChip,
+                      {
+                        backgroundColor: blk.autoPomodoro ? theme.primary : theme.surfaceAlt,
+                        borderColor: blk.autoPomodoro ? theme.primary : theme.border,
+                      },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 10, fontWeight: '800', color: blk.autoPomodoro ? theme.primaryText : theme.textSecondary }}>
+                      POMO
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => updateTimetableBlock(blk.id, { enableDnd: !blk.enableDnd })}
+                    style={[
+                      styles.miniChip,
+                      {
+                        backgroundColor: blk.enableDnd ? theme.primary : theme.surfaceAlt,
+                        borderColor: blk.enableDnd ? theme.primary : theme.border,
+                      },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 10, fontWeight: '800', color: blk.enableDnd ? theme.primaryText : theme.textSecondary }}>
+                      DND
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      const cycle = [0, 5, 10, 15];
+                      const cur = blk.prepMinutes ?? 0;
+                      const next = cycle[(cycle.indexOf(cur) + 1) % cycle.length];
+                      updateTimetableBlock(blk.id, { prepMinutes: next > 0 ? next : null });
+                    }}
+                    style={[
+                      styles.miniChip,
+                      {
+                        backgroundColor: blk.prepMinutes ? theme.primarySoft : theme.surfaceAlt,
+                        borderColor: blk.prepMinutes ? theme.primary : theme.border,
+                      },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 10, fontWeight: '800', color: blk.prepMinutes ? theme.accent : theme.textSecondary }}>
+                      {blk.prepMinutes ? `PREP -${blk.prepMinutes}M` : 'PREP'}
+                    </Text>
+                  </Pressable>
+                </View>
+
+                <View style={[styles.inlineRow, { marginTop: 12 }]}>
+                  <Button
+                    title="Save Changes"
+                    compact
+                    style={{ flex: 1 }}
+                    onPress={() => {
+                      updateTimetableBlock(blk.id, {
+                        title: gridEditTitle.trim() || blk.title,
+                        startTime: gridEditStart.trim() || blk.startTime,
+                        endTime: gridEditEnd.trim() || blk.endTime,
+                      });
+                      setEditingGridBlockId(null);
+                      hapticTap('success');
+                    }}
+                  />
+                  <Button
+                    title="Delete"
+                    variant="danger"
+                    compact
+                    onPress={() => {
+                      deleteTimetableBlock(blk.id);
+                      setEditingGridBlockId(null);
+                      hapticTap('warning');
+                    }}
+                  />
+                </View>
+              </Card>
+            </View>
+          </Modal>
+        );
+      })()}
     </SafeAreaView>
   );
 }

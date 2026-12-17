@@ -92,6 +92,20 @@ export const Card: React.FC<CardProps> = React.memo(function Card({
     overflow: 'hidden',
   };
 
+  const rimHighlight = !inverted ? (
+    <View
+      pointerEvents="none"
+      style={[
+        styles.topRim,
+        {
+          backgroundColor: theme.isDark
+            ? 'rgba(255,255,255,0.055)'
+            : 'rgba(255,255,255,0.85)',
+        },
+      ]}
+    />
+  ) : null;
+
   if (onPress) {
     return (
       <Pressable
@@ -124,12 +138,18 @@ export const Card: React.FC<CardProps> = React.memo(function Card({
             { transform: [{ scale: pressScale }] },
           ]}
         >
+          {rimHighlight}
           {children}
         </Animated.View>
       </Pressable>
     );
   }
-  return <View style={[base, style]}>{children}</View>;
+  return (
+    <View style={[base, style]}>
+      {rimHighlight}
+      {children}
+    </View>
+  );
 });
 
 export const Divider: React.FC<{ style?: ViewStyle }> = React.memo(function Divider({ style }) {
@@ -138,6 +158,13 @@ export const Divider: React.FC<{ style?: ViewStyle }> = React.memo(function Divi
 });
 
 const styles = StyleSheet.create({
+  topRim: {
+    position: 'absolute',
+    top: 0,
+    left: 20,
+    right: 20,
+    height: 1,
+  },
   divider: {
     height: 1,
     width: '100%',

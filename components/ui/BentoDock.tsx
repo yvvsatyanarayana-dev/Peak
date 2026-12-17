@@ -45,15 +45,16 @@ const TAB_META: Record<
 const NAV_PAD = 5;
 
 /**
- * Slim 52px Dual-Island Floating Dock with physics-based sliding active pill:
- * - Left Island: 5 icon tabs + spring-animated gliding pill behind active tab
- * - Right Island: Integrated Search + Quick Block command pill
+ * Slim 54px Dual-Island Machined OLED Dock:
+ * - Left Island: 5 icon tabs + high-contrast inverted spring-gliding squircle pill
+ * - Right Island: Tactile Search keycap + Quick Block / Lockdown command button
  */
 export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock({ state }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { theme, db, timer, nowMs, startQuickBlock, stopQuickBlock, hapticTap } = useFocusLock();
   const [searchOpen, setSearchOpen] = useState(false);
+  const [searchMounted, setSearchMounted] = useState(false);
   const [navWidth, setNavWidth] = useState(0);
   const [pillX] = useState(() => new Animated.Value(0));
 
@@ -64,9 +65,9 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
     if (slotWidth <= 0) return;
     Animated.spring(pillX, {
       toValue: state.index * slotWidth,
-      stiffness: 340,
-      damping: 28,
-      mass: 0.7,
+      stiffness: 380,
+      damping: 29,
+      mass: 0.65,
       useNativeDriver: Platform.OS !== 'web',
     }).start();
   }, [state.index, slotWidth, pillX]);
@@ -87,8 +88,9 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
     db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
 
   const bottomOffset = Math.max(insets.bottom, Platform.OS === 'ios' ? 14 : 12);
-  const shellBg = theme.surface;
-  const borderCol = theme.isDark ? '#1D1D22' : '#E4E4E7';
+  const shellBg = theme.isDark ? '#0B0B0E' : '#FFFFFF';
+  const borderCol = theme.isDark ? '#23232B' : '#E4E4E7';
+  const topHighlight = theme.isDark ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.9)';
   const activeBg = theme.surfaceAlt;
 
   return (
@@ -103,6 +105,10 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
             { backgroundColor: shellBg, borderColor: borderCol },
           ]}
         >
+          <View
+            pointerEvents="none"
+            style={[styles.topRim, { backgroundColor: topHighlight }]}
+          />
           {slotWidth > 0 && (
             <Animated.View
               pointerEvents="none"
@@ -110,13 +116,11 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
                 styles.slidingPill,
                 {
                   width: slotWidth,
-                  backgroundColor: activeBg,
+                  backgroundColor: theme.primary,
                   transform: [{ translateX: pillX }],
                 },
               ]}
-            >
-              <View style={[styles.pillDot, { backgroundColor: theme.text }]} />
-            </Animated.View>
+            />
           )}
 
           {state.routes.map((route, idx) => {
@@ -136,26 +140,26 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
                 }}
                 style={({ pressed }) => [
                   styles.tabBtn,
-                  pressed && !focused && { opacity: 0.6 },
+                  pressed && !focused && { opacity: 0.65, transform: [{ scale: 0.94 }] },
                 ]}
               >
                 <Icon
-                  size={19}
-                  color={focused ? theme.text : theme.textMuted}
-                  strokeWidth={focused ? 2.3 : 1.75}
+                  size={18.5}
+                  color={focused ? theme.primaryText : theme.textMuted}
+                  strokeWidth={focused ? 2.4 : 1.8}
                 />
                 {!focused && route.name === 'block' && pendingVaultCount > 0 && (
                   <View style={[styles.notifDot, { backgroundColor: theme.text }]} />
                 )}
                 {!focused && route.name === 'focus' && timer.isRunning && (
-                  <View style={[styles.notifDot, { backgroundColor: theme.text }]} />
+                  <View style={[styles.notifDot, { backgroundColor: theme.emerald }]} />
                 )}
               </Pressable>
             );
           })}
         </View>
 
-        {/* Right Command Island: Search + Quick Block */}
+        {/* Right Command Island: Tactile Search Keycap + Quick Block */}
         <View
           style={[
             styles.cmdIsland,
@@ -163,18 +167,24 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
             { backgroundColor: shellBg, borderColor: borderCol },
           ]}
         >
+          <View
+            pointerEvents="none"
+            style={[styles.topRim, { backgroundColor: topHighlight }]}
+          />
           <Pressable
             accessibilityLabel="Search features and quick actions"
             onPress={() => {
               hapticTap('light');
+              if (!searchMounted) setSearchMounted(true);
               setSearchOpen(true);
             }}
             style={({ pressed }) => [
               styles.cmdBtn,
-              pressed && { backgroundColor: activeBg, transform: [{ scale: 0.92 }] },
+              { backgroundColor: activeBg, borderWidth: 1, borderColor: borderCol },
+              pressed && { opacity: 0.78, transform: [{ scale: 0.93 }] },
             ]}
           >
-            <Search size={18} color={theme.text} strokeWidth={2.1} />
+            <Search size={17} color={theme.text} strokeWidth={2.2} />
           </Pressable>
 
           <View style={[styles.cmdDivider, { backgroundColor: borderCol }]} />
@@ -236,7 +246,7 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
         </View>
       </View>
 
-      {searchOpen && <QuickSearchModal visible={searchOpen} onClose={() => setSearchOpen(false)} />}
+      {searchMounted && <QuickSearchModal visible={searchOpen} onClose={() => setSearchOpen(false)} />}
     </View>
   );
 });
@@ -265,33 +275,32 @@ const styles = StyleSheet.create({
   },
   navIsland: {
     flex: 1,
-    height: 52,
-    borderRadius: 20,
+    height: 54,
+    borderRadius: 22,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: NAV_PAD,
     overflow: 'hidden',
   },
+  topRim: {
+    position: 'absolute',
+    top: 0,
+    left: 16,
+    right: 16,
+    height: 1,
+  },
   slidingPill: {
     position: 'absolute',
     left: NAV_PAD,
     top: 5,
-    height: 42,
-    borderRadius: 15,
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    paddingBottom: 5,
-  },
-  pillDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
+    height: 44,
+    borderRadius: 17,
   },
   tabBtn: {
     flex: 1,
-    height: 42,
-    borderRadius: 21,
+    height: 44,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -304,24 +313,25 @@ const styles = StyleSheet.create({
     borderRadius: 2.5,
   },
   cmdIsland: {
-    height: 52,
-    borderRadius: 20,
+    height: 54,
+    borderRadius: 22,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 4,
-    gap: 2,
+    padding: 5,
+    gap: 4,
+    overflow: 'hidden',
   },
   cmdBtn: {
-    width: 40,
+    width: 42,
     height: 44,
-    borderRadius: 16,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
   },
   cmdDivider: {
     width: 1,
-    height: 20,
-    marginHorizontal: 2,
+    height: 18,
+    marginHorizontal: 1,
   },
 });

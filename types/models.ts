@@ -1,6 +1,6 @@
 import { ThemeMode } from '@/constants/theme';
 
-export type BlockedItemType = 'app' | 'website' | 'keyword';
+export type BlockedItemType = 'app' | 'website' | 'keyword' | 'url_path' | 'regex';
 export type ProfileMode = 'block' | 'allow_only';
 export type UnlockMethod = 'timer' | 'qr' | 'nfc' | 'steps' | 'typing' | 'pin' | 'emergency' | 'wallet' | 'hold' | 'flashcard';
 
@@ -107,6 +107,10 @@ export interface SettingsRecord {
   strictnessNightHour?: number;        // Default 21 (9 PM)
   notificationSound?: 'default' | 'tuturu' | 'pulse' | 'alert'; // Custom notification chime
   customTracks?: CustomAudioTrack[];   // User-uploaded study songs for Sound Studio
+  accentPreset?: 'white' | 'emerald' | 'cyan' | 'amber' | 'crimson'; // UI feature #6
+  minimalHomeMode?: boolean;           // UI feature #3: Minimal 3-tile Home mode
+  homeTileOrder?: string[];            // UI feature #1: Custom Bento section order
+  hiddenHomeTiles?: string[];          // UI feature #1: Hidden Bento sections
 }
 
 export interface CustomAudioTrack {
@@ -184,15 +188,41 @@ export interface ScheduleRecord {
 
 export type AutomationTriggerType = 'time' | 'location' | 'wifi' | 'battery' | 'charging';
 
+export type AutomationRulePriority = 'high' | 'normal' | 'low';
+
+export type AutomationSoundPreset = 'lofi' | 'piano' | 'pad' | 'acoustic' | 'ambient';
+
+export interface AutomationCondition {
+  type: AutomationTriggerType;
+  value: string; // e.g. "09:00-12:00", "20", "true", wifi SSID, geofence label
+  latitude?: number | null;
+  longitude?: number | null;
+  radiusMeters?: number;
+}
+
+export interface AutomationRuleActions {
+  profileId: string;
+  startLockdownMinutes?: number | null;
+  enableDnd?: boolean;
+  soundPreset?: AutomationSoundPreset | null;
+}
+
 export interface AutomationRule {
   id: string;
   name: string;
+  /** Primary condition (kept in sync with conditions[0] for backward compatibility). */
   triggerType: AutomationTriggerType;
   triggerValue: string; // e.g. "09:00-12:00", "20", "true", wifi SSID, geofence label
   latitude: number | null;
   longitude: number | null;
   radiusMeters: number;
   profileId: string;
+  /** Multi-condition AND list. If omitted/empty, falls back to triggerType/triggerValue. */
+  conditions?: AutomationCondition[];
+  /** Multi-action THEN list. If omitted, falls back to activating profileId. */
+  actions?: AutomationRuleActions;
+  /** Conflict resolution order when multiple rules match at once. Default: 'normal'. */
+  priority?: AutomationRulePriority;
   enabled: boolean;
   lastTriggeredAt: number | null;
   createdAt: number;
@@ -407,7 +437,23 @@ export interface TimetableBlock {
   category: PlannerBlockCategory;
   location?: string;
   autoBlock: boolean;
+  autoPomodoro?: boolean;
+  notifyStart?: boolean;
+  /** Feature #2: Pre-block prep reminder in minutes (0/null = off, 5/10/15 = active). */
+  prepMinutes?: number | null;
+  /** Feature #5: Per-block Focus Profile, Auto-DND & Lo-Fi track binding. */
+  profileId?: string | null;
+  enableDnd?: boolean;
+  soundPreset?: AutomationSoundPreset | null;
+  completedDates?: string[]; // YYYY-MM-DD dates completed for daily tracking
   createdAt: number;
+}
+
+export interface TimetablePreset {
+  id: string;
+  name: string;
+  blocks: Omit<TimetableBlock, 'id' | 'createdAt' | 'completedDates'>[];
+  updatedAt: number;
 }
 
 export interface SemesterConfig {
@@ -491,6 +537,19 @@ export interface SkillEntry {
   minutesLogged: number;
   goalMin: number;
   createdAt: number;
+}
+
+export type EncryptedVaultCategory = 'note' | 'goal' | 'key' | 'journal';
+
+export interface EncryptedVaultItem {
+  id: string;
+  category: EncryptedVaultCategory;
+  /** Encrypted JSON payload containing { title, body } using v3 Encrypt-then-MAC. */
+  ciphertext: string;
+  /** SHA-256 checksum of plaintext JSON for integrity verification after decrypt. */
+  checksum: string;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface AppBackupPayload {

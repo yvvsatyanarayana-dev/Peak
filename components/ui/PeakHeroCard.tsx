@@ -1,11 +1,10 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle, Line, Polygon } from 'react-native-svg';
 import { Lock, Shield, ShieldCheck } from 'lucide-react-native';
 import { useFocusLock } from '@/context/FocusLockContext';
 import { Card } from '@/components/ui/Card';
 import { MotionView, SpecularSweep } from '@/components/ui/MotionView';
-import { DotGridBackdrop, IndexLabel, PulseDot, RegistrationCorners, SegmentedMeter } from '@/components/ui/HudPrimitives';
+import { DotGridBackdrop, IndexLabel, PulseDot, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import { ProgressRing } from '@/components/ui/ProgressRing';
 
 interface PeakHeroCardProps {
@@ -57,13 +56,6 @@ export const PeakHeroCard: React.FC<PeakHeroCardProps> = React.memo(function Pea
       ? 'rgba(0,0,0,0.12)'
       : 'rgba(255,255,255,0.18)'
     : theme.border;
-  const etchStroke = inv
-    ? theme.isDark
-      ? 'rgba(0,0,0,0.08)'
-      : 'rgba(255,255,255,0.09)'
-    : theme.isDark
-    ? 'rgba(255,255,255,0.05)'
-    : 'rgba(9,9,11,0.045)';
 
   return (
     <MotionView distance={12}>
@@ -75,44 +67,6 @@ export const PeakHeroCard: React.FC<PeakHeroCardProps> = React.memo(function Pea
       >
       <DotGridBackdrop inverted={inv} spacing={14} opacity={0.85} />
       <SpecularSweep inverted={inv} />
-      <RegistrationCorners
-        size={9}
-        inset={8}
-        color={
-          isLockdown
-            ? 'rgba(240,68,68,0.45)'
-            : inv
-            ? 'rgba(0,0,0,0.22)'
-            : 'rgba(255,255,255,0.22)'
-        }
-      />
-
-      {/* Subtle etched mountain wireframe matching Peak icon geometry */}
-      <View pointerEvents="none" style={styles.peakEtch}>
-        <Svg width={216} height={144} viewBox="0 0 216 144">
-          <Polygon
-            points="10,144 114,12 210,144"
-            fill="none"
-            stroke={etchStroke}
-            strokeWidth={1.4}
-          />
-          <Polygon
-            points="52,144 114,62 174,144"
-            fill="none"
-            stroke={etchStroke}
-            strokeWidth={0.95}
-          />
-          <Polygon
-            points="82,144 114,100 146,144"
-            fill="none"
-            stroke={etchStroke}
-            strokeWidth={0.7}
-          />
-          <Line x1="114" y1="12" x2="114" y2="144" stroke={etchStroke} strokeWidth={0.9} strokeDasharray="3 4" />
-          <Line x1="34" y1="104" x2="192" y2="104" stroke={etchStroke} strokeWidth={0.6} strokeDasharray="2 5" />
-          <Circle cx={114} cy={12} r={3} fill={fg} opacity={0.35} />
-        </Svg>
-      </View>
 
       {/* Main Content */}
       <View style={styles.body}>
@@ -126,7 +80,19 @@ export const PeakHeroCard: React.FC<PeakHeroCardProps> = React.memo(function Pea
             />
             <IndexLabel index="00" label={statusLabel} inverted={inv} />
           </View>
-          <View style={styles.stateInline}>
+          <View
+            style={[
+              styles.stateInline,
+              {
+                borderColor: isLockdown ? 'rgba(240,68,68,0.45)' : ruleColor,
+                backgroundColor: inv
+                  ? theme.isDark
+                    ? 'rgba(0,0,0,0.06)'
+                    : 'rgba(255,255,255,0.12)'
+                  : theme.surfaceAlt,
+              },
+            ]}
+          >
             {isLockdown ? (
               <Lock size={11} color={theme.danger} />
             ) : inv ? (
@@ -203,11 +169,6 @@ export const PeakHeroCard: React.FC<PeakHeroCardProps> = React.memo(function Pea
 });
 
 const styles = StyleSheet.create({
-  peakEtch: {
-    position: 'absolute',
-    right: -18,
-    bottom: 28,
-  },
   body: {
     paddingHorizontal: 20,
     paddingTop: 20,
@@ -227,6 +188,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
   },
   stateTxt: {
     fontSize: 9,

@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import { getNativeSqliteDb } from '@/services/sqliteClient';
 import { todayKey } from '@/utils/time';
 import {
   ApplicationEntry,
@@ -8,6 +9,7 @@ import {
   DailyReview,
   DelayedChange,
   DistractionNote,
+  EncryptedVaultItem,
   EnergyLogRecord,
   FlashcardRecord,
   FocusProfile,
@@ -31,6 +33,7 @@ import {
   TimeBlockRecord,
   TimeCapsuleRecord,
   TimetableBlock,
+  TimetablePreset,
   VaultNotification,
   WalletTransaction,
 } from '@/types/models';
@@ -63,6 +66,7 @@ export interface FocusDatabaseSnapshot {
   shutdownRecords: ShutdownRecord[];
   // Section 7 Graduate Student Planner collections
   timetableBlocks: TimetableBlock[];
+  timetablePresets?: TimetablePreset[];
   semesterConfig: SemesterConfig;
   plannerTasks: PlannerTask[];
   thesisChapters: ThesisChapter[];
@@ -70,6 +74,9 @@ export interface FocusDatabaseSnapshot {
   readingList: ReadingItem[];
   applications: ApplicationEntry[];
   skills: SkillEntry[];
+  // Zero-Knowledge Encrypted Vault (passphrase is NEVER stored)
+  vaultVerifierHash: string | null;
+  encryptedVaultItems: EncryptedVaultItem[];
 }
 
 export function createDefaultSettings(): SettingsRecord {
@@ -192,6 +199,7 @@ export function createInitialSnapshot(): FocusDatabaseSnapshot {
     energyLogs: [],
     shutdownRecords: [],
     timetableBlocks: [],
+    timetablePresets: [],
     semesterConfig: {
       name: 'Current Semester',
       startDate: todayKey(),
@@ -205,10 +213,10 @@ export function createInitialSnapshot(): FocusDatabaseSnapshot {
     readingList: [],
     applications: [],
     skills: [],
+    vaultVerifierHash: null,
+    encryptedVaultItems: [],
   };
 }
-
-import { getNativeSqliteDb } from '@/services/sqliteClient';
 
 const WEB_STORAGE_KEY = 'focuslock_sqlite_snapshot_v1';
 
@@ -241,22 +249,30 @@ export async function loadDatabaseSnapshot(): Promise<FocusDatabaseSnapshot> {
   if (!db) return initial;
 
   try {
-    const kvRows = await db.getAllAsync<{ key: string; value: string }>(
-      'SELECT key, value FROM kv_store WHERE key = ?',
-      ['snapshot_collections']
-    );
-    const settingsRows = await db.getAllAsync<{ data: string }>('SELECT data FROM settings WHERE id = 1');
-    const streakRows = await db.getAllAsync<{ data: string }>('SELECT data FROM streak WHERE id = 1');
-    const itemRows = await db.getAllAsync<{ data: string }>('SELECT data FROM blocked_items');
-    const profileRows = await db.getAllAsync<{ data: string }>('SELECT data FROM profiles');
-    const scheduleRows = await db.getAllAsync<{ data: string }>('SELECT data FROM schedules');
-    const taskRows = await db.getAllAsync<{ data: string }>('SELECT data FROM tasks');
-    const sessionRows = await db.getAllAsync<{ data: string }>(
-      'SELECT data FROM sessions ORDER BY start_time DESC'
-    );
-    const eventRows = await db.getAllAsync<{ data: string }>(
-      'SELECT data FROM block_events ORDER BY timestamp DESC'
-    );
+    const [
+      kvRows,
+      settingsRows,
+      streakRows,
+      itemRows,
+      profileRows,
+      scheduleRows,
+      taskRows,
+      sessionRows,
+      eventRows,
+    ] = await Promise.all([
+      db.getAllAsync<{ key: string; value: string }>(
+        'SELECT key, value FROM kv_store WHERE key = ?',
+        ['snapshot_collections']
+      ),
+      db.getAllAsync<{ data: string }>('SELECT data FROM settings WHERE id = 1'),
+      db.getAllAsync<{ data: string }>('SELECT data FROM streak WHERE id = 1'),
+      db.getAllAsync<{ data: string }>('SELECT data FROM blocked_items'),
+      db.getAllAsync<{ data: string }>('SELECT data FROM profiles'),
+      db.getAllAsync<{ data: string }>('SELECT data FROM schedules'),
+      db.getAllAsync<{ data: string }>('SELECT data FROM tasks'),
+      db.getAllAsync<{ data: string }>('SELECT data FROM sessions ORDER BY start_time DESC'),
+      db.getAllAsync<{ data: string }>('SELECT data FROM block_events ORDER BY timestamp DESC'),
+    ]);
 
     const safeParse = <T,>(raw: string | undefined, fallback: T): T => {
       if (!raw) return fallback;
@@ -281,7 +297,7 @@ export async function loadDatabaseSnapshot(): Promise<FocusDatabaseSnapshot> {
     const extra = safeParse<Partial<FocusDatabaseSnapshot>>(kvRows[0]?.value, {});
     const parsedProfiles = safeParseRows<FocusProfile>(profileRows);
 
-    return {
+    const loadedSnapshot: FocusDatabaseSnapshot = {
       settings: settingsRows[0]?.data
         ? { ...initial.settings, ...safeParse<Partial<FocusDatabaseSnapshot['settings']>>(settingsRows[0].data, {}) }
         : initial.settings,
@@ -311,6 +327,7 @@ export async function loadDatabaseSnapshot(): Promise<FocusDatabaseSnapshot> {
       energyLogs: extra.energyLogs ?? [],
       shutdownRecords: extra.shutdownRecords ?? [],
       timetableBlocks: extra.timetableBlocks ?? [],
+      timetablePresets: extra.timetablePresets ?? [],
       semesterConfig: extra.semesterConfig
         ? { ...initial.semesterConfig, ...extra.semesterConfig }
         : initial.semesterConfig,
@@ -320,11 +337,19 @@ export async function loadDatabaseSnapshot(): Promise<FocusDatabaseSnapshot> {
       readingList: extra.readingList ?? [],
       applications: extra.applications ?? [],
       skills: extra.skills ?? [],
+      vaultVerifierHash: extra.vaultVerifierHash ?? null,
+      encryptedVaultItems: extra.encryptedVaultItems ?? [],
     };
+    lastSavedSnapshot = loadedSnapshot;
+    lastSavedKvJson = kvRows[0]?.value ?? null;
+    return loadedSnapshot;
   } catch {
     return initial;
   }
 }
+
+let lastSavedSnapshot: FocusDatabaseSnapshot | null = null;
+let lastSavedKvJson: string | null = null;
 
 export async function saveDatabaseSnapshot(snapshot: FocusDatabaseSnapshot): Promise<void> {
   if (Platform.OS === 'web') {
@@ -340,6 +365,62 @@ export async function saveDatabaseSnapshot(snapshot: FocusDatabaseSnapshot): Pro
 
   const db = await getSqliteDb();
   if (!db) return;
+
+  const prev = lastSavedSnapshot;
+  const kvPayload = {
+    automationRules: snapshot.automationRules,
+    vaultNotifications: snapshot.vaultNotifications.slice(0, 200),
+    habits: snapshot.habits,
+    timeBlocks: snapshot.timeBlocks,
+    delayedChanges: snapshot.delayedChanges,
+    walletTransactions: snapshot.walletTransactions.slice(0, 300),
+    projects: snapshot.projects,
+    distractionNotes: snapshot.distractionNotes.slice(0, 200),
+    dailyReviews: snapshot.dailyReviews.slice(0, 120),
+    flashcards: snapshot.flashcards.slice(0, 500),
+    timeCapsules: snapshot.timeCapsules.slice(0, 100),
+    summitGoals: snapshot.summitGoals.slice(0, 50),
+    launchpads: snapshot.launchpads.slice(0, 50),
+    nfcStations: snapshot.nfcStations.slice(0, 50),
+    energyLogs: snapshot.energyLogs.slice(0, 500),
+    shutdownRecords: snapshot.shutdownRecords.slice(0, 120),
+    timetableBlocks: snapshot.timetableBlocks.slice(0, 200),
+    timetablePresets: (snapshot.timetablePresets ?? []).slice(0, 20),
+    semesterConfig: snapshot.semesterConfig,
+    plannerTasks: snapshot.plannerTasks.slice(0, 500),
+    thesisChapters: snapshot.thesisChapters.slice(0, 100),
+    meetingNotes: snapshot.meetingNotes.slice(0, 200),
+    readingList: snapshot.readingList.slice(0, 300),
+    applications: snapshot.applications.slice(0, 200),
+    skills: snapshot.skills.slice(0, 100),
+    vaultVerifierHash: snapshot.vaultVerifierHash ?? null,
+    encryptedVaultItems: (snapshot.encryptedVaultItems ?? []).slice(0, 300),
+  };
+  const kvJson = JSON.stringify(kvPayload);
+
+  const settingsChanged = !prev || prev.settings !== snapshot.settings;
+  const streakChanged = !prev || prev.streak !== snapshot.streak;
+  const itemsChanged = !prev || prev.blockedItems !== snapshot.blockedItems;
+  const profilesChanged = !prev || prev.profiles !== snapshot.profiles;
+  const schedulesChanged = !prev || prev.schedules !== snapshot.schedules;
+  const tasksChanged = !prev || prev.tasks !== snapshot.tasks;
+  const sessionsChanged = !prev || prev.sessions !== snapshot.sessions;
+  const eventsChanged = !prev || prev.blockEvents !== snapshot.blockEvents;
+  const kvChanged = kvJson !== lastSavedKvJson;
+
+  if (
+    !settingsChanged &&
+    !streakChanged &&
+    !itemsChanged &&
+    !profilesChanged &&
+    !schedulesChanged &&
+    !tasksChanged &&
+    !sessionsChanged &&
+    !eventsChanged &&
+    !kvChanged
+  ) {
+    return;
+  }
 
   try {
     const bulkInsert = async (
@@ -362,89 +443,73 @@ export async function saveDatabaseSnapshot(snapshot: FocusDatabaseSnapshot): Pro
 
     await db.execAsync('BEGIN TRANSACTION;');
     try {
-      await db.runAsync('INSERT OR REPLACE INTO settings (id, data) VALUES (1, ?)', [
-        JSON.stringify(snapshot.settings),
-      ]);
-      await db.runAsync('INSERT OR REPLACE INTO streak (id, data) VALUES (1, ?)', [
-        JSON.stringify(snapshot.streak),
-      ]);
-
-      await db.execAsync('DELETE FROM blocked_items;');
-      await bulkInsert(
-        'blocked_items',
-        'id, type, identifier, data',
-        snapshot.blockedItems.map((it) => [it.id, it.type, it.identifier, JSON.stringify(it)])
-      );
-
-      await db.execAsync('DELETE FROM profiles;');
-      await bulkInsert(
-        'profiles',
-        'id, name, mode, data',
-        snapshot.profiles.map((p) => [p.id, p.name, p.mode, JSON.stringify(p)])
-      );
-
-      await db.execAsync('DELETE FROM schedules;');
-      await bulkInsert(
-        'schedules',
-        'id, profile_id, data',
-        snapshot.schedules.map((s) => [s.id, s.profileId, JSON.stringify(s)])
-      );
-
-      await db.execAsync('DELETE FROM tasks;');
-      await bulkInsert(
-        'tasks',
-        'id, done, data',
-        snapshot.tasks.map((t) => [t.id, t.done ? 1 : 0, JSON.stringify(t)])
-      );
-
-      await db.execAsync('DELETE FROM sessions;');
-      await bulkInsert(
-        'sessions',
-        'id, start_time, completed, data',
-        snapshot.sessions.map((s) => [s.id, s.startTime, s.completed ? 1 : 0, JSON.stringify(s)])
-      );
-
-      await db.execAsync('DELETE FROM block_events;');
-      await bulkInsert(
-        'block_events',
-        'id, timestamp, unlocked, data',
-        snapshot.blockEvents.slice(0, 500).map((ev) => [ev.id, ev.timestamp, ev.unlocked ? 1 : 0, JSON.stringify(ev)])
-      );
-
-      await db.runAsync(
-        'INSERT OR REPLACE INTO kv_store (key, value, updated_at) VALUES (?, ?, ?)',
-        [
-          'snapshot_collections',
-          JSON.stringify({
-            automationRules: snapshot.automationRules,
-            vaultNotifications: snapshot.vaultNotifications.slice(0, 200),
-            habits: snapshot.habits,
-            timeBlocks: snapshot.timeBlocks,
-            delayedChanges: snapshot.delayedChanges,
-            walletTransactions: snapshot.walletTransactions.slice(0, 300),
-            projects: snapshot.projects,
-            distractionNotes: snapshot.distractionNotes.slice(0, 200),
-            dailyReviews: snapshot.dailyReviews.slice(0, 120),
-            flashcards: snapshot.flashcards.slice(0, 500),
-            timeCapsules: snapshot.timeCapsules.slice(0, 100),
-            summitGoals: snapshot.summitGoals.slice(0, 50),
-            launchpads: snapshot.launchpads.slice(0, 50),
-            nfcStations: snapshot.nfcStations.slice(0, 50),
-            energyLogs: snapshot.energyLogs.slice(0, 500),
-            shutdownRecords: snapshot.shutdownRecords.slice(0, 120),
-            timetableBlocks: snapshot.timetableBlocks.slice(0, 200),
-            semesterConfig: snapshot.semesterConfig,
-            plannerTasks: snapshot.plannerTasks.slice(0, 500),
-            thesisChapters: snapshot.thesisChapters.slice(0, 100),
-            meetingNotes: snapshot.meetingNotes.slice(0, 200),
-            readingList: snapshot.readingList.slice(0, 300),
-            applications: snapshot.applications.slice(0, 200),
-            skills: snapshot.skills.slice(0, 100),
-          }),
-          Date.now(),
-        ]
-      );
+      if (settingsChanged) {
+        await db.runAsync('INSERT OR REPLACE INTO settings (id, data) VALUES (1, ?)', [
+          JSON.stringify(snapshot.settings),
+        ]);
+      }
+      if (streakChanged) {
+        await db.runAsync('INSERT OR REPLACE INTO streak (id, data) VALUES (1, ?)', [
+          JSON.stringify(snapshot.streak),
+        ]);
+      }
+      if (itemsChanged) {
+        await db.execAsync('DELETE FROM blocked_items;');
+        await bulkInsert(
+          'blocked_items',
+          'id, type, identifier, data',
+          snapshot.blockedItems.map((it) => [it.id, it.type, it.identifier, JSON.stringify(it)])
+        );
+      }
+      if (profilesChanged) {
+        await db.execAsync('DELETE FROM profiles;');
+        await bulkInsert(
+          'profiles',
+          'id, name, mode, data',
+          snapshot.profiles.map((p) => [p.id, p.name, p.mode, JSON.stringify(p)])
+        );
+      }
+      if (schedulesChanged) {
+        await db.execAsync('DELETE FROM schedules;');
+        await bulkInsert(
+          'schedules',
+          'id, profile_id, data',
+          snapshot.schedules.map((s) => [s.id, s.profileId, JSON.stringify(s)])
+        );
+      }
+      if (tasksChanged) {
+        await db.execAsync('DELETE FROM tasks;');
+        await bulkInsert(
+          'tasks',
+          'id, done, data',
+          snapshot.tasks.map((t) => [t.id, t.done ? 1 : 0, JSON.stringify(t)])
+        );
+      }
+      if (sessionsChanged) {
+        await db.execAsync('DELETE FROM sessions;');
+        await bulkInsert(
+          'sessions',
+          'id, start_time, completed, data',
+          snapshot.sessions.map((s) => [s.id, s.startTime, s.completed ? 1 : 0, JSON.stringify(s)])
+        );
+      }
+      if (eventsChanged) {
+        await db.execAsync('DELETE FROM block_events;');
+        await bulkInsert(
+          'block_events',
+          'id, timestamp, unlocked, data',
+          snapshot.blockEvents.slice(0, 500).map((ev) => [ev.id, ev.timestamp, ev.unlocked ? 1 : 0, JSON.stringify(ev)])
+        );
+      }
+      if (kvChanged) {
+        await db.runAsync(
+          'INSERT OR REPLACE INTO kv_store (key, value, updated_at) VALUES (?, ?, ?)',
+          ['snapshot_collections', kvJson, Date.now()]
+        );
+      }
       await db.execAsync('COMMIT;');
+      lastSavedSnapshot = snapshot;
+      lastSavedKvJson = kvJson;
     } catch (txErr) {
       await db.execAsync('ROLLBACK;').catch(() => {});
       throw txErr;
@@ -455,6 +520,8 @@ export async function saveDatabaseSnapshot(snapshot: FocusDatabaseSnapshot): Pro
 }
 
 export async function clearDatabase(): Promise<FocusDatabaseSnapshot> {
+  lastSavedSnapshot = null;
+  lastSavedKvJson = null;
   const fresh = createInitialSnapshot();
   await saveDatabaseSnapshot(fresh);
   return fresh;

@@ -36,7 +36,18 @@ import { BentoPageHero } from '@/components/ui/BentoPageHero';
 import { MotionView } from '@/components/ui/MotionView';
 import { GlassAmbientBackdrop, IndexLabel, RegistrationCorners } from '@/components/ui/HudPrimitives';
 import { promptBiometricAuth, verifyPinWithGuard } from '@/services/authGuard';
-import { AutomationTriggerType } from '@/types/models';
+import {
+  AutomationCondition,
+  AutomationRulePriority,
+  AutomationSoundPreset,
+  AutomationTriggerType,
+} from '@/types/models';
+import {
+  formatConditionShort,
+  formatRuleSummary,
+  formatSoundPresetShort,
+  sortRulesByPriority,
+} from '@/utils/automationEngine';
 import { Radius, Spacing } from '@/constants/theme';
 import { formatRemainingMs } from '@/utils/time';
 
@@ -76,10 +87,16 @@ export default function RulesScreen() {
   const [editSchStrict, setEditSchStrict] = useState(false);
   const [newProfileName, setNewProfileName] = useState('');
 
-  // Automation rule form
+  // Automation rule form (IF -> AND -> THEN multi-condition builder)
   const [ruleName, setRuleName] = useState('');
-  const [triggerType, setTriggerType] = useState<AutomationTriggerType>('charging');
-  const [triggerValue, setTriggerValue] = useState('Night Charge');
+  const [triggerType, setTriggerType] = useState<AutomationTriggerType>('time');
+  const [triggerValue, setTriggerValue] = useState('22:00-07:00');
+  const [draftConditions, setDraftConditions] = useState<AutomationCondition[]>([]);
+  const [rulePriority, setRulePriority] = useState<AutomationRulePriority>('normal');
+  const [ruleLockMin, setRuleLockMin] = useState<number | null>(null);
+  const [ruleEnableDnd, setRuleEnableDnd] = useState(false);
+  const [ruleSoundPreset, setRuleSoundPreset] = useState<AutomationSoundPreset | null>(null);
+  const [ruleTargetProfileId, setRuleTargetProfileId] = useState<string | null>(null);
   const [locStatus, setLocStatus] = useState<string | null>(null);
 
   // Exam countdown
@@ -189,6 +206,40 @@ export default function RulesScreen() {
   );
   const getProfileName = (pid: string) => profileNameById.get(pid) ?? 'Profile';
 
+  const triggerPlaceholder: Record<AutomationTriggerType, string> = {
+    charging: 'No value needed (triggers while charging)',
+    battery: 'Battery % threshold (e.g. 20)',
+    wifi: 'Exact Wi-Fi name (e.g. Home-WiFi)',
+    time: 'Time window (e.g. 22:00-07:00)',
+    location: 'Tap "Use Current GPS" below',
+  };
+
+  const handleSelectTriggerType = (next: AutomationTriggerType) => {
+    setTriggerType(next);
+    if (next === 'charging') setTriggerValue('true');
+    else if (next === 'battery') setTriggerValue('20');
+    else if (next === 'time') setTriggerValue('22:00-07:00');
+    else if (next === 'wifi') setTriggerValue('');
+    else setTriggerValue('');
+  };
+
+  const handleAddDraftCondition = () => {
+    if (triggerType === 'location') {
+      handleCaptureLocation();
+      return;
+    }
+    const cleanVal = triggerType === 'charging' ? 'true' : triggerValue.trim();
+    if (!cleanVal) {
+      Alert.alert('Missing Value', 'Enter a condition value before adding.');
+      return;
+    }
+    setDraftConditions((prev) => [
+      ...prev.filter((c) => c.type !== triggerType),
+      { type: triggerType, value: cleanVal },
+    ]);
+    hapticTap('light');
+  };
+
   const handleCaptureLocation = async () => {
     try {
       const Location = await import('expo-location');
@@ -198,20 +249,20 @@ export default function RulesScreen() {
         return;
       }
       const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      const coordLabel = `${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}`;
       setTriggerType('location');
-      setTriggerValue(`${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}`);
-      setLocStatus('Live GPS coordinates captured');
-      addAutomationRule({
-        name: ruleName.trim() || 'Study Zone Geofence',
-        triggerType: 'location',
-        triggerValue: `${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}`,
-        latitude: pos.coords.latitude,
-        longitude: pos.coords.longitude,
-        radiusMeters: 200,
-        profileId: resolvedProfileId,
-        enabled: true,
-      });
-      setRuleName('');
+      setTriggerValue(coordLabel);
+      setDraftConditions((prev) => [
+        ...prev.filter((c) => c.type !== 'location'),
+        {
+          type: 'location',
+          value: coordLabel,
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+          radiusMeters: 200,
+        },
+      ]);
+      setLocStatus(`GPS added: ${coordLabel} (200m)`);
       hapticTap('success');
     } catch {
       Alert.alert('GPS Unavailable', 'Unable to read location on this device right now.');
@@ -219,19 +270,71 @@ export default function RulesScreen() {
   };
 
   const handleAddRule = () => {
-    if (!ruleName.trim()) return;
+    const cleanName = ruleName.trim();
+    if (!cleanName) {
+      Alert.alert('Rule Name Required', 'Give your automation rule a short name.');
+      return;
+    }
+    const finalConditions: AutomationCondition[] =
+      draftConditions.length > 0
+        ? draftConditions
+        : triggerType === 'location'
+          ? []
+          : [
+              {
+                type: triggerType,
+                value: triggerType === 'charging' ? 'true' : triggerValue.trim() || triggerType,
+              },
+            ];
+    if (finalConditions.length === 0) {
+      Alert.alert('Add Condition', 'Add at least one condition (or tap Use Current GPS).');
+      return;
+    }
+    const primary = finalConditions[0];
+    const targetPid = ruleTargetProfileId || resolvedProfileId;
     addAutomationRule({
-      name: ruleName.trim(),
-      triggerType,
-      triggerValue: triggerValue.trim() || triggerType,
-      latitude: null,
-      longitude: null,
-      radiusMeters: 200,
-      profileId: resolvedProfileId,
+      name: cleanName,
+      triggerType: primary.type,
+      triggerValue: primary.value,
+      latitude: primary.latitude ?? null,
+      longitude: primary.longitude ?? null,
+      radiusMeters: primary.radiusMeters ?? 200,
+      profileId: targetPid,
+      conditions: finalConditions,
+      actions: {
+        profileId: targetPid,
+        startLockdownMinutes: ruleLockMin,
+        enableDnd: ruleEnableDnd,
+        soundPreset: ruleSoundPreset,
+      },
+      priority: rulePriority,
       enabled: true,
     });
     setRuleName('');
+    setDraftConditions([]);
+    setRuleLockMin(null);
+    setRuleEnableDnd(false);
+    setRuleSoundPreset(null);
+    setRulePriority('normal');
+    setLocStatus(null);
+    hapticTap('success');
   };
+
+  const cycleRulePriority = (id: string, current?: AutomationRulePriority) => {
+    if (isLockdown) {
+      Alert.alert('Lockdown Active', 'Cannot change rule priority during lockdown.');
+      return;
+    }
+    const next: AutomationRulePriority =
+      current === 'high' ? 'low' : current === 'low' ? 'normal' : 'high';
+    updateAutomationRule(id, { priority: next });
+    hapticTap('light');
+  };
+
+  const sortedAutomationRules = useMemo(
+    () => sortRulesByPriority(db.automationRules),
+    [db.automationRules]
+  );
 
   const handleAddSchedule = () => {
     if (!schName.trim() || schDays.length === 0) return;
@@ -694,22 +797,24 @@ export default function RulesScreen() {
           </Card>
         ))}
 
-        {/* Smart Rule Builder */}
-        <SectionHeader title="Smart Automation (IF → THEN)" />
+        {/* Smart Rule Builder (Multi-Condition IF -> AND -> THEN) */}
+        <SectionHeader title="Smart Automation (IF → AND → THEN)" />
         <Card>
           <TextInput
             value={ruleName}
             onChangeText={setRuleName}
-            placeholder="Rule name (e.g. Library Focus)"
+            placeholder="Rule name (e.g. Night Study Lock)"
             placeholderTextColor={theme.textMuted}
-            style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border, marginBottom: 8 }]}
+            style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border, marginBottom: 10 }]}
           />
+
+          <Text style={[styles.microLabel, { color: theme.textMuted }]}>IF / AND CONDITIONS</Text>
           <View style={styles.triggerGrid}>
             {[
+              { id: 'time' as const, label: 'Time', icon: Clock },
               { id: 'charging' as const, label: 'Charging', icon: BatteryCharging },
               { id: 'battery' as const, label: 'Battery %', icon: Shield },
               { id: 'wifi' as const, label: 'Wi-Fi', icon: Wifi },
-              { id: 'time' as const, label: 'Time', icon: Clock },
               { id: 'location' as const, label: 'GPS Place', icon: MapPin },
             ].map((t) => {
               const Icon = t.icon;
@@ -717,7 +822,7 @@ export default function RulesScreen() {
               return (
                 <Pressable
                   key={t.id}
-                  onPress={() => setTriggerType(t.id)}
+                  onPress={() => handleSelectTriggerType(t.id)}
                   style={[
                     styles.trigChip,
                     {
@@ -734,64 +839,233 @@ export default function RulesScreen() {
               );
             })}
           </View>
-          <TextInput
-            value={triggerValue}
-            onChangeText={setTriggerValue}
-            placeholder="Trigger condition (e.g. <20%, Campus-WiFi, 08:00-11:00)"
-            placeholderTextColor={theme.textMuted}
-            style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border, marginTop: 8 }]}
-          />
+
+          {triggerType !== 'charging' && triggerType !== 'location' && (
+            <TextInput
+              value={triggerValue}
+              onChangeText={setTriggerValue}
+              placeholder={triggerPlaceholder[triggerType]}
+              placeholderTextColor={theme.textMuted}
+              style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border, marginTop: 8 }]}
+            />
+          )}
+
           <View style={styles.inlineRow}>
-            <Button title="Add Rule" compact onPress={handleAddRule} style={{ flex: 1, marginTop: 8 }} />
             <Button
-              title="Use Current GPS"
+              title={draftConditions.length === 0 ? 'Add Condition' : 'Add AND'}
               variant="secondary"
               compact
-              icon={<MapPin size={14} color={theme.text} />}
+              icon={<Plus size={13} color={theme.text} />}
+              onPress={handleAddDraftCondition}
+              style={{ flex: 1, marginTop: 8 }}
+            />
+            <Button
+              title="Use GPS"
+              variant="secondary"
+              compact
+              icon={<MapPin size={13} color={theme.text} />}
               onPress={handleCaptureLocation}
               style={{ flex: 1, marginTop: 8 }}
             />
           </View>
+
+          {draftConditions.length > 0 && (
+            <View style={[styles.triggerGrid, { marginTop: 10 }]}>
+              {draftConditions.map((c, idx) => (
+                <View key={`${c.type}-${idx}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                  {idx > 0 && (
+                    <Text style={{ color: theme.textMuted, fontSize: 10, fontWeight: '800' }}>AND</Text>
+                  )}
+                  <Pressable
+                    onPress={() =>
+                      setDraftConditions((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    style={[
+                      styles.condPill,
+                      { backgroundColor: theme.primarySoft, borderColor: theme.primary },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 10, fontWeight: '800', color: theme.accent }}>
+                      {formatConditionShort(c)}
+                    </Text>
+                    <X size={11} color={theme.accent} />
+                  </Pressable>
+                </View>
+              ))}
+            </View>
+          )}
           {locStatus && <Text style={{ color: theme.emerald, fontSize: 11, marginTop: 6 }}>{locStatus}</Text>}
+
+          <View style={[styles.sep, { backgroundColor: theme.border }]} />
+
+          <Text style={[styles.microLabel, { color: theme.textMuted }]}>THEN RUN ACTIONS</Text>
+          {db.profiles.length > 0 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                {db.profiles.map((p) => {
+                  const selected = (ruleTargetProfileId || resolvedProfileId) === p.id;
+                  return (
+                    <Pressable
+                      key={p.id}
+                      onPress={() => setRuleTargetProfileId(p.id)}
+                      style={[
+                        styles.trigChip,
+                        {
+                          backgroundColor: selected ? theme.text : theme.surfaceAlt,
+                          borderColor: selected ? theme.text : theme.border,
+                        },
+                      ]}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: selected ? theme.bg : theme.textSecondary }}>
+                        {p.name}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </ScrollView>
+          )}
+
+          <View style={styles.triggerGrid}>
+            <Pressable
+              onPress={() =>
+                setRuleLockMin((prev) => (prev === null ? 30 : prev === 30 ? 60 : null))
+              }
+              style={[
+                styles.trigChip,
+                {
+                  backgroundColor: ruleLockMin ? theme.primarySoft : theme.surfaceAlt,
+                  borderColor: ruleLockMin ? theme.primary : theme.border,
+                },
+              ]}
+            >
+              <Lock size={11} color={ruleLockMin ? theme.accent : theme.textMuted} />
+              <Text style={{ fontSize: 11, fontWeight: '700', color: ruleLockMin ? theme.accent : theme.textSecondary }}>
+                {ruleLockMin ? `Lock ${ruleLockMin}m` : 'Lockdown'}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setRuleEnableDnd((v) => !v)}
+              style={[
+                styles.trigChip,
+                {
+                  backgroundColor: ruleEnableDnd ? theme.primarySoft : theme.surfaceAlt,
+                  borderColor: ruleEnableDnd ? theme.primary : theme.border,
+                },
+              ]}
+            >
+              <Text style={{ fontSize: 11, fontWeight: '700', color: ruleEnableDnd ? theme.accent : theme.textSecondary }}>
+                {ruleEnableDnd ? 'Auto-DND ON' : 'Auto-DND'}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                const cycle: (AutomationSoundPreset | null)[] = [
+                  null,
+                  'lofi',
+                  'piano',
+                  'pad',
+                  'acoustic',
+                  'ambient',
+                ];
+                const idx = cycle.indexOf(ruleSoundPreset);
+                setRuleSoundPreset(cycle[(idx + 1) % cycle.length]);
+              }}
+              style={[
+                styles.trigChip,
+                {
+                  backgroundColor: ruleSoundPreset ? theme.primarySoft : theme.surfaceAlt,
+                  borderColor: ruleSoundPreset ? theme.primary : theme.border,
+                },
+              ]}
+            >
+              <Text style={{ fontSize: 11, fontWeight: '700', color: ruleSoundPreset ? theme.accent : theme.textSecondary }}>
+                {ruleSoundPreset ? formatSoundPresetShort(ruleSoundPreset) : 'Lo-Fi Music'}
+              </Text>
+            </Pressable>
+          </View>
+
+          <View style={[styles.rowBetween, { marginTop: 12 }]}>
+            <Text style={[styles.microLabel, { color: theme.textMuted, marginBottom: 0 }]}>PRIORITY</Text>
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              {(['low', 'normal', 'high'] as AutomationRulePriority[]).map((p) => {
+                const active = rulePriority === p;
+                return (
+                  <Pressable
+                    key={p}
+                    onPress={() => setRulePriority(p)}
+                    style={[
+                      styles.prioChip,
+                      {
+                        backgroundColor: active ? theme.text : theme.surfaceAlt,
+                        borderColor: active ? theme.text : theme.border,
+                      },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 10, fontWeight: '800', color: active ? theme.bg : theme.textMuted }}>
+                      {p.toUpperCase()}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          <Button title="Save Automation Rule" compact onPress={handleAddRule} style={{ marginTop: 12 }} />
         </Card>
 
-        {db.automationRules.map((r) => (
-          <Card key={r.id} style={{ marginTop: 8 }}>
-            <View style={styles.rowBetween}>
-              <View style={{ flex: 1 }}>
-                <Text style={{ color: theme.text, fontWeight: '700', fontSize: 14 }}>{r.name}</Text>
-                <Text style={{ color: theme.textMuted, fontSize: 11, marginTop: 2 }}>
-                  IF {r.triggerType.toUpperCase()} ({r.triggerValue}) → {getProfileName(r.profileId)}
-                </Text>
+        {sortedAutomationRules.map((r) => {
+          const { ifText, thenText } = formatRuleSummary(r, getProfileName);
+          const prio = r.priority ?? 'normal';
+          return (
+            <Card key={r.id} style={{ marginTop: 8 }}>
+              <View style={styles.rowBetween}>
+                <View style={{ flex: 1, paddingRight: 8 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Text style={{ color: theme.text, fontWeight: '700', fontSize: 14 }}>{r.name}</Text>
+                    <Pressable onPress={() => cycleRulePriority(r.id, prio)}>
+                      <Badge
+                        label={prio.toUpperCase()}
+                        tone={prio === 'high' ? 'danger' : prio === 'low' ? 'muted' : 'emerald'}
+                      />
+                    </Pressable>
+                  </View>
+                  <Text style={{ color: theme.textMuted, fontSize: 11, marginTop: 4 }}>
+                    IF {ifText}
+                  </Text>
+                  <Text style={{ color: theme.textSecondary, fontSize: 11, fontWeight: '600', marginTop: 2 }}>
+                    THEN {thenText}
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => {
+                    if (isLockdown && r.enabled) {
+                      Alert.alert('Lockdown Active', 'Cannot pause automation rules during lockdown.');
+                      return;
+                    }
+                    updateAutomationRule(r.id, { enabled: !r.enabled });
+                  }}
+                  style={{ paddingHorizontal: 8 }}
+                >
+                  <Text style={{ color: r.enabled ? theme.emerald : theme.textMuted, fontWeight: '700', fontSize: 12 }}>
+                    {r.enabled ? 'ON' : 'OFF'}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    if (isLockdown) {
+                      Alert.alert('Lockdown Active', 'Cannot delete automation rules during lockdown.');
+                      return;
+                    }
+                    deleteAutomationRule(r.id);
+                  }}
+                >
+                  <Trash2 size={15} color={theme.textMuted} />
+                </Pressable>
               </View>
-              <Pressable
-                onPress={() => {
-                  if (isLockdown && r.enabled) {
-                    Alert.alert('Lockdown Active', 'Cannot pause automation rules during lockdown.');
-                    return;
-                  }
-                  updateAutomationRule(r.id, { enabled: !r.enabled });
-                }}
-                style={{ paddingHorizontal: 8 }}
-              >
-                <Text style={{ color: r.enabled ? theme.emerald : theme.textMuted, fontWeight: '700', fontSize: 12 }}>
-                  {r.enabled ? 'ON' : 'OFF'}
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => {
-                  if (isLockdown) {
-                    Alert.alert('Lockdown Active', 'Cannot delete automation rules during lockdown.');
-                    return;
-                  }
-                  deleteAutomationRule(r.id);
-                }}
-              >
-                <Trash2 size={15} color={theme.textMuted} />
-              </Pressable>
-            </View>
-          </Card>
-        ))}
+            </Card>
+          );
+        })}
 
         {/* Exam Countdown */}
         <SectionHeader title="Exam Countdown Lock" />
@@ -1004,6 +1278,27 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 10,
     paddingVertical: 7,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+  },
+  microLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.0,
+    marginBottom: 8,
+  },
+  condPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+  },
+  prioChip: {
+    paddingHorizontal: 9,
+    paddingVertical: 5,
     borderRadius: Radius.pill,
     borderWidth: 1,
   },
