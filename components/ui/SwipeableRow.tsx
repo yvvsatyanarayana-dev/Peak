@@ -31,10 +31,11 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = React.memo(function Swi
   const panResponder = useMemo(
     () =>
       PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
         onMoveShouldSetPanResponder: (_, g) =>
-          Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
+          Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.3,
         onMoveShouldSetPanResponderCapture: (_, g) =>
-          Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
+          Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.3,
         onPanResponderTerminationRequest: () => false,
         onPanResponderMove: (_, g) => {
           const clamped = Math.max(-110, Math.min(110, g.dx));

@@ -33,10 +33,11 @@ export const SwipeSheet: React.FC<SwipeSheetProps> = React.memo(function SwipeSh
   const panResponder = useMemo(
     () =>
       PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
         onMoveShouldSetPanResponder: (_, g) =>
-          g.dy > 8 && Math.abs(g.dy) > Math.abs(g.dx) * 1.25,
+          g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx) * 1.2,
         onMoveShouldSetPanResponderCapture: (_, g) =>
-          g.dy > 10 && Math.abs(g.dy) > Math.abs(g.dx) * 1.35,
+          g.dy > 8 && Math.abs(g.dy) > Math.abs(g.dx) * 1.25,
         onPanResponderTerminationRequest: () => false,
         onPanResponderMove: (_, g) => {
           if (g.dy > 0) {
