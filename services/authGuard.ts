@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import { verifyPin } from '@/utils/crypto';
+import { getNativeSqliteDb } from '@/services/sqliteClient';
 
 export interface BiometricResult {
   ok: boolean;
@@ -7,25 +8,93 @@ export interface BiometricResult {
 }
 
 const MAX_PIN_ATTEMPTS = 5;
-const LOCKOUT_MS = 60_000;
-let failedAttempts = 0;
-let lockedUntilMs = 0;
+const LOCKOUT_TIERS_MS = [60_000, 120_000, 300_000];
+export type AuthGuardScope = 'pin' | 'vault';
 
-/** Returns remaining lockout seconds (>0 means PIN entry is temporarily blocked). */
-export function getPinLockoutRemainingSec(): number {
-  const rem = lockedUntilMs - Date.now();
+interface GuardState {
+  failedAttempts: number;
+  lockedUntilMs: number;
+  lockoutTier: number;
+}
+
+const guardStates: Record<AuthGuardScope, GuardState> = {
+  pin: { failedAttempts: 0, lockedUntilMs: 0, lockoutTier: 0 },
+  vault: { failedAttempts: 0, lockedUntilMs: 0, lockoutTier: 0 },
+};
+const guardLoaded: Record<AuthGuardScope, boolean> = { pin: false, vault: false };
+
+function storageKeyFor(scope: AuthGuardScope): string {
+  return scope === 'vault' ? 'peak_vault_guard_v1' : 'peak_pin_guard_v1';
+}
+
+async function loadGuardState(scope: AuthGuardScope): Promise<void> {
+  if (guardLoaded[scope]) return;
+  guardLoaded[scope] = true;
+  try {
+    const key = storageKeyFor(scope);
+    let raw: string | null = null;
+    if (Platform.OS === 'web') {
+      if (typeof localStorage !== 'undefined') raw = localStorage.getItem(key);
+    } else {
+      const db = await getNativeSqliteDb();
+      if (db) {
+        const rows = await db.getAllAsync<{ value: string }>(
+          'SELECT value FROM kv_store WHERE key = ? LIMIT 1',
+          [key]
+        );
+        raw = rows[0]?.value ?? null;
+      }
+    }
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<GuardState>;
+      guardStates[scope] = {
+        failedAttempts: typeof parsed.failedAttempts === 'number' ? parsed.failedAttempts : 0,
+        lockedUntilMs: typeof parsed.lockedUntilMs === 'number' ? parsed.lockedUntilMs : 0,
+        lockoutTier: typeof parsed.lockoutTier === 'number' ? parsed.lockoutTier : 0,
+      };
+    }
+  } catch {
+    // Fallback to in-memory guard state
+  }
+}
+
+async function saveGuardState(scope: AuthGuardScope): Promise<void> {
+  try {
+    const key = storageKeyFor(scope);
+    const raw = JSON.stringify(guardStates[scope]);
+    if (Platform.OS === 'web') {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(key, raw);
+    } else {
+      const db = await getNativeSqliteDb();
+      if (db) {
+        await db.runAsync(
+          'INSERT OR REPLACE INTO kv_store (key, value, updated_at) VALUES (?, ?, ?)',
+          [key, raw, Date.now()]
+        );
+      }
+    }
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
+/** Returns remaining lockout seconds (>0 means PIN/Vault entry is temporarily blocked). */
+export function getPinLockoutRemainingSec(scope: AuthGuardScope = 'pin'): number {
+  const rem = guardStates[scope].lockedUntilMs - Date.now();
   return rem > 0 ? Math.ceil(rem / 1000) : 0;
 }
 
 /**
- * Verifies a Partner PIN using constant-time stretched SHA-256 (v3/v2/v1 compatible)
- * with brute-force lockout protection (5 failed attempts -> 60s cooldown).
+ * Verifies a PIN or Vault passphrase using constant-time stretched SHA-256 (v3/v2/v1 compatible)
+ * with persistent brute-force lockout protection (5 failed attempts -> escalating 60s/120s/300s cooldown).
  */
 export async function verifyPinWithGuard(
   pin: string,
-  expectedHash: string | null
+  expectedHash: string | null,
+  scope: AuthGuardScope = 'pin'
 ): Promise<{ ok: boolean; reason?: string; remainingSec?: number }> {
-  const rem = getPinLockoutRemainingSec();
+  await loadGuardState(scope);
+  const rem = getPinLockoutRemainingSec(scope);
   if (rem > 0) {
     return {
       ok: false,
@@ -35,24 +104,32 @@ export async function verifyPinWithGuard(
   }
   const ok = await verifyPin(pin, expectedHash);
   if (ok) {
-    failedAttempts = 0;
-    lockedUntilMs = 0;
+    guardStates[scope] = { failedAttempts: 0, lockedUntilMs: 0, lockoutTier: 0 };
+    await saveGuardState(scope);
     return { ok: true };
   }
-  failedAttempts += 1;
-  if (failedAttempts >= MAX_PIN_ATTEMPTS) {
-    failedAttempts = 0;
-    lockedUntilMs = Date.now() + LOCKOUT_MS;
+  guardStates[scope].failedAttempts += 1;
+  if (guardStates[scope].failedAttempts >= MAX_PIN_ATTEMPTS) {
+    const tierIdx = Math.min(guardStates[scope].lockoutTier, LOCKOUT_TIERS_MS.length - 1);
+    const cooldownMs = LOCKOUT_TIERS_MS[tierIdx];
+    guardStates[scope] = {
+      failedAttempts: 0,
+      lockedUntilMs: Date.now() + cooldownMs,
+      lockoutTier: Math.min(guardStates[scope].lockoutTier + 1, LOCKOUT_TIERS_MS.length - 1),
+    };
+    await saveGuardState(scope);
+    const sec = Math.ceil(cooldownMs / 1000);
     return {
       ok: false,
-      remainingSec: Math.ceil(LOCKOUT_MS / 1000),
-      reason: 'Too many wrong PIN attempts. Locked for 60 seconds.',
+      remainingSec: sec,
+      reason: `Too many wrong attempts. Locked for ${sec} seconds.`,
     };
   }
-  const left = MAX_PIN_ATTEMPTS - failedAttempts;
+  await saveGuardState(scope);
+  const left = MAX_PIN_ATTEMPTS - guardStates[scope].failedAttempts;
   return {
     ok: false,
-    reason: `Wrong PIN. ${left} attempt${left === 1 ? '' : 's'} left before 60s lockout.`,
+    reason: `Wrong passphrase/PIN. ${left} attempt${left === 1 ? '' : 's'} left before lockout.`,
   };
 }
 
@@ -87,8 +164,8 @@ export async function promptBiometricAuth(promptMessage = 'Authenticate to conti
       disableDeviceFallback: false,
     });
     if (res.success) {
-      failedAttempts = 0;
-      lockedUntilMs = 0;
+      guardStates.pin = { failedAttempts: 0, lockedUntilMs: 0, lockoutTier: 0 };
+      await saveGuardState('pin');
       return { ok: true };
     }
     return { ok: false, reason: 'Authentication cancelled or failed.' };

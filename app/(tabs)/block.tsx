@@ -32,6 +32,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { SectionHeader } from '@/components/ui/ToggleRow';
 import { BentoPageHero } from '@/components/ui/BentoPageHero';
+import { SwipeSheet } from '@/components/ui/SwipeSheet';
 import { MotionView } from '@/components/ui/MotionView';
 import { GlassAmbientBackdrop, IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import { ANDROID_APP_CATALOG } from '@/constants/catalog';
@@ -400,6 +401,11 @@ export default function BlockScreen() {
         return;
       }
     } else if (!isValidDomainOrKeyword(clean)) {
+      Alert.alert('Invalid Entry', 'Enter a valid domain (e.g. youtube.com) or keyword (min 2 chars).');
+      return;
+    }
+    if (webItems.some((w) => w.type === webType && w.identifier.toLowerCase() === clean.toLowerCase())) {
+      Alert.alert('Already Added', `"${clean}" is already in your block list.`);
       return;
     }
     const categoryLabel =
@@ -1098,6 +1104,92 @@ export default function BlockScreen() {
               )}
             </Card>
 
+            {/* 1-Tap URL Shield Packs */}
+            <Card style={{ marginTop: 10 }}>
+              <IndexLabel index="PACKS" label="1-TAP URL SHIELD PACKS" />
+              <Text style={{ fontSize: 11, color: theme.textMuted, marginTop: 4, marginBottom: 8 }}>
+                Add curated domain, path, and regex rules in one tap.
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {(
+                  [
+                    {
+                      id: 'shorts',
+                      label: 'Shorts & Reels',
+                      rules: [
+                        { type: 'url_path' as const, identifier: 'youtube.com/shorts', name: 'youtube.com/shorts' },
+                        { type: 'url_path' as const, identifier: 'instagram.com/reels', name: 'instagram.com/reels' },
+                        { type: 'regex' as const, identifier: '^.*(shorts|reels).*$', name: 'Shorts/Reels Regex' },
+                      ],
+                    },
+                    {
+                      id: 'social',
+                      label: 'Social Feeds',
+                      rules: [
+                        { type: 'website' as const, identifier: 'instagram.com', name: 'instagram.com' },
+                        { type: 'website' as const, identifier: 'tiktok.com', name: 'tiktok.com' },
+                        { type: 'website' as const, identifier: 'x.com', name: 'x.com' },
+                      ],
+                    },
+                    {
+                      id: 'forums',
+                      label: 'Reddit & Forums',
+                      rules: [
+                        { type: 'website' as const, identifier: 'reddit.com', name: 'reddit.com' },
+                        { type: 'website' as const, identifier: 'news.ycombinator.com', name: 'news.ycombinator.com' },
+                      ],
+                    },
+                    {
+                      id: 'streams',
+                      label: 'Streams & Gaming',
+                      rules: [
+                        { type: 'website' as const, identifier: 'twitch.tv', name: 'twitch.tv' },
+                        { type: 'website' as const, identifier: 'kick.com', name: 'kick.com' },
+                      ],
+                    },
+                  ]
+                ).map((pack) => {
+                  const missing = pack.rules.filter(
+                    (pr) => !webItems.some((w) => w.identifier.toLowerCase() === pr.identifier.toLowerCase())
+                  );
+                  const applied = missing.length === 0;
+                  return (
+                    <Pressable
+                      key={pack.id}
+                      disabled={applied}
+                      onPress={() => {
+                        missing.forEach((pr) =>
+                          addBlockedItem({
+                            type: pr.type,
+                            name: pr.name,
+                            identifier: pr.identifier,
+                          })
+                        );
+                        hapticTap('success');
+                      }}
+                      style={[
+                        styles.miniToggle,
+                        {
+                          backgroundColor: applied ? theme.primarySoft : theme.surfaceAlt,
+                          borderColor: applied ? theme.primary : theme.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          fontWeight: '800',
+                          color: applied ? theme.accent : theme.text,
+                        }}
+                      >
+                        {applied ? `✓ ${pack.label}` : `+ ${pack.label}`}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </Card>
+
             <SectionHeader title="Blocked Websites, Paths & Regex" />
             {webItems.length === 0 ? (
               <Card style={styles.emptyCard}>
@@ -1222,8 +1314,10 @@ export default function BlockScreen() {
       </ScrollView>
 
       {/* Add App Modal */}
-      <Modal visible={addModalOpen} animationType="slide" transparent>
+      {addModalOpen && (
+      <Modal visible animationType="slide" transparent onRequestClose={() => setAddModalOpen(false)}>
         <View style={styles.modalBackdrop}>
+          <SwipeSheet onClose={() => setAddModalOpen(false)}>
           <View style={[styles.modalSheet, { backgroundColor: theme.bgElevated, borderColor: theme.border }]}>
             <View style={styles.rowBetween}>
               <Text style={[styles.modalTitle, { color: theme.text }]}>Add App to Block List</Text>
@@ -1331,12 +1425,16 @@ export default function BlockScreen() {
 
             <Button title="Save Rule" fullWidth onPress={handleSaveNewApp} style={{ marginTop: 14 }} />
           </View>
+          </SwipeSheet>
         </View>
       </Modal>
+      )}
 
       {/* Edit App Limits Modal */}
-      <Modal visible={editingItemId !== null} animationType="slide" transparent>
+      {editingItemId !== null && (
+      <Modal visible animationType="slide" transparent onRequestClose={() => setEditingItemId(null)}>
         <View style={styles.modalBackdrop}>
+          <SwipeSheet onClose={() => setEditingItemId(null)}>
           <View style={[styles.modalSheet, { backgroundColor: theme.bgElevated, borderColor: theme.border }]}>
             <View style={styles.rowBetween}>
               <Text style={[styles.modalTitle, { color: theme.text }]}>
@@ -1504,8 +1602,10 @@ export default function BlockScreen() {
 
             <Button title="Save Limits" fullWidth onPress={handleSaveEditedLimits} style={{ marginTop: 16 }} />
           </View>
+          </SwipeSheet>
         </View>
       </Modal>
+      )}
     </SafeAreaView>
   );
 }

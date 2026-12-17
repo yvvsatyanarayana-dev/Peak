@@ -67,9 +67,11 @@ export const Card: React.FC<CardProps> = React.memo(function Card({
   borderColor,
   flush = false,
 }) {
-  const { theme } = useFocusLock();
+  const { theme, db } = useFocusLock();
   const [pressScale] = useState(() => new Animated.Value(1));
   const { outer, inner } = useMemo(() => splitCardStyle(style), [style]);
+  const density = db.settings.cardDensity ?? 'standard';
+  const defaultPad = density === 'compact' ? 13 : density === 'spacious' ? 22 : 18;
 
   const base: ViewStyle = {
     backgroundColor: inverted
@@ -88,7 +90,7 @@ export const Card: React.FC<CardProps> = React.memo(function Card({
           ? '#2A2A31'
           : '#1D1D22'
         : '#E4E4E7'),
-    padding: flush ? 0 : 18,
+    padding: flush ? 0 : defaultPad,
     overflow: 'hidden',
   };
 

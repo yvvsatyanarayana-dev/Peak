@@ -33,6 +33,7 @@ import { SectionHeader, ToggleRow } from '@/components/ui/ToggleRow';
 import { SleepLockModal } from '@/components/ui/SleepLockModal';
 import { SignaturePadModal } from '@/components/ui/SignaturePadModal';
 import { BentoPageHero } from '@/components/ui/BentoPageHero';
+import { SwipeSheet } from '@/components/ui/SwipeSheet';
 import { MotionView } from '@/components/ui/MotionView';
 import { GlassAmbientBackdrop, IndexLabel, RegistrationCorners } from '@/components/ui/HudPrimitives';
 import { promptBiometricAuth, verifyPinWithGuard } from '@/services/authGuard';
@@ -42,10 +43,13 @@ import {
   AutomationSoundPreset,
   AutomationTriggerType,
 } from '@/types/models';
+import { FocusLockNative } from '@/modules/focuslock-blocker/src';
 import {
+  evaluateRuleConditions,
   formatConditionShort,
   formatRuleSummary,
   formatSoundPresetShort,
+  ruleRequiresLocation,
   sortRulesByPriority,
 } from '@/utils/automationEngine';
 import { Radius, Spacing } from '@/constants/theme';
@@ -57,6 +61,7 @@ export default function RulesScreen() {
   const {
     theme,
     db,
+    env,
     nowMs,
     updateSettings,
     startLockdown,
@@ -176,16 +181,35 @@ export default function RulesScreen() {
     setEditSchDays((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d]));
   };
 
+  const normalizeHHMM = (raw: string): string | null => {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(raw.trim());
+    if (!m) return null;
+    const h = Number(m[1]);
+    const min = Number(m[2]);
+    if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+    return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+  };
+
   const handleSaveEditedSchedule = () => {
-    if (!editingSchId || !editSchName.trim()) return;
+    if (!editingSchId) return;
+    if (!editSchName.trim()) {
+      Alert.alert('Missing Name', 'Enter a schedule name.');
+      return;
+    }
     if (isLockdown) {
       Alert.alert('Lockdown Active', 'Schedules cannot be changed until lockdown ends.');
       return;
     }
+    const start = normalizeHHMM(editSchStart);
+    const end = normalizeHHMM(editSchEnd);
+    if (!start || !end) {
+      Alert.alert('Invalid Time', 'Use 24-hour HH:MM format (e.g. 09:00 and 17:30).');
+      return;
+    }
     updateSchedule(editingSchId, {
       name: editSchName.trim(),
-      startTime: editSchStart.trim() || '09:00',
-      endTime: editSchEnd.trim() || '12:00',
+      startTime: start,
+      endTime: end,
       days: editSchDays.length > 0 ? editSchDays : [1, 2, 3, 4, 5],
       strict: editSchStrict,
     });
@@ -336,19 +360,44 @@ export default function RulesScreen() {
     [db.automationRules]
   );
 
+  const nowMinBucket = Math.floor(nowMs / 60_000);
+  const liveEvalCtx = useMemo(() => {
+    const wifiSsid = env.nativeBridgeAvailable ? FocusLockNative.getCurrentWifiSsid() : null;
+    return {
+      nowDate: new Date(nowMinBucket * 60_000),
+      isCharging: env.isCharging,
+      batteryLevel: env.batteryLevel,
+      wifiSsid: wifiSsid || null,
+    };
+  }, [nowMinBucket, env.isCharging, env.batteryLevel, env.nativeBridgeAvailable]);
+
   const handleAddSchedule = () => {
-    if (!schName.trim() || schDays.length === 0) return;
+    if (!schName.trim()) {
+      Alert.alert('Missing Name', 'Enter a schedule name first.');
+      return;
+    }
+    if (schDays.length === 0) {
+      Alert.alert('Select Days', 'Choose at least one day of the week.');
+      return;
+    }
+    const start = normalizeHHMM(schStart);
+    const end = normalizeHHMM(schEnd);
+    if (!start || !end) {
+      Alert.alert('Invalid Time', 'Use 24-hour HH:MM format (e.g. 09:00 and 12:00).');
+      return;
+    }
     addSchedule({
       name: schName.trim(),
       profileId: resolvedProfileId,
       days: schDays,
-      startTime: schStart || '09:00',
-      endTime: schEnd || '12:00',
+      startTime: start,
+      endTime: end,
       strict: schStrict,
       reminderMinutesBefore: 10,
       enabled: true,
     });
     setSchName('');
+    hapticTap('success');
   };
 
   const pendingChanges = useMemo(
@@ -800,6 +849,72 @@ export default function RulesScreen() {
         {/* Smart Rule Builder (Multi-Condition IF -> AND -> THEN) */}
         <SectionHeader title="Smart Automation (IF → AND → THEN)" />
         <Card>
+          <Text style={[styles.microLabel, { color: theme.textMuted }]}>1-TAP TEMPLATES</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+            {(
+              [
+                {
+                  id: 'night',
+                  label: 'Night Wind-Down',
+                  name: 'Night Wind-Down',
+                  priority: 'high' as const,
+                  lockMin: 60,
+                  conditions: [
+                    { type: 'time' as const, value: '22:30-07:00' },
+                    { type: 'charging' as const, value: 'true' },
+                  ],
+                },
+                {
+                  id: 'morning',
+                  label: 'Morning Deep Work',
+                  name: 'Morning Deep Work',
+                  priority: 'high' as const,
+                  lockMin: 45,
+                  conditions: [{ type: 'time' as const, value: '08:00-11:30' }],
+                },
+                {
+                  id: 'battery',
+                  label: 'Low-Battery Shield',
+                  name: 'Low-Battery Shield',
+                  priority: 'normal' as const,
+                  lockMin: null,
+                  conditions: [{ type: 'battery' as const, value: '20' }],
+                },
+                {
+                  id: 'desk',
+                  label: 'Charging = Focus',
+                  name: 'Desk Charging Lock',
+                  priority: 'normal' as const,
+                  lockMin: 25,
+                  conditions: [{ type: 'charging' as const, value: 'true' }],
+                },
+              ]
+            ).map((tpl) => (
+              <Pressable
+                key={tpl.id}
+                onPress={() => {
+                  setRuleName(tpl.name);
+                  setDraftConditions(tpl.conditions);
+                  setRulePriority(tpl.priority);
+                  setRuleLockMin(tpl.lockMin);
+                  hapticTap('light');
+                }}
+                style={[
+                  styles.trigChip,
+                  {
+                    backgroundColor: ruleName === tpl.name ? theme.primarySoft : theme.surfaceAlt,
+                    borderColor: ruleName === tpl.name ? theme.primary : theme.border,
+                  },
+                ]}
+              >
+                <Shield size={11} color={ruleName === tpl.name ? theme.accent : theme.textMuted} />
+                <Text style={{ fontSize: 11, fontWeight: '700', color: ruleName === tpl.name ? theme.accent : theme.textSecondary }}>
+                  {tpl.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+
           <TextInput
             value={ruleName}
             onChangeText={setRuleName}
@@ -1017,11 +1132,13 @@ export default function RulesScreen() {
         {sortedAutomationRules.map((r) => {
           const { ifText, thenText } = formatRuleSummary(r, getProfileName);
           const prio = r.priority ?? 'normal';
+          const isMatchingNow =
+            r.enabled && !ruleRequiresLocation(r) && evaluateRuleConditions(r, liveEvalCtx);
           return (
             <Card key={r.id} style={{ marginTop: 8 }}>
               <View style={styles.rowBetween}>
                 <View style={{ flex: 1, paddingRight: 8 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     <Text style={{ color: theme.text, fontWeight: '700', fontSize: 14 }}>{r.name}</Text>
                     <Pressable onPress={() => cycleRulePriority(r.id, prio)}>
                       <Badge
@@ -1029,6 +1146,7 @@ export default function RulesScreen() {
                         tone={prio === 'high' ? 'danger' : prio === 'low' ? 'muted' : 'emerald'}
                       />
                     </Pressable>
+                    {isMatchingNow && <Badge label="MATCHING" tone="primary" dot />}
                   </View>
                   <Text style={{ color: theme.textMuted, fontSize: 11, marginTop: 4 }}>
                     IF {ifText}
@@ -1115,7 +1233,8 @@ export default function RulesScreen() {
       </ScrollView>
 
       {/* Edit Schedule Modal */}
-      <Modal visible={editingSchId !== null} animationType="slide" transparent>
+      {editingSchId !== null && (
+      <Modal visible animationType="slide" transparent onRequestClose={() => setEditingSchId(null)}>
         <View
           style={{
             flex: 1,
@@ -1123,6 +1242,7 @@ export default function RulesScreen() {
             justifyContent: 'flex-end',
           }}
         >
+          <SwipeSheet onClose={() => setEditingSchId(null)}>
           <View
             style={{
               backgroundColor: theme.bgElevated,
@@ -1211,8 +1331,10 @@ export default function RulesScreen() {
 
             <Button title="Save Schedule" fullWidth onPress={handleSaveEditedSchedule} style={{ marginTop: 14 }} />
           </View>
+          </SwipeSheet>
         </View>
       </Modal>
+      )}
       {sleepLockOpen && (
         <SleepLockModal
           visible={sleepLockOpen}

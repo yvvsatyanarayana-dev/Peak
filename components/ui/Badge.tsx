@@ -1,7 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { useFocusLock } from '@/context/FocusLockContext';
-import { Radius } from '@/constants/theme';
 
 type BadgeTone = 'primary' | 'emerald' | 'amber' | 'danger' | 'cyan' | 'violet' | 'muted';
 
@@ -14,7 +13,7 @@ interface BadgeProps {
 }
 
 /**
- * Machined monochrome hardware tag with hairline border and optional indicator dot.
+ * Minimal borderless typographic status indicator with optional indicator dot.
  */
 export const Badge: React.FC<BadgeProps> = React.memo(function Badge({
   label,
@@ -27,39 +26,15 @@ export const Badge: React.FC<BadgeProps> = React.memo(function Badge({
   const isDanger = tone === 'danger';
   const isStrong = tone === 'primary' || tone === 'emerald';
 
-  const bg = solid
-    ? isDanger
-      ? theme.danger
-      : theme.primary
-    : isDanger
-    ? theme.dangerSoft
-    : isStrong
-    ? theme.primarySoft
-    : theme.surfaceAlt;
-
-  const borderColor = solid
-    ? isDanger
-      ? theme.danger
-      : theme.primary
-    : isDanger
-    ? 'rgba(240,68,68,0.35)'
-    : isStrong
-    ? theme.borderStrong
-    : theme.border;
-
-  const fg = solid
-    ? isDanger
-      ? '#FFFFFF'
-      : theme.primaryText
-    : isDanger
+  const fg = isDanger
     ? theme.danger
-    : tone === 'muted'
-    ? theme.textMuted
-    : theme.text;
+    : solid || isStrong
+    ? theme.text
+    : theme.textMuted;
 
   return (
-    <View style={[styles.tag, { backgroundColor: bg, borderColor }, style]}>
-      {dot && <View style={[styles.dot, { backgroundColor: fg }]} />}
+    <View style={[styles.tag, style]}>
+      {(dot || solid) && <View style={[styles.dot, { backgroundColor: isDanger ? theme.danger : theme.primary }]} />}
       <Text style={[styles.label, { color: fg }]} numberOfLines={1}>
         {label}
       </Text>
@@ -73,18 +48,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     alignSelf: 'flex-start',
     gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: Radius.pill,
-    borderWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 1,
   },
   dot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
   },
   label: {
-    fontSize: 8.5,
+    fontSize: 9,
     fontWeight: '800',
     letterSpacing: 1.0,
     textTransform: 'uppercase',

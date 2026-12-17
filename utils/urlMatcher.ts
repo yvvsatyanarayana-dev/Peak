@@ -18,8 +18,11 @@ export function isValidRegexPattern(pattern: string): { ok: boolean; error?: str
   const clean = pattern.trim();
   if (!clean) return { ok: false, error: 'Pattern cannot be empty.' };
   if (clean.length > 180) return { ok: false, error: 'Pattern is too long (max 180 chars).' };
+  // Reject obvious catastrophic backtracking (ReDoS) constructs
+  if (/([+*?}]|\{\d+,?\d*\})\s*\)[+*?{]/.test(clean) || /\(\?[=!]/.test(clean)) {
+    return { ok: false, error: 'Nested quantifiers are blocked for performance safety.' };
+  }
   try {
-    // Reject obvious catastrophic backtracking constructs quickly
     new RegExp(clean, 'i');
     return { ok: true };
   } catch (err) {

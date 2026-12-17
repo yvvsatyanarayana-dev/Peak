@@ -120,6 +120,15 @@ export interface LiveEnvironmentState {
   ambientLux: number | null;
 }
 
+export interface CelebrationBannerState {
+  id: string;
+  xpEarned: number;
+  earnedMin: number;
+  streakDays: number;
+  level: number;
+  leveledUp: boolean;
+}
+
 interface FocusLockContextValue {
   hydrated: boolean;
   theme: FocusTheme;
@@ -127,6 +136,8 @@ interface FocusLockContextValue {
   db: FocusDatabaseSnapshot;
   timer: ActiveTimerState;
   env: LiveEnvironmentState;
+  celebration: CelebrationBannerState | null;
+  dismissCelebration: () => void;
   soundPreset: SoundPreset;
   setSoundPreset: (preset: SoundPreset) => void;
   hapticTap: (kind?: 'light' | 'medium' | 'success' | 'warning' | 'error') => void;
@@ -285,6 +296,8 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [timer, setTimer] = useState<ActiveTimerState>(IDLE_TIMER);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [soundPreset, setSoundPresetState] = useState<SoundPreset>('off');
+  const [celebration, setCelebration] = useState<CelebrationBannerState | null>(null);
+  const dismissCelebration = useCallback(() => setCelebration(null), []);
   const [env, setEnv] = useState<LiveEnvironmentState>({
     isCharging: false,
     batteryLevel: null,
@@ -642,6 +655,26 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             : prev.walletTransactions;
 
         const nextDebtMin = Math.max(0, (prev.settings.focusDebtMin ?? 0) - focusMinEarnedBasis);
+
+        if (elapsedSec >= 60) {
+          const prevFocusMin = Math.round(
+            prev.sessions.reduce((acc, s) => acc + s.elapsedSec, 0) / 60
+          );
+          const nextFocusMin = prevFocusMin + Math.round(elapsedSec / 60);
+          const deflectedCount = prev.blockEvents.filter((e) => !e.unlocked).length;
+          const prevXp = prevFocusMin * 2 + deflectedCount * 10;
+          const nextXp = nextFocusMin * 2 + deflectedCount * 10;
+          const prevLevel = Math.floor(prevXp / 250) + 1;
+          const nextLevel = Math.floor(nextXp / 250) + 1;
+          setCelebration({
+            id: generateId('cel'),
+            xpEarned: Math.max(2, nextXp - prevXp),
+            earnedMin: Math.round(earnedSec / 60),
+            streakDays: streak.current,
+            level: nextLevel,
+            leveledUp: nextLevel > prevLevel,
+          });
+        }
 
         return {
           ...prev,
@@ -2846,6 +2879,8 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       db,
       timer,
       env,
+      celebration,
+      dismissCelebration,
       soundPreset,
       setSoundPreset,
       hapticTap,
@@ -2959,6 +2994,8 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       db,
       timer,
       env,
+      celebration,
+      dismissCelebration,
       soundPreset,
       setSoundPreset,
       hapticTap,

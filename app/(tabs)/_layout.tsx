@@ -1,10 +1,19 @@
 import React, { useCallback } from 'react';
 import { Tabs } from 'expo-router';
 import { BentoDock } from '@/components/ui/BentoDock';
+import { LiveMiniTimerBar } from '@/components/ui/LiveMiniTimerBar';
 
 export default function TabsLayout() {
   const renderTabBar = useCallback(
-    (props: { state: React.ComponentProps<typeof BentoDock>['state'] }) => <BentoDock state={props.state} />,
+    (props: { state: React.ComponentProps<typeof BentoDock>['state'] }) => {
+      const currentRouteName = props.state.routes[props.state.index]?.name;
+      return (
+        <>
+          <LiveMiniTimerBar visible={currentRouteName !== 'focus'} />
+          <BentoDock state={props.state} />
+        </>
+      );
+    },
     []
   );
 

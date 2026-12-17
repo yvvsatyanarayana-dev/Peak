@@ -49,7 +49,7 @@ import {
 import { FocusReceiptCard } from '@/components/ui/FocusReceiptCard';
 import { FocusLockNative } from '@/modules/focuslock-blocker/src';
 import { Spacing } from '@/constants/theme';
-import { formatMinutesCompact, todayKey } from '@/utils/time';
+import { dayShortLabel, formatMinutesCompact, todayKey } from '@/utils/time';
 
 export default function StatsScreen() {
   const { theme, db, timer, addBlockedItem, updateSettings, hapticTap, useStreakFreeze: applyStreakFreeze } = useFocusLock();
@@ -103,6 +103,24 @@ export default function StatsScreen() {
     () => computePeriodAnalytics(db, reportPeriod, liveFocusMinBucket * 60),
     [db, reportPeriod, liveFocusMinBucket]
   );
+
+  const weeklyInsights = useMemo(() => {
+    const days = stats.weeklyDays;
+    const total7d = days.reduce((s, d) => s + d.focusMin, 0);
+    const avg7d = days.length > 0 ? Math.round(total7d / days.length) : 0;
+    const goalHits = days.filter((d) => d.focusMin >= db.settings.dailyGoalMinutes).length;
+    const bestDay = days.reduce<{ dateKey: string; focusMin: number } | null>(
+      (best, cur) => (!best || cur.focusMin > best.focusMin ? cur : best),
+      null
+    );
+    const tip =
+      avg7d >= db.settings.dailyGoalMinutes
+        ? `Averaging ${avg7d}m/day — above your ${db.settings.dailyGoalMinutes}m goal.`
+        : stats.topTriggerApp
+          ? `Lock ${stats.topTriggerApp.name} during peak hours to lift your ${avg7d}m/day avg.`
+          : `Add one 25m Pomodoro today to raise your ${avg7d}m/day average.`;
+    return { avg7d, goalHits, bestDay, tip };
+  }, [stats.weeklyDays, stats.topTriggerApp, db.settings.dailyGoalMinutes]);
 
   const cleanGrade = useMemo(
     () =>
@@ -302,6 +320,36 @@ export default function StatsScreen() {
             </Text>
           </Card>
         </View>
+
+        {/* Weekly Insights Summary */}
+        <Card style={{ marginTop: 8 }}>
+          <View style={[styles.rowBetween, { marginBottom: 8 }]}>
+            <IndexLabel index="03" label="WEEKLY INSIGHTS" />
+            <Badge
+              label={`${weeklyInsights.goalHits}/7 GOAL HIT`}
+              tone={weeklyInsights.goalHits >= 4 ? 'emerald' : 'muted'}
+            />
+          </View>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 10, fontWeight: '800', color: theme.textMuted }}>BEST DAY</Text>
+              <Text style={{ fontSize: 16, fontWeight: '900', color: theme.text, marginTop: 2 }}>
+                {weeklyInsights.bestDay && weeklyInsights.bestDay.focusMin > 0
+                  ? `${dayShortLabel(weeklyInsights.bestDay.dateKey).toUpperCase()} · ${weeklyInsights.bestDay.focusMin}m`
+                  : 'No data'}
+              </Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 10, fontWeight: '800', color: theme.textMuted }}>7D AVG / DAY</Text>
+              <Text style={{ fontSize: 16, fontWeight: '900', color: theme.text, marginTop: 2, fontVariant: ['tabular-nums'] }}>
+                {weeklyInsights.avg7d}m
+              </Text>
+            </View>
+          </View>
+          <Text style={{ fontSize: 11.5, color: theme.textSecondary, marginTop: 8, lineHeight: 16 }}>
+            {weeklyInsights.tip}
+          </Text>
+        </Card>
 
         {/* Focus Trend Area Chart */}
         <MotionView delay={70} distance={8}>

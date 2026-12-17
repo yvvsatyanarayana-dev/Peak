@@ -34,8 +34,8 @@ import {
   decryptBackupString,
   encryptBackupString,
   hashPin,
-  verifyPin,
 } from '@/utils/crypto';
+import { verifyPinWithGuard } from '@/services/authGuard';
 import { Radius, Spacing } from '@/constants/theme';
 
 function makeVaultId(): string {
@@ -101,7 +101,7 @@ export default function EncryptedVaultScreen() {
     setDraftBody('');
   }, []);
 
-  // Auto-lock and wipe decrypted state whenever app leaves foreground
+  // Auto-lock and wipe decrypted state whenever app leaves foreground or after 2m idle
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
       if (state !== 'active') {
@@ -110,6 +110,14 @@ export default function EncryptedVaultScreen() {
     });
     return () => sub.remove();
   }, [lockVault]);
+
+  useEffect(() => {
+    if (!sessionKey) return;
+    const idleTimer = setTimeout(() => {
+      lockVault();
+    }, 120_000);
+    return () => clearTimeout(idleTimer);
+  }, [sessionKey, entries, draftTitle, draftBody, lockVault]);
 
   const decryptAll = useCallback(
     async (items: EncryptedVaultItem[], key: string): Promise<DecryptedVaultEntry[]> => {
@@ -175,10 +183,10 @@ export default function EncryptedVaultScreen() {
     if (!clean || !db.vaultVerifierHash) return;
     setBusy(true);
     try {
-      const ok = await verifyPin(clean, db.vaultVerifierHash);
-      if (!ok) {
+      const res = await verifyPinWithGuard(clean, db.vaultVerifierHash, 'vault');
+      if (!res.ok) {
         hapticTap('warning');
-        Alert.alert('Wrong Passphrase', 'That passphrase does not match this vault.');
+        Alert.alert('Vault Locked', res.reason ?? 'That passphrase does not match this vault.');
         return;
       }
       const decrypted = await decryptAll(encryptedItems, clean);

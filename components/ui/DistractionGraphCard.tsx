@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Line, Text as SvgText } from 'react-native-svg';
 import { useFocusLock } from '@/context/FocusLockContext';
@@ -12,7 +12,8 @@ const CY = SIZE / 2;
 const ORBIT_R = 84;
 
 export const DistractionGraphCard: React.FC = React.memo(function DistractionGraphCard() {
-  const { theme, db } = useFocusLock();
+  const { theme, db, hapticTap } = useFocusLock();
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
 
   const graph = useMemo(
     () => buildDistractionGraph(db.blockEvents),
@@ -123,15 +124,20 @@ export const DistractionGraphCard: React.FC = React.memo(function DistractionGra
               {positioned.map((node) => {
                 const shortLabel =
                   node.label.length > 10 ? `${node.label.slice(0, 9)}…` : node.label;
+                const isSel = selectedNodeId === node.id;
                 return (
                   <React.Fragment key={node.id}>
                     <Circle
                       cx={node.x}
                       cy={node.y}
                       r={node.r}
-                      fill={theme.surfaceAlt}
-                      stroke={theme.text}
-                      strokeWidth={1.2}
+                      fill={isSel ? theme.primary : theme.surfaceAlt}
+                      stroke={isSel ? theme.primary : theme.text}
+                      strokeWidth={isSel ? 2 : 1.2}
+                      onPress={() => {
+                        hapticTap('light');
+                        setSelectedNodeId((prev) => (prev === node.id ? null : node.id));
+                      }}
                     />
                     <SvgText
                       x={node.x}
@@ -139,7 +145,7 @@ export const DistractionGraphCard: React.FC = React.memo(function DistractionGra
                       textAnchor="middle"
                       fontSize={10}
                       fontWeight="900"
-                      fill={theme.text}
+                      fill={isSel ? theme.primaryText : theme.text}
                     >
                       {node.total}
                     </SvgText>
@@ -158,6 +164,34 @@ export const DistractionGraphCard: React.FC = React.memo(function DistractionGra
               })}
             </Svg>
           </View>
+
+          {selectedNodeId && (() => {
+            const node = graph.nodes.find((n) => n.id === selectedNodeId);
+            if (!node) return null;
+            return (
+              <View
+                style={{
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  paddingHorizontal: 10,
+                  paddingVertical: 7,
+                  borderRadius: 10,
+                  backgroundColor: theme.surfaceAlt,
+                  borderWidth: 1,
+                  borderColor: theme.borderStrong,
+                  marginBottom: 8,
+                }}
+              >
+                <Text style={{ fontSize: 11, fontWeight: '800', color: theme.text }}>
+                  {node.label}
+                </Text>
+                <Text style={{ fontSize: 11, fontWeight: '700', color: theme.textSecondary }}>
+                  {node.blocked} blocked · {node.unlocked} unlocked ({node.deflectionPct}%)
+                </Text>
+              </View>
+            );
+          })()}
 
           <View style={[styles.metaRow, { borderTopColor: theme.border }]}>
             <Text style={[styles.metaText, { color: theme.textMuted }]}>

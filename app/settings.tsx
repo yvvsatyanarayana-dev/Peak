@@ -60,6 +60,7 @@ export default function SettingsScreen() {
   const {
     theme,
     db,
+    nowMs,
     updateSettings,
     restoreSnapshot,
     resetAllData,
@@ -117,7 +118,14 @@ export default function SettingsScreen() {
     return () => sub.remove();
   }, []);
 
+  const isLockdown =
+    db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
+
   const handleSavePin = async () => {
+    if (isLockdown && db.settings.pinHash) {
+      Alert.alert('Lockdown Active', 'Partner PIN cannot be changed during active lockdown.');
+      return;
+    }
     const clean = pinInput.trim();
     if (!/^\d{4,12}$/.test(clean)) {
       Alert.alert('Invalid PIN', 'Enter 4 to 12 digits for Partner PIN.');
@@ -151,6 +159,10 @@ export default function SettingsScreen() {
   };
 
   const handleRestore = async () => {
+    if (isLockdown) {
+      Alert.alert('Lockdown Active', 'Backups cannot be restored while lockdown is active.');
+      return;
+    }
     try {
       const raw = await pickTextFile();
       if (!raw) return;
@@ -163,6 +175,10 @@ export default function SettingsScreen() {
   };
 
   const handleReset = () => {
+    if (isLockdown) {
+      Alert.alert('Lockdown Active', 'Local data cannot be reset while lockdown is active.');
+      return;
+    }
     Alert.alert(
       'Reset All Data?',
       'This deletes all apps, schedules, sessions, streaks, and stats from this device.',
@@ -357,49 +373,114 @@ export default function SettingsScreen() {
               );
             })}
           </View>
-          <Text style={[styles.lbl, { color: theme.textMuted, marginTop: 12 }]}>
-            Accent Tint
+          {(() => {
+            const accents = [
+              { id: 'white', label: 'Pure', code: 'MONO', swatch: theme.isDark ? '#FAFAFA' : '#09090B' },
+              { id: 'emerald', label: 'Emerald', code: '#10B981', swatch: '#10B981' },
+              { id: 'cyan', label: 'Ice', code: '#38BDF8', swatch: '#38BDF8' },
+              { id: 'amber', label: 'Amber', code: '#F59E0B', swatch: '#F59E0B' },
+              { id: 'crimson', label: 'Crimson', code: '#EF4444', swatch: '#EF4444' },
+            ] as const;
+            const currentId = db.settings.accentPreset ?? 'white';
+            const currentAcc = accents.find((a) => a.id === currentId) ?? accents[0];
+            return (
+              <View style={{ marginTop: 14, marginBottom: 6 }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <Text style={[styles.lbl, { color: theme.textMuted, marginBottom: 0 }]}>
+                    Accent Tint
+                  </Text>
+                  <Text style={{ fontSize: 10, fontWeight: '800', color: theme.textMuted, letterSpacing: 0.6 }}>
+                    {currentAcc.label.toUpperCase()} · {currentAcc.code}
+                  </Text>
+                </View>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  {accents.map((acc) => {
+                    const active = currentId === acc.id;
+                    return (
+                      <Pressable
+                        key={acc.id}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${acc.label} accent tint`}
+                        onPress={() => {
+                          hapticTap('light');
+                          updateSettings({ accentPreset: acc.id });
+                        }}
+                        style={{
+                          flex: 1,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          paddingVertical: 10,
+                          paddingHorizontal: 2,
+                          borderRadius: 12,
+                          borderWidth: active ? 1.5 : 1,
+                          backgroundColor: active ? theme.surface : theme.surfaceAlt,
+                          borderColor: active ? acc.swatch : theme.border,
+                        }}
+                      >
+                        <View
+                          style={{
+                            width: 18,
+                            height: 18,
+                            borderRadius: 9,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            borderWidth: active ? 1.5 : 0,
+                            borderColor: acc.swatch,
+                            marginBottom: 6,
+                          }}
+                        >
+                          <View
+                            style={{
+                              width: active ? 10 : 12,
+                              height: active ? 10 : 12,
+                              borderRadius: 6,
+                              backgroundColor: acc.swatch,
+                              borderWidth: acc.id === 'white' ? 1 : 0,
+                              borderColor: 'rgba(128,128,128,0.35)',
+                            }}
+                          />
+                        </View>
+                        <Text
+                          numberOfLines={1}
+                          style={{
+                            fontSize: 9.5,
+                            fontWeight: active ? '900' : '700',
+                            letterSpacing: 0.3,
+                            color: active ? theme.text : theme.textMuted,
+                          }}
+                        >
+                          {acc.label.toUpperCase()}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            );
+          })()}
+          <Text style={[styles.lbl, { color: theme.textMuted, marginTop: 8 }]}>
+            Card Density
           </Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
-            {([
-              { id: 'white', label: 'Pure', swatch: theme.isDark ? '#FAFAFA' : '#09090B' },
-              { id: 'emerald', label: 'Emerald', swatch: '#10B981' },
-              { id: 'cyan', label: 'Ice', swatch: '#38BDF8' },
-              { id: 'amber', label: 'Amber', swatch: '#F59E0B' },
-              { id: 'crimson', label: 'Crimson', swatch: '#EF4444' },
-            ] as const).map((acc) => {
-              const active = (db.settings.accentPreset ?? 'white') === acc.id;
+          <View style={{ flexDirection: 'row', gap: 6, marginBottom: 6 }}>
+            {(['compact', 'standard', 'spacious'] as const).map((d) => {
+              const active = (db.settings.cardDensity ?? 'standard') === d;
               return (
                 <Pressable
-                  key={acc.id}
+                  key={d}
                   onPress={() => {
                     hapticTap('light');
-                    updateSettings({ accentPreset: acc.id });
+                    updateSettings({ cardDensity: d });
                   }}
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 6,
-                    paddingHorizontal: 10,
-                    paddingVertical: 7,
-                    borderRadius: 999,
-                    borderWidth: 1,
-                    backgroundColor: active ? theme.primary : theme.surfaceAlt,
-                    borderColor: active ? theme.primary : theme.border,
-                  }}
+                  style={[
+                    styles.prefChip,
+                    {
+                      backgroundColor: active ? theme.primary : theme.surfaceAlt,
+                      borderColor: active ? theme.primary : theme.border,
+                    },
+                  ]}
                 >
-                  <View
-                    style={{
-                      width: 8,
-                      height: 8,
-                      borderRadius: 4,
-                      backgroundColor: acc.swatch,
-                      borderWidth: 1,
-                      borderColor: 'rgba(128,128,128,0.4)',
-                    }}
-                  />
                   <Text style={{ fontSize: 11, fontWeight: '800', color: active ? theme.primaryText : theme.textSecondary }}>
-                    {acc.label}
+                    {d.toUpperCase()}
                   </Text>
                 </Pressable>
               );
@@ -648,7 +729,35 @@ export default function SettingsScreen() {
               </Text>
             </View>
             {db.settings.pinHash && (
-              <Pressable onPress={() => updateSettings({ pinHash: null })}>
+              <Pressable
+                onPress={async () => {
+                  if (isLockdown) {
+                    Alert.alert('Lockdown Active', 'Partner PIN cannot be removed during active lockdown.');
+                    return;
+                  }
+                  const currentCheck = pinInput.trim();
+                  if (currentCheck.length >= 4) {
+                    const res = await verifyPinWithGuard(currentCheck, db.settings.pinHash);
+                    if (!res.ok) {
+                      Alert.alert('Verification Failed', res.reason ?? 'Enter your current PIN to remove it.');
+                      return;
+                    }
+                    setPinInput('');
+                    updateSettings({ pinHash: null });
+                    hapticTap('medium');
+                    return;
+                  }
+                  if (db.settings.biometricLockEnabled) {
+                    const bio = await promptBiometricAuth('Verify identity to remove Partner PIN');
+                    if (bio.ok) {
+                      updateSettings({ pinHash: null });
+                      hapticTap('medium');
+                      return;
+                    }
+                  }
+                  Alert.alert('Confirm Current PIN', 'Enter your current Partner PIN in the box below, then tap Remove.');
+                }}
+              >
                 <Text style={{ color: theme.danger, fontSize: 12, fontWeight: '700' }}>Remove</Text>
               </Pressable>
             )}

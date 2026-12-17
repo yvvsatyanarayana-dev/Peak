@@ -34,6 +34,7 @@ import { BentoPageHero } from '@/components/ui/BentoPageHero';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { QuickCaptureModal } from '@/components/ui/QuickCaptureModal';
+import { SwipeableRow } from '@/components/ui/SwipeableRow';
 import { WeekTimetableGrid } from '@/components/ui/WeekTimetableGrid';
 import { SectionHeader } from '@/components/ui/ToggleRow';
 import { IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
@@ -1114,12 +1115,23 @@ export default function PlannerScreen() {
               const isActiveNow =
                 b.day === todayDay && isTimeWithinWindow(b.startTime, b.endTime, new Date(nowMinBucket * 60_000));
               return (
-                <Card
+                <SwipeableRow
                   key={b.id}
-                  style={{
-                    borderColor: isActiveNow ? theme.primary : theme.border,
+                  onSwipeRight={() => {
+                    hapticTap('success');
+                    toggleTimetableBlockDone(b.id, today);
                   }}
+                  onSwipeLeft={() => {
+                    hapticTap('warning');
+                    deleteTimetableBlock(b.id);
+                  }}
+                  rightLabel={isDoneToday ? 'UNDO' : 'DONE'}
                 >
+                  <Card
+                    style={{
+                      borderColor: isActiveNow ? theme.primary : theme.border,
+                    }}
+                  >
                   <View style={styles.rowBetween}>
                     <Pressable
                       onPress={() => {
@@ -1297,6 +1309,7 @@ export default function PlannerScreen() {
                     </Pressable>
                   </View>
                 </Card>
+                </SwipeableRow>
               );
             })}
 
@@ -1553,7 +1566,19 @@ export default function PlannerScreen() {
                 const doneSub = t.subtasks.filter((s) => s.done).length;
                 const pct = t.subtasks.length > 0 ? Math.round((doneSub / t.subtasks.length) * 100) : t.status === 'done' ? 100 : 0;
                 return (
-                  <Card key={t.id} style={{ gap: 8 }}>
+                  <SwipeableRow
+                    key={t.id}
+                    onSwipeRight={() => {
+                      hapticTap('success');
+                      updatePlannerTask(t.id, { status: t.status === 'done' ? 'todo' : 'done' });
+                    }}
+                    onSwipeLeft={() => {
+                      hapticTap('warning');
+                      deletePlannerTask(t.id);
+                    }}
+                    rightLabel={t.status === 'done' ? 'UNDO' : 'DONE'}
+                  >
+                    <Card style={{ gap: 8 }}>
                     <View style={styles.rowBetween}>
                       <Pressable
                         onPress={() => updatePlannerTask(t.id, { status: t.status === 'done' ? 'todo' : 'done' })}
@@ -1636,6 +1661,7 @@ export default function PlannerScreen() {
                       />
                     </View>
                   </Card>
+                  </SwipeableRow>
                 );
               })
             )}

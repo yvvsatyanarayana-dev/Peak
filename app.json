@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "peak",
-    "userInterfaceStyle": "dark",
+    "userInterfaceStyle": "automatic",
     "runtimeVersion": "3.0.0",
     "updates": {
       "url": "https://u.expo.dev/e05d1546-f73c-42e0-822a-08686dcd63d0",
@@ -26,6 +26,7 @@
     },
     "android": {
       "package": "com.focuslock.offline",
+      "allowBackup": false,
       "adaptiveIcon": {
         "backgroundColor": "#000000",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

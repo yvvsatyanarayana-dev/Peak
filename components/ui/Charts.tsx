@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Line, Path, Polyline, Polygon, Rect, Text as SvgText } from 'react-native-svg';
 import { useFocusLock } from '@/context/FocusLockContext';
@@ -10,7 +10,8 @@ interface WeeklyBarChartProps {
 }
 
 export const WeeklyBarChart: React.FC<WeeklyBarChartProps> = React.memo(function WeeklyBarChart({ data, goalMin }) {
-  const { theme } = useFocusLock();
+  const { theme, hapticTap } = useFocusLock();
+  const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
   const maxVal = Math.max(goalMin, ...data.map((d) => d.focusMin), 30);
   const width = 320;
   const height = 148;
@@ -19,62 +20,103 @@ export const WeeklyBarChart: React.FC<WeeklyBarChartProps> = React.memo(function
   const slotW = width / 7;
   const barW = 24;
   const goalY = 18 + usableH * (1 - Math.min(1, goalMin / maxVal));
+  const selectedDay = selectedIdx !== null ? data[selectedIdx] : null;
 
   return (
     <View style={styles.wrap}>
-      <Svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`}>
-        <Line
-          x1={0}
-          y1={goalY}
-          x2={width}
-          y2={goalY}
-          stroke={theme.borderStrong}
-          strokeWidth={1}
-          strokeDasharray="4 4"
-        />
-        {data.map((d, i) => {
-          const ratio = Math.min(1, d.focusMin / maxVal);
-          const barH = Math.max(d.focusMin > 0 ? 8 : 2, ratio * usableH);
-          const x = i * slotW + (slotW - barW) / 2;
-          const y = 18 + usableH - barH;
-          const metGoal = d.focusMin >= goalMin;
-          return (
-            <React.Fragment key={d.dateKey}>
-              <Rect x={x} y={18} width={barW} height={usableH} rx={4} fill={theme.surfaceAlt} />
-              <Rect
-                x={x}
-                y={y}
-                width={barW}
-                height={barH}
-                rx={4}
-                fill={metGoal ? theme.text : d.focusMin > 0 ? theme.textSecondary : theme.borderStrong}
-              />
-              {d.focusMin > 0 && (
+      {selectedDay && (
+        <View
+          style={{
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            paddingHorizontal: 10,
+            paddingVertical: 6,
+            borderRadius: 10,
+            backgroundColor: theme.surfaceAlt,
+            borderWidth: 1,
+            borderColor: theme.borderStrong,
+            marginBottom: 8,
+          }}
+        >
+          <Text style={{ fontSize: 11, fontWeight: '800', color: theme.text }}>
+            {selectedDay.dateKey} ({dayShortLabel(selectedDay.dateKey).toUpperCase()})
+          </Text>
+          <Text style={{ fontSize: 11, fontWeight: '700', color: theme.textSecondary, fontVariant: ['tabular-nums'] }}>
+            {selectedDay.focusMin}m focused · {selectedDay.blocks} blocked
+          </Text>
+        </View>
+      )}
+      <View style={{ position: 'relative', width: '100%', height }}>
+        <Svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`}>
+          <Line
+            x1={0}
+            y1={goalY}
+            x2={width}
+            y2={goalY}
+            stroke={theme.borderStrong}
+            strokeWidth={1}
+            strokeDasharray="4 4"
+          />
+          {data.map((d, i) => {
+            const ratio = Math.min(1, d.focusMin / maxVal);
+            const barH = Math.max(d.focusMin > 0 ? 8 : 2, ratio * usableH);
+            const x = i * slotW + (slotW - barW) / 2;
+            const y = 18 + usableH - barH;
+            const metGoal = d.focusMin >= goalMin;
+            const isSel = selectedIdx === i;
+            return (
+              <React.Fragment key={d.dateKey}>
+                <Rect x={x} y={18} width={barW} height={usableH} rx={4} fill={theme.surfaceAlt} />
+                <Rect
+                  x={x}
+                  y={y}
+                  width={barW}
+                  height={barH}
+                  rx={4}
+                  fill={isSel ? theme.primary : metGoal ? theme.text : d.focusMin > 0 ? theme.textSecondary : theme.borderStrong}
+                />
+                {d.focusMin > 0 && (
+                  <SvgText
+                    x={x + barW / 2}
+                    y={Math.max(11, y - 5)}
+                    fontSize="9"
+                    fontWeight="700"
+                    fill={theme.text}
+                    textAnchor="middle"
+                  >
+                    {d.focusMin}m
+                  </SvgText>
+                )}
                 <SvgText
                   x={x + barW / 2}
-                  y={Math.max(11, y - 5)}
-                  fontSize="9"
+                  y={height - 8}
+                  fontSize="10"
                   fontWeight="700"
-                  fill={theme.text}
+                  fill={isSel ? theme.text : theme.textMuted}
                   textAnchor="middle"
                 >
-                  {d.focusMin}m
+                  {dayShortLabel(d.dateKey).toUpperCase()}
                 </SvgText>
-              )}
-              <SvgText
-                x={x + barW / 2}
-                y={height - 8}
-                fontSize="10"
-                fontWeight="700"
-                fill={theme.textMuted}
-                textAnchor="middle"
-              >
-                {dayShortLabel(d.dateKey).toUpperCase()}
-              </SvgText>
-            </React.Fragment>
-          );
-        })}
-      </Svg>
+              </React.Fragment>
+            );
+          })}
+        </Svg>
+        <View style={[StyleSheet.absoluteFill, { flexDirection: 'row' }]}>
+          {data.map((d, i) => (
+            <Pressable
+              key={d.dateKey}
+              accessibilityRole="button"
+              accessibilityLabel={`${d.dateKey}: ${d.focusMin} minutes focused, ${d.blocks} blocked`}
+              onPress={() => {
+                hapticTap('light');
+                setSelectedIdx((prev) => (prev === i ? null : i));
+              }}
+              style={{ flex: 1, height: '100%' }}
+            />
+          ))}
+        </View>
+      </View>
     </View>
   );
 });
@@ -86,18 +128,45 @@ interface DistractionHeatmapProps {
 
 const DAY_LABELS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
+const DAY_FULL = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
 export const DistractionHeatmap: React.FC<DistractionHeatmapProps> = React.memo(function DistractionHeatmap({ matrix, maxValue }) {
-  const { theme } = useFocusLock();
+  const { theme, hapticTap } = useFocusLock();
+  const [selectedCell, setSelectedCell] = useState<{ r: number; c: number; val: number } | null>(null);
   const safeMax = Math.max(1, maxValue);
 
   return (
     <View>
+      {selectedCell && (
+        <View
+          style={{
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            paddingHorizontal: 10,
+            paddingVertical: 5,
+            borderRadius: 9,
+            backgroundColor: theme.surfaceAlt,
+            borderWidth: 1,
+            borderColor: theme.borderStrong,
+            marginBottom: 8,
+          }}
+        >
+          <Text style={{ fontSize: 10.5, fontWeight: '800', color: theme.text }}>
+            {DAY_FULL[selectedCell.r]} · {String(selectedCell.c).padStart(2, '0')}:00–{String((selectedCell.c + 1) % 24).padStart(2, '0')}:00
+          </Text>
+          <Text style={{ fontSize: 10.5, fontWeight: '700', color: theme.textSecondary }}>
+            {selectedCell.val} shield event{selectedCell.val === 1 ? '' : 's'}
+          </Text>
+        </View>
+      )}
       {matrix.map((row, rIdx) => (
         <View key={rIdx} style={styles.hmRow}>
           <Text style={[styles.hmDay, { color: theme.textMuted }]}>{DAY_LABELS[rIdx]}</Text>
           <View style={styles.hmCells}>
             {row.map((val, cIdx) => {
               const intensity = val === 0 ? 0 : Math.min(1, val / safeMax);
+              const isSel = selectedCell?.r === rIdx && selectedCell?.c === cIdx;
               const bg = theme.isDark
                 ? intensity === 0
                   ? '#171717'
@@ -113,7 +182,25 @@ export const DistractionHeatmap: React.FC<DistractionHeatmapProps> = React.memo(
                 : intensity < 0.7
                 ? '#52525B'
                 : '#09090B';
-              return <View key={cIdx} style={[styles.hmCell, { backgroundColor: bg }]} />;
+              return (
+                <Pressable
+                  key={cIdx}
+                  onPress={() => {
+                    hapticTap('light');
+                    setSelectedCell((prev) =>
+                      prev?.r === rIdx && prev?.c === cIdx ? null : { r: rIdx, c: cIdx, val }
+                    );
+                  }}
+                  style={[
+                    styles.hmCell,
+                    {
+                      backgroundColor: bg,
+                      borderWidth: isSel ? 1.5 : 0,
+                      borderColor: isSel ? theme.primary : 'transparent',
+                    },
+                  ]}
+                />
+              );
             })}
           </View>
         </View>

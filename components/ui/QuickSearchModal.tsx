@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
   Modal,
   Platform,
   Pressable,
@@ -59,7 +60,19 @@ const CATEGORIES: { id: SearchCategory; label: string }[] = [
 export const QuickSearchModal: React.FC<QuickSearchModalProps> = React.memo(
   function QuickSearchModal({ visible, onClose }) {
     const router = useRouter();
-    const { theme, startFocusSession, startQuickBlock, hapticTap } = useFocusLock();
+    const {
+      db,
+      nowMs,
+      theme,
+      startFocusSession,
+      startQuickBlock,
+      updateSettings,
+      updateBlockedItem,
+      updateAutomationRule,
+      hapticTap,
+    } = useFocusLock();
+    const isLocked =
+      db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
     const [query, setQuery] = useState('');
     const [category, setCategory] = useState<SearchCategory>('all');
     const [listReady, setListReady] = useState(false);
@@ -229,6 +242,15 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = React.memo(
           route: '/pro-hub',
         },
         {
+          id: 'pro_planner',
+          title: 'Study Hub & Timetable',
+          subtitle: '7D grid, MD/PDF/ICS import',
+          category: 'focus',
+          keywords: 'timetable schedule planner import md pdf ics routine preset 7d grid adherence shift',
+          Icon: CalendarClock,
+          route: '/planner',
+        },
+        {
           id: 'pro_labs',
           title: 'Peak Labs',
           subtitle: 'Nearby rooms & NFC',
@@ -270,7 +292,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = React.memo(
 
     const filtered = useMemo(() => {
       const q = query.trim().toLowerCase();
-      return entries.filter((e) => {
+      const base = entries.filter((e) => {
         if (category !== 'all' && e.category !== category) return false;
         if (!q) return true;
         return (
@@ -279,7 +301,119 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = React.memo(
           e.keywords.includes(q)
         );
       });
-    }, [entries, query, category]);
+      if (!q) return base;
+
+      const live: SearchEntry[] = [];
+      for (const p of db.profiles) {
+        if (category !== 'all' && category !== 'focus' && category !== 'action') continue;
+        if (p.name.toLowerCase().includes(q) || p.mode.toLowerCase().includes(q)) {
+          const isActive = db.settings.activeProfileId === p.id;
+          live.push({
+            id: `live_prof_${p.id}`,
+            title: p.name,
+            subtitle: isActive
+              ? isLocked
+                ? 'Active profile · Locked'
+                : 'Active profile · Tap to disable'
+              : 'Profile · Tap to activate',
+            category: 'focus',
+            keywords: p.name.toLowerCase(),
+            Icon: Zap,
+            action: () => {
+              if (isLocked && isActive) {
+                Alert.alert('Lockdown Active', 'Cannot disable an active profile during lockdown.');
+                return;
+              }
+              updateSettings({ activeProfileId: isActive ? null : p.id });
+            },
+          });
+        }
+      }
+      for (const b of db.blockedItems) {
+        if (category !== 'all' && category !== 'block') continue;
+        if (b.name.toLowerCase().includes(q) || b.identifier.toLowerCase().includes(q)) {
+          live.push({
+            id: `live_blk_${b.id}`,
+            title: b.name,
+            subtitle: `${b.isEnabled ? 'Blocked' : 'Paused'} · ${isLocked && b.isEnabled ? 'Locked' : `Tap to ${b.isEnabled ? 'pause' : 'enable'}`}`,
+            category: 'block',
+            keywords: b.identifier.toLowerCase(),
+            Icon: ShieldBan,
+            action: () => {
+              if (isLocked && b.isEnabled) {
+                Alert.alert('Lockdown Active', 'Cannot pause a blocked rule during lockdown.');
+                return;
+              }
+              updateBlockedItem(b.id, { isEnabled: !b.isEnabled });
+            },
+          });
+        }
+        if (live.length >= 8) break;
+      }
+      for (const t of db.tasks) {
+        if (t.completedAt) continue;
+        if (category !== 'all' && category !== 'focus' && category !== 'action') continue;
+        if (t.title.toLowerCase().includes(q)) {
+          live.push({
+            id: `live_task_${t.id}`,
+            title: t.title,
+            subtitle: `Task · Tap to start ${t.estimatedMinutes || 25}m focus`,
+            category: 'focus',
+            keywords: t.title.toLowerCase(),
+            Icon: Play,
+            action: () => {
+              startFocusSession({
+                label: t.title.toUpperCase().slice(0, 18),
+                mode: 'pomodoro',
+                focusMin: t.estimatedMinutes || 25,
+                breakMin: 5,
+                cyclesTarget: 1,
+                taskId: t.id,
+              });
+              router.push('/(tabs)/focus');
+            },
+          });
+        }
+        if (live.length >= 10) break;
+      }
+      for (const r of db.automationRules) {
+        if (category !== 'all' && category !== 'action') continue;
+        if (r.name.toLowerCase().includes(q)) {
+          live.push({
+            id: `live_rule_${r.id}`,
+            title: r.name,
+            subtitle: `${r.enabled ? 'Rule ON' : 'Rule OFF'} · ${isLocked && r.enabled ? 'Locked' : 'Tap to toggle'}`,
+            category: 'action',
+            keywords: r.name.toLowerCase(),
+            Icon: CalendarClock,
+            action: () => {
+              if (isLocked && r.enabled) {
+                Alert.alert('Lockdown Active', 'Cannot disable an automation rule during lockdown.');
+                return;
+              }
+              updateAutomationRule(r.id, { enabled: !r.enabled });
+            },
+          });
+        }
+        if (live.length >= 12) break;
+      }
+      return [...live, ...base];
+    }, [
+      entries,
+      query,
+      category,
+      isLocked,
+      db.profiles,
+      db.settings.activeProfileId,
+      db.blockedItems,
+      db.tasks,
+      db.automationRules,
+      updateSettings,
+      updateBlockedItem,
+      updateAutomationRule,
+      startFocusSession,
+      router,
+    ]);
 
     const handleSelect = (entry: SearchEntry) => {
       hapticTap('medium');

@@ -11,9 +11,11 @@ import {
   ChevronRight,
   Circle,
   Lock,
+  Moon,
   Shield,
   ShieldCheck,
   Smartphone,
+  Sun,
   Target,
   WifiOff,
 } from 'lucide-react-native';
@@ -182,6 +184,121 @@ export default function OnboardingScreen() {
                 </View>
               </View>
             </View>
+
+            {/* Theme & Accent Tint Selector */}
+            <Card style={{ width: '100%', marginTop: 14 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                <IndexLabel index="UI" label="THEME & ACCENT" />
+                <Text style={{ fontSize: 10, fontWeight: '800', color: theme.textMuted, letterSpacing: 0.5 }}>
+                  {(db.settings.theme ?? 'system').toUpperCase()}
+                </Text>
+              </View>
+              <View style={{ flexDirection: 'row', gap: 6, marginBottom: 12 }}>
+                {(
+                  [
+                    { id: 'system', label: 'System', Icon: Smartphone },
+                    { id: 'dark', label: 'Dark', Icon: Moon },
+                    { id: 'light', label: 'Light', Icon: Sun },
+                  ] as const
+                ).map(({ id, label, Icon }) => {
+                  const active = (db.settings.theme ?? 'system') === id;
+                  return (
+                    <Pressable
+                      key={id}
+                      onPress={() => {
+                        hapticTap('light');
+                        updateSettings({ theme: id });
+                      }}
+                      style={{
+                        flex: 1,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 6,
+                        paddingVertical: 9,
+                        borderRadius: 12,
+                        borderWidth: 1,
+                        backgroundColor: active ? theme.primary : theme.surfaceAlt,
+                        borderColor: active ? theme.primary : theme.border,
+                      }}
+                    >
+                      <Icon size={13} color={active ? theme.primaryText : theme.textMuted} />
+                      <Text style={{ fontSize: 11.5, fontWeight: '800', color: active ? theme.primaryText : theme.textSecondary }}>
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                {(
+                  [
+                    { id: 'white', label: 'Pure', swatch: theme.isDark ? '#FAFAFA' : '#09090B' },
+                    { id: 'emerald', label: 'Emerald', swatch: '#10B981' },
+                    { id: 'cyan', label: 'Ice', swatch: '#38BDF8' },
+                    { id: 'amber', label: 'Amber', swatch: '#F59E0B' },
+                    { id: 'crimson', label: 'Crimson', swatch: '#EF4444' },
+                  ] as const
+                ).map((acc) => {
+                  const active = (db.settings.accentPreset ?? 'white') === acc.id;
+                  return (
+                    <Pressable
+                      key={acc.id}
+                      onPress={() => {
+                        hapticTap('light');
+                        updateSettings({ accentPreset: acc.id });
+                      }}
+                      style={{
+                        flex: 1,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        paddingVertical: 9,
+                        paddingHorizontal: 2,
+                        borderRadius: 12,
+                        borderWidth: active ? 1.5 : 1,
+                        backgroundColor: active ? theme.surface : theme.surfaceAlt,
+                        borderColor: active ? acc.swatch : theme.border,
+                      }}
+                    >
+                      <View
+                        style={{
+                          width: 16,
+                          height: 16,
+                          borderRadius: 8,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          borderWidth: active ? 1.5 : 0,
+                          borderColor: acc.swatch,
+                          marginBottom: 5,
+                        }}
+                      >
+                        <View
+                          style={{
+                            width: active ? 8 : 10,
+                            height: active ? 8 : 10,
+                            borderRadius: 5,
+                            backgroundColor: acc.swatch,
+                            borderWidth: acc.id === 'white' ? 1 : 0,
+                            borderColor: 'rgba(128,128,128,0.35)',
+                          }}
+                        />
+                      </View>
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          fontSize: 9,
+                          fontWeight: active ? '900' : '700',
+                          letterSpacing: 0.3,
+                          color: active ? theme.text : theme.textMuted,
+                        }}
+                      >
+                        {acc.label.toUpperCase()}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </Card>
           </View>
         )}
 

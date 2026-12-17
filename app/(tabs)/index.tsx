@@ -16,13 +16,11 @@ import {
   Headphones,
   LayoutGrid,
   Lock,
-  Moon,
   Play,
   QrCode,
   Settings,
   SlidersHorizontal,
   Square,
-  Sun,
   X,
   Zap,
 } from 'lucide-react-native';
@@ -30,6 +28,8 @@ import { useFocusLock, useFocusStats } from '@/context/FocusLockContext';
 import { Card } from '@/components/ui/Card';
 import { QuickCaptureModal } from '@/components/ui/QuickCaptureModal';
 import { PeakHeroCard } from '@/components/ui/PeakHeroCard';
+import { WeeklyStreakStrip } from '@/components/ui/WeeklyStreakStrip';
+import { SwipeSheet } from '@/components/ui/SwipeSheet';
 import { MotionView } from '@/components/ui/MotionView';
 import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel, PulseDot, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import { ActivityFeed } from '@/components/ui/ActivityFeed';
@@ -111,6 +111,7 @@ export default function HomeScreen() {
   const activeHero = isQuickActive || timer.isRunning;
   const nextTask = useMemo(() => db.tasks.find((t) => !t.done) ?? null, [db.tasks]);
   const isMinimalHome = !!db.settings.minimalHomeMode;
+  const [headerTrayOpen, setHeaderTrayOpen] = React.useState(false);
 
   const orderedHomeSections = useMemo(() => {
     const saved = db.settings.homeTileOrder ?? [];
@@ -174,71 +175,375 @@ export default function HomeScreen() {
               </View>
             </View>
           </View>
-          <View style={styles.topActions}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              height: 36,
+              borderRadius: 999,
+              borderWidth: 1,
+              backgroundColor: theme.surface,
+              borderColor: theme.borderStrong,
+              overflow: 'hidden',
+            }}
+          >
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Open Control Center"
               onPress={() => {
                 hapticTap('light');
-                updateSettings({ minimalHomeMode: !isMinimalHome });
+                setHeaderTrayOpen(true);
               }}
-              style={[
-                styles.squareBtn,
-                {
-                  backgroundColor: isMinimalHome ? theme.primary : theme.surface,
-                  borderColor: isMinimalHome ? theme.primary : theme.border,
-                },
-              ]}
-            >
-              <LayoutGrid size={15} color={isMinimalHome ? theme.primaryText : theme.textSecondary} />
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                hapticTap('light');
-                updateSettings({ theme: theme.isDark ? 'light' : 'dark' });
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 6,
+                height: '100%',
+                paddingLeft: 12,
+                paddingRight: 10,
               }}
-              style={[styles.squareBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
             >
-              {theme.isDark ? (
-                <Sun size={16} color={theme.textSecondary} />
-              ) : (
-                <Moon size={16} color={theme.textSecondary} />
-              )}
+              <View
+                style={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: 3,
+                  backgroundColor:
+                    stats.pendingVaultCount > 0
+                      ? theme.primary
+                      : isMinimalHome
+                        ? theme.emerald
+                        : theme.textMuted,
+                }}
+              />
+              <SlidersHorizontal size={13} color={theme.text} />
             </Pressable>
+            <View style={{ width: 1, height: 16, backgroundColor: theme.border }} />
             <Pressable
-              onPress={() => {
-                hapticTap('light');
-                router.push({ pathname: '/(tabs)/block', params: { tab: 'vault' } });
-              }}
-              style={[styles.squareBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
-            >
-              <BellOff size={16} color={stats.pendingVaultCount > 0 ? theme.text : theme.textMuted} />
-              {stats.pendingVaultCount > 0 && (
-                <View style={[styles.badgeDot, { backgroundColor: theme.primary }]}>
-                  <Text style={[styles.badgeDotTxt, { color: theme.primaryText }]}>
-                    {stats.pendingVaultCount}
-                  </Text>
-                </View>
-              )}
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                hapticTap('light');
-                router.push('/guide' as never);
-              }}
-              style={[styles.squareBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
-            >
-              <BookOpen size={16} color={theme.textSecondary} />
-            </Pressable>
-            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Open Settings"
               onPress={() => {
                 hapticTap('light');
                 router.push('/settings');
               }}
-              style={[styles.squareBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
+              style={{
+                height: '100%',
+                paddingLeft: 10,
+                paddingRight: 12,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
             >
-              <Settings size={16} color={theme.textSecondary} />
+              <Settings size={13.5} color={theme.textSecondary} />
             </Pressable>
           </View>
         </View>
+
+        {headerTrayOpen && (
+          <Modal
+            visible
+            transparent
+            animationType="fade"
+            statusBarTranslucent
+            onRequestClose={() => setHeaderTrayOpen(false)}
+          >
+          <View
+            style={{
+              flex: 1,
+              backgroundColor: 'rgba(0,0,0,0.8)',
+              justifyContent: 'flex-start',
+              paddingTop: 56,
+              paddingHorizontal: Spacing.md,
+            }}
+          >
+            <Pressable style={StyleSheet.absoluteFill} onPress={() => setHeaderTrayOpen(false)} />
+            <SwipeSheet onClose={() => setHeaderTrayOpen(false)} showHandle={false}>
+            <View
+              style={{
+                borderRadius: 22,
+                borderWidth: 1,
+                borderColor: theme.borderStrong,
+                backgroundColor: theme.surface,
+                overflow: 'hidden',
+              }}
+            >
+              {/* Top Bar */}
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  paddingHorizontal: 14,
+                  paddingVertical: 11,
+                  borderBottomWidth: StyleSheet.hairlineWidth,
+                  borderBottomColor: theme.border,
+                  backgroundColor: theme.surfaceAlt,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <PulseDot
+                    size={5}
+                    active={activeHero || isLockdown}
+                    color={isLockdown ? theme.danger : theme.text}
+                  />
+                  <IndexLabel index="CC" label="CONTROL CENTER" />
+                </View>
+                <Pressable
+                  onPress={() => setHeaderTrayOpen(false)}
+                  hitSlop={10}
+                  style={{ padding: 2 }}
+                >
+                  <X size={14} color={theme.textMuted} />
+                </Pressable>
+              </View>
+
+              {/* Row 1: Theme + Layout */}
+              <View
+                style={{
+                  flexDirection: 'row',
+                  borderBottomWidth: StyleSheet.hairlineWidth,
+                  borderBottomColor: theme.border,
+                }}
+              >
+                <View
+                  style={{
+                    flex: 1.4,
+                    padding: 13,
+                    borderRightWidth: StyleSheet.hairlineWidth,
+                    borderRightColor: theme.border,
+                  }}
+                >
+                  <IndexLabel index="01" label="THEME" />
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      gap: 3,
+                      marginTop: 10,
+                      padding: 3,
+                      borderRadius: 10,
+                      backgroundColor: theme.surfaceAlt,
+                      borderWidth: 1,
+                      borderColor: theme.border,
+                    }}
+                  >
+                    {(
+                      [
+                        { id: 'system', label: 'SYS' },
+                        { id: 'dark', label: 'DARK' },
+                        { id: 'light', label: 'LIGHT' },
+                      ] as const
+                    ).map((m) => {
+                      const active = (db.settings.theme ?? 'system') === m.id;
+                      return (
+                        <Pressable
+                          key={m.id}
+                          onPress={() => {
+                            hapticTap('light');
+                            updateSettings({ theme: m.id });
+                          }}
+                          style={{
+                            flex: 1,
+                            paddingVertical: 6,
+                            borderRadius: 7,
+                            alignItems: 'center',
+                            backgroundColor: active ? theme.primary : 'transparent',
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 9.5,
+                              fontWeight: '900',
+                              letterSpacing: 0.4,
+                              color: active ? theme.primaryText : theme.textMuted,
+                            }}
+                          >
+                            {m.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                <Pressable
+                  onPress={() => {
+                    hapticTap('light');
+                    updateSettings({ minimalHomeMode: !isMinimalHome });
+                  }}
+                  style={{
+                    flex: 1,
+                    padding: 13,
+                    justifyContent: 'space-between',
+                    backgroundColor: isMinimalHome ? theme.primary : 'transparent',
+                  }}
+                >
+                  <IndexLabel index="02" label="LAYOUT" inverted={isMinimalHome} />
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 }}>
+                    <Text
+                      style={{
+                        fontSize: 12.5,
+                        fontWeight: '900',
+                        letterSpacing: 0.2,
+                        color: isMinimalHome ? theme.primaryText : theme.text,
+                      }}
+                    >
+                      {isMinimalHome ? 'MINIMAL' : 'FULL'}
+                    </Text>
+                    <LayoutGrid size={14} color={isMinimalHome ? theme.primaryText : theme.textMuted} />
+                  </View>
+                </Pressable>
+              </View>
+
+              {/* Row 2: Accent Tint */}
+              <View
+                style={{
+                  padding: 13,
+                  borderBottomWidth: StyleSheet.hairlineWidth,
+                  borderBottomColor: theme.border,
+                }}
+              >
+                <IndexLabel index="03" label="ACCENT TINT" />
+                <View style={{ flexDirection: 'row', gap: 6, marginTop: 10 }}>
+                  {(
+                    [
+                      { id: 'white', label: 'PURE', swatch: theme.isDark ? '#FAFAFA' : '#09090B' },
+                      { id: 'emerald', label: 'EMRLD', swatch: '#10B981' },
+                      { id: 'cyan', label: 'ICE', swatch: '#38BDF8' },
+                      { id: 'amber', label: 'AMBER', swatch: '#F59E0B' },
+                      { id: 'crimson', label: 'CRMSN', swatch: '#EF4444' },
+                    ] as const
+                  ).map((acc) => {
+                    const active = (db.settings.accentPreset ?? 'white') === acc.id;
+                    return (
+                      <Pressable
+                        key={acc.id}
+                        onPress={() => {
+                          hapticTap('light');
+                          updateSettings({ accentPreset: acc.id });
+                        }}
+                        style={{
+                          flex: 1,
+                          alignItems: 'center',
+                          paddingVertical: 6,
+                          borderRadius: 10,
+                          backgroundColor: active ? theme.surfaceAlt : 'transparent',
+                        }}
+                      >
+                        <View
+                          style={{
+                            width: 18,
+                            height: 18,
+                            borderRadius: 9,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            borderWidth: active ? 1.5 : 0,
+                            borderColor: acc.swatch,
+                            marginBottom: 4,
+                          }}
+                        >
+                          <View
+                            style={{
+                              width: active ? 10 : 11,
+                              height: active ? 10 : 11,
+                              borderRadius: 6,
+                              backgroundColor: acc.swatch,
+                              borderWidth: acc.id === 'white' ? 1 : 0,
+                              borderColor: 'rgba(128,128,128,0.4)',
+                            }}
+                          />
+                        </View>
+                        <Text
+                          numberOfLines={1}
+                          style={{
+                            fontSize: 8.5,
+                            fontWeight: active ? '900' : '700',
+                            letterSpacing: 0.4,
+                            color: active ? theme.text : theme.textMuted,
+                          }}
+                        >
+                          {acc.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {/* Row 3: Ruled Footer Actions */}
+              <View style={{ flexDirection: 'row' }}>
+                <Pressable
+                  onPress={() => {
+                    hapticTap('light');
+                    setHeaderTrayOpen(false);
+                    router.push({ pathname: '/(tabs)/block', params: { tab: 'vault' } });
+                  }}
+                  style={{
+                    flex: 1,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 6,
+                    paddingVertical: 13,
+                    borderRightWidth: StyleSheet.hairlineWidth,
+                    borderRightColor: theme.border,
+                  }}
+                >
+                  <BellOff size={13} color={stats.pendingVaultCount > 0 ? theme.text : theme.textMuted} />
+                  <Text style={{ fontSize: 10, fontWeight: '900', letterSpacing: 0.6, color: theme.text }}>
+                    {stats.pendingVaultCount > 0 ? `VAULT (${stats.pendingVaultCount})` : 'VAULT'}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => {
+                    hapticTap('light');
+                    setHeaderTrayOpen(false);
+                    router.push('/guide' as never);
+                  }}
+                  style={{
+                    flex: 1,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 6,
+                    paddingVertical: 13,
+                    borderRightWidth: StyleSheet.hairlineWidth,
+                    borderRightColor: theme.border,
+                  }}
+                >
+                  <BookOpen size={13} color={theme.textMuted} />
+                  <Text style={{ fontSize: 10, fontWeight: '900', letterSpacing: 0.6, color: theme.text }}>
+                    GUIDE
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => {
+                    hapticTap('light');
+                    setHeaderTrayOpen(false);
+                    router.push('/settings');
+                  }}
+                  style={{
+                    flex: 1,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 5,
+                    paddingVertical: 13,
+                    backgroundColor: theme.surfaceAlt,
+                  }}
+                >
+                  <Settings size={13} color={theme.text} />
+                  <Text style={{ fontSize: 10, fontWeight: '900', letterSpacing: 0.6, color: theme.text }}>
+                    SETTINGS
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+            </SwipeSheet>
+          </View>
+        </Modal>
+        )}
 
         {/* Onboarding Setup Strip */}
         {!db.settings.onboardingDone && (
@@ -298,171 +603,190 @@ export default function HomeScreen() {
           onPressGoal={() => router.push('/(tabs)/stats')}
         />
 
-        {/* BENTO ROW 1.5: Daily Intent Check-In (Morning Top 1) */}
-        {(() => {
-          const today = todayKey();
-          const hasTodayIntent =
-            db.settings.dailyIntentDate === today && !!db.settings.dailyIntentText?.trim();
-          const showInput = !hasTodayIntent || editingIntent;
-          return (
-            <Card flush style={{ marginTop: 8, overflow: 'hidden' }}>
-              <View style={{ flexDirection: 'row', alignItems: 'stretch' }}>
-                <View
-                  style={{
-                    width: 44,
-                    borderRightWidth: 1,
-                    borderRightColor: theme.border,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: hasTodayIntent && !editingIntent ? theme.primary : theme.surfaceAlt,
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontWeight: '900',
-                      fontVariant: ['tabular-nums'],
-                      color: hasTodayIntent && !editingIntent ? theme.primaryText : theme.textMuted,
-                    }}
-                  >
-                    01
-                  </Text>
-                </View>
-                <View style={{ flex: 1, paddingVertical: 11, paddingHorizontal: 13 }}>
-                  <View style={styles.rowBetween}>
-                    <Text style={{ fontSize: 9, fontWeight: '800', letterSpacing: 1.3, color: theme.textMuted }}>
-                      TOP 1 WIN TODAY
-                    </Text>
-                    {hasTodayIntent && !editingIntent && (
-                      <Pressable
-                        onPress={() => {
-                          setIntentDraft(db.settings.dailyIntentText ?? '');
-                          setEditingIntent(true);
-                        }}
-                      >
-                        <Text style={{ fontSize: 10, fontWeight: '800', color: theme.textMuted }}>
-                          EDIT
-                        </Text>
-                      </Pressable>
-                    )}
-                  </View>
-                  {showInput ? (
-                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 7 }}>
-                      <TextInput
-                        value={intentDraft}
-                        onChangeText={setIntentDraft}
-                        placeholder="ONE thing that makes today a win..."
-                        placeholderTextColor={theme.textMuted}
-                        style={{
-                          flex: 1,
-                          height: 36,
-                          borderRadius: 9,
-                          borderWidth: 1,
-                          borderColor: theme.border,
-                          backgroundColor: theme.surfaceAlt,
-                          color: theme.text,
-                          paddingHorizontal: 10,
-                          fontSize: 12,
-                        }}
-                      />
-                      <Pressable
-                        onPress={() => {
-                          const clean = intentDraft.trim();
-                          if (!clean) return;
-                          updateSettings({ dailyIntentText: clean, dailyIntentDate: today });
-                          setIntentDraft('');
-                          setEditingIntent(false);
-                          hapticTap('success');
-                        }}
-                        style={{
-                          paddingHorizontal: 12,
-                          height: 36,
-                          borderRadius: 9,
-                          backgroundColor: theme.primary,
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
-                      >
-                        <Text style={{ fontSize: 11, fontWeight: '800', color: theme.primaryText }}>
-                          PIN
-                        </Text>
-                      </Pressable>
-                    </View>
-                  ) : (
-                    <Text style={{ color: theme.text, fontSize: 14, fontWeight: '800', marginTop: 5 }}>
-                      {db.settings.dailyIntentText}
-                    </Text>
-                  )}
-                </View>
-              </View>
-            </Card>
-          );
-        })()}
+        {/* Interactive 7-Day Streak Pill Strip */}
+        <WeeklyStreakStrip
+          weeklyDays={stats.weeklyDays}
+          goalMin={db.settings.dailyGoalMinutes}
+          streakDays={db.streak.current}
+          tasks={db.tasks}
+        />
 
-        {/* BENTO ROW 2: Recessed Quick Block Instrument Well */}
-        <View
-          style={[
-            styles.instrumentWell,
-            {
+        {/* BENTO ROW 2: Asymmetric Bento Pair — Quick Block Matrix (1.32) + Top 1 Win (1.00) */}
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, alignItems: 'stretch' }}>
+          {/* Left: Quick Block 2x2 Key Matrix */}
+          <View
+            style={{
+              flex: 1.32,
+              borderRadius: 18,
+              padding: 10,
+              borderWidth: 1,
               backgroundColor: theme.isDark ? '#0D0D10' : '#EAEAEF',
               borderColor: theme.border,
-              marginTop: 8,
-            },
-          ]}
-        >
-          {isQuickActive ? (
-            <Pressable
-              onPress={() => (isLockdown ? router.push('/block-screen') : stopQuickBlock())}
-              style={[
-                styles.stopStrip,
-                {
-                  backgroundColor: isLockdown ? theme.dangerSoft : theme.primary,
-                  borderColor: isLockdown ? theme.danger : theme.primary,
-                },
-              ]}
-            >
-              {isLockdown ? (
-                <Lock size={14} color={theme.danger} />
-              ) : (
-                <Square size={12} color={theme.primaryText} />
-              )}
-              <Text style={[styles.stopTxt, { color: isLockdown ? theme.danger : theme.primaryText }]}>
-                {isLockdown ? 'LOCKED · VIEW SHIELD' : 'STOP QUICK BLOCK'}
-              </Text>
-            </Pressable>
-          ) : (
-            <>
-              {[15, 30, 60].map((m) => (
-                <Pressable
-                  key={m}
-                  onPress={() => startQuickBlock(m)}
-                  style={({ pressed }) => [
-                    styles.wellKey,
-                    {
-                      backgroundColor: pressed ? theme.surfacePressed : theme.surface,
-                      borderColor: theme.borderStrong,
-                    },
-                  ]}
-                >
-                  <Zap size={11} color={theme.text} />
-                  <Text style={[styles.quickTxt, { color: theme.text }]}>{m}M</Text>
-                </Pressable>
-              ))}
+              justifyContent: 'space-between',
+            }}
+          >
+            <View style={[styles.rowBetween, { marginBottom: 8, paddingHorizontal: 2 }]}>
+              <IndexLabel index="QB" label="QUICK BLOCK" />
+              <Zap size={11} color={isQuickActive ? theme.text : theme.textMuted} />
+            </View>
+            {isQuickActive ? (
               <Pressable
-                onPress={() => router.push('/(tabs)/rules')}
-                style={({ pressed }) => [
-                  styles.wellKey,
+                onPress={() => (isLockdown ? router.push('/block-screen') : stopQuickBlock())}
+                style={[
+                  styles.stopStrip,
                   {
-                    backgroundColor: pressed ? theme.surfacePressed : theme.primary,
-                    borderColor: theme.primary,
+                    minHeight: 74,
+                    backgroundColor: isLockdown ? theme.dangerSoft : theme.primary,
+                    borderColor: isLockdown ? theme.danger : theme.primary,
                   },
                 ]}
               >
-                <Lock size={11} color={theme.primaryText} />
-                <Text style={[styles.quickTxt, { color: theme.primaryText }]}>LOCK</Text>
+                {isLockdown ? (
+                  <Lock size={14} color={theme.danger} />
+                ) : (
+                  <Square size={12} color={theme.primaryText} />
+                )}
+                <Text style={[styles.stopTxt, { color: isLockdown ? theme.danger : theme.primaryText }]}>
+                  {isLockdown ? 'LOCKED · VIEW' : 'STOP BLOCK'}
+                </Text>
               </Pressable>
-            </>
-          )}
+            ) : (
+              <View style={{ gap: 6 }}>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  {[15, 30].map((m) => (
+                    <Pressable
+                      key={m}
+                      onPress={() => startQuickBlock(m)}
+                      style={({ pressed }) => [
+                        styles.wellKey,
+                        {
+                          height: 36,
+                          backgroundColor: pressed ? theme.surfacePressed : theme.surface,
+                          borderColor: theme.borderStrong,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.quickTxt, { color: theme.text }]}>{m}M</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  <Pressable
+                    onPress={() => startQuickBlock(60)}
+                    style={({ pressed }) => [
+                      styles.wellKey,
+                      {
+                        height: 36,
+                        backgroundColor: pressed ? theme.surfacePressed : theme.surface,
+                        borderColor: theme.borderStrong,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.quickTxt, { color: theme.text }]}>60M</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => router.push('/(tabs)/rules')}
+                    style={({ pressed }) => [
+                      styles.wellKey,
+                      {
+                        height: 36,
+                        backgroundColor: pressed ? theme.surfacePressed : theme.primary,
+                        borderColor: theme.primary,
+                      },
+                    ]}
+                  >
+                    <Lock size={10} color={theme.primaryText} />
+                    <Text style={[styles.quickTxt, { color: theme.primaryText }]}>LOCK</Text>
+                  </Pressable>
+                </View>
+              </View>
+            )}
+          </View>
+
+          {/* Right: Top 1 Win Today */}
+          {(() => {
+            const today = todayKey();
+            const hasTodayIntent =
+              db.settings.dailyIntentDate === today && !!db.settings.dailyIntentText?.trim();
+            const showInput = !hasTodayIntent || editingIntent;
+            return (
+              <Card
+                flush
+                style={{
+                  flex: 1,
+                  padding: 12,
+                  justifyContent: 'space-between',
+                }}
+              >
+                <View style={styles.rowBetween}>
+                  <IndexLabel index="01" label="WIN" />
+                  {hasTodayIntent && !editingIntent && (
+                    <Pressable
+                      onPress={() => {
+                        setIntentDraft(db.settings.dailyIntentText ?? '');
+                        setEditingIntent(true);
+                      }}
+                      hitSlop={6}
+                    >
+                      <Text style={{ fontSize: 9.5, fontWeight: '800', color: theme.textMuted }}>
+                        EDIT
+                      </Text>
+                    </Pressable>
+                  )}
+                </View>
+                {showInput ? (
+                  <View style={{ gap: 6, marginTop: 8 }}>
+                    <TextInput
+                      value={intentDraft}
+                      onChangeText={setIntentDraft}
+                      placeholder="Today's #1 win..."
+                      placeholderTextColor={theme.textMuted}
+                      style={{
+                        height: 34,
+                        borderRadius: 9,
+                        borderWidth: 1,
+                        borderColor: theme.border,
+                        backgroundColor: theme.surfaceAlt,
+                        color: theme.text,
+                        paddingHorizontal: 9,
+                        fontSize: 11.5,
+                      }}
+                    />
+                    <Pressable
+                      onPress={() => {
+                        const clean = intentDraft.trim();
+                        if (!clean) return;
+                        updateSettings({ dailyIntentText: clean, dailyIntentDate: today });
+                        setIntentDraft('');
+                        setEditingIntent(false);
+                        hapticTap('success');
+                      }}
+                      style={{
+                        height: 30,
+                        borderRadius: 8,
+                        backgroundColor: theme.primary,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Text style={{ fontSize: 10, fontWeight: '900', letterSpacing: 0.6, color: theme.primaryText }}>
+                        PIN WIN
+                      </Text>
+                    </Pressable>
+                  </View>
+                ) : (
+                  <View style={{ marginTop: 8 }}>
+                    <Text
+                      numberOfLines={3}
+                      style={{ color: theme.text, fontSize: 13.5, fontWeight: '800', lineHeight: 18 }}
+                    >
+                      {db.settings.dailyIntentText}
+                    </Text>
+                  </View>
+                )}
+              </Card>
+            );
+          })()}
         </View>
 
         {/* BENTO ROW 2B: Ruled Focus Profile Switcher (100% from SQLite db.profiles) */}
@@ -517,13 +841,14 @@ export default function HomeScreen() {
         {!timer.isRunning && (
           <View style={[styles.bentoRow, { marginTop: 8 }]}>
             {[
-              { min: 25, num: '25', label: 'POMO' },
-              { min: 45, num: '45', label: 'DEEP' },
-              { min: 90, num: '90', label: 'FOCUS' },
+              { min: 25, num: '25', label: 'POMO', primary: true },
+              { min: 45, num: '45', label: 'DEEP', primary: false },
+              { min: 90, num: '90', label: 'FOCUS', primary: false },
             ].map((p) => (
               <Card
                 key={p.min}
                 flush
+                inverted={p.primary}
                 onPress={() => {
                   startFocusSession({
                     label: `${p.min}M ${p.label}`,
@@ -534,7 +859,7 @@ export default function HomeScreen() {
                   });
                   router.push('/(tabs)/focus');
                 }}
-                style={{ flex: 1, paddingVertical: 14, paddingHorizontal: 14 }}
+                style={{ flex: p.primary ? 1.32 : 1, paddingVertical: 14, paddingHorizontal: 14 }}
               >
                 <View style={styles.rowBetween}>
                   <Text
@@ -543,19 +868,20 @@ export default function HomeScreen() {
                       fontWeight: '900',
                       letterSpacing: -1.4,
                       fontVariant: ['tabular-nums'],
-                      color: theme.text,
+                      color: p.primary ? theme.primaryText : theme.text,
                     }}
                   >
                     {p.num}
                   </Text>
-                  <Play size={11} color={theme.textMuted} />
+                  <Play size={11} color={p.primary ? theme.primaryText : theme.textMuted} />
                 </View>
                 <Text
                   style={{
                     fontSize: 9,
                     fontWeight: '800',
                     letterSpacing: 1.2,
-                    color: theme.textMuted,
+                    color: p.primary ? theme.primaryText : theme.textMuted,
+                    opacity: p.primary ? 0.72 : 1,
                     marginTop: 2,
                   }}
                 >
@@ -570,9 +896,16 @@ export default function HomeScreen() {
           const sections: Record<string, React.ReactNode> = {
             summary: (
               <MotionView key="summary" delay={40} distance={8}>
-        <Card flush style={{ marginTop: 8, flexDirection: 'row', alignItems: 'stretch' }}>
-          <View style={styles.ruledCell}>
-            <IndexLabel index="01" label="FOCUS" />
+        <Card
+          flush
+          onPress={() => router.push('/(tabs)/stats')}
+          style={{ marginTop: 8, flexDirection: 'row', alignItems: 'stretch' }}
+        >
+          <View style={[styles.ruledCell, { flex: 1.2 }]}>
+            <View style={styles.rowBetween}>
+              <IndexLabel index="01" label="FOCUS" />
+              <ArrowUpRight size={11} color={theme.textMuted} />
+            </View>
             <Text style={[styles.metricNum, { color: theme.text }]}>
               {formatMinutesCompact(stats.todayFocusMin)}
             </Text>
@@ -1075,7 +1408,8 @@ export default function HomeScreen() {
       {layoutModalOpen && (
         <Modal visible={layoutModalOpen} animationType="fade" transparent onRequestClose={() => setLayoutModalOpen(false)}>
           <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'flex-end', padding: 14 }}>
-            <Card style={{ maxHeight: '78%' }}>
+            <SwipeSheet onClose={() => setLayoutModalOpen(false)} style={{ maxHeight: '78%' }}>
+            <Card>
               <View style={[styles.rowBetween, { marginBottom: 10 }]}>
                 <IndexLabel index="BENTO" label="HOME LAYOUT EDITOR" />
                 <Pressable onPress={() => setLayoutModalOpen(false)} hitSlop={8}>
@@ -1150,6 +1484,7 @@ export default function HomeScreen() {
                 </Text>
               </Pressable>
             </Card>
+            </SwipeSheet>
           </View>
         </Modal>
       )}

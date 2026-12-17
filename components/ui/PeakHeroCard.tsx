@@ -80,19 +80,7 @@ export const PeakHeroCard: React.FC<PeakHeroCardProps> = React.memo(function Pea
             />
             <IndexLabel index="00" label={statusLabel} inverted={inv} />
           </View>
-          <View
-            style={[
-              styles.stateInline,
-              {
-                borderColor: isLockdown ? 'rgba(240,68,68,0.45)' : ruleColor,
-                backgroundColor: inv
-                  ? theme.isDark
-                    ? 'rgba(0,0,0,0.06)'
-                    : 'rgba(255,255,255,0.12)'
-                  : theme.surfaceAlt,
-              },
-            ]}
-          >
+          <View style={styles.stateInline}>
             {isLockdown ? (
               <Lock size={11} color={theme.danger} />
             ) : inv ? (
@@ -188,10 +176,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 999,
-    borderWidth: 1,
   },
   stateTxt: {
     fontSize: 9,

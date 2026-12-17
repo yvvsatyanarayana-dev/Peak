@@ -85,7 +85,7 @@ export function createDefaultSettings(): SettingsRecord {
     id: 1,
     onboardingDone: false,
     dailyGoalMinutes: 120,
-    theme: 'dark',
+    theme: 'system',
     soundsEnabled: true,
     hapticsEnabled: true,
     pinHash: null,

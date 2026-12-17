@@ -111,6 +111,7 @@ export interface SettingsRecord {
   minimalHomeMode?: boolean;           // UI feature #3: Minimal 3-tile Home mode
   homeTileOrder?: string[];            // UI feature #1: Custom Bento section order
   hiddenHomeTiles?: string[];          // UI feature #1: Hidden Bento sections
+  cardDensity?: 'compact' | 'standard' | 'spacious'; // UI density switcher
 }
 
 export interface CustomAudioTrack {

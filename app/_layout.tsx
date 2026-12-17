@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { FocusLockProvider, useFocusLock } from '@/context/FocusLockContext';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { SessionCelebrationBanner } from '@/components/ui/SessionCelebrationBanner';
 
 const RootNavigator: React.FC = () => {
   const { hydrated, theme, db } = useFocusLock();
@@ -17,10 +18,10 @@ const RootNavigator: React.FC = () => {
     if (!hydrated || !navState?.key) return;
     const inOnboarding = segments[0] === 'onboarding';
     if (!db.settings.onboardingDone && !inOnboarding) {
-      const id = setTimeout(() => {
+      const raf = requestAnimationFrame(() => {
         router.replace('/onboarding');
-      }, 0);
-      return () => clearTimeout(id);
+      });
+      return () => cancelAnimationFrame(raf);
     }
   }, [hydrated, navState?.key, db.settings.onboardingDone, segments, router]);
 
@@ -49,10 +50,13 @@ const RootNavigator: React.FC = () => {
         <Stack.Screen name="unlock-challenge" options={{ presentation: 'modal' }} />
         <Stack.Screen name="sounds" options={{ presentation: 'modal' }} />
         <Stack.Screen name="pro-hub" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="futuristic" options={{ presentation: 'modal' }} />
         <Stack.Screen name="planner" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="vault" options={{ presentation: 'modal' }} />
         <Stack.Screen name="guide" options={{ presentation: 'modal' }} />
         <Stack.Screen name="settings" options={{ presentation: 'modal' }} />
       </Stack>
+      <SessionCelebrationBanner />
     </>
   );
 };

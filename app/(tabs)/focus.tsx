@@ -17,6 +17,7 @@ import {
   Circle,
   Headphones,
   Lock,
+  Moon,
   Pause,
   Play,
   Plus,
@@ -34,6 +35,8 @@ import { MotionView } from '@/components/ui/MotionView';
 import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel, RegistrationCorners, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import { SectionHeader } from '@/components/ui/ToggleRow';
 import { FlipLockCard } from '@/components/ui/FlipLockCard';
+import { SwipeableRow } from '@/components/ui/SwipeableRow';
+import { ZenStandbyModal } from '@/components/ui/ZenStandbyModal';
 import { predictOptimalSession } from '@/utils/flowIntelligence';
 import { FOCUS_SOUND_OPTIONS, soundEngine } from '@/services/soundEngine';
 import { Radius, Spacing } from '@/constants/theme';
@@ -76,10 +79,13 @@ export default function FocusTabScreen() {
   const [sessionLabel, setSessionLabel] = useState('Deep Focus');
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [faceDownDetected, setFaceDownDetected] = useState(false);
+  const [zenOpen, setZenOpen] = useState(false);
 
   // Tasks & Habits & Planner state
   const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [newTaskEstMin, setNewTaskEstMin] = useState<number>(25);
   const [newTaskLock, setNewTaskLock] = useState(false);
+  const [taskFilter, setTaskFilter] = useState<'all' | 'pending' | 'done'>('all');
   const [newHabitName, setNewHabitName] = useState('');
   const [blockTitle, setBlockTitle] = useState('');
   const [blockStart, setBlockStart] = useState('09:00');
@@ -151,6 +157,21 @@ export default function FocusTabScreen() {
     () => db.tasks.filter((t) => !t.done),
     [db.tasks]
   );
+  const taskProgress = React.useMemo(() => {
+    const total = db.tasks.length;
+    const doneCount = total - openTasks.length;
+    const pct = total > 0 ? Math.round((doneCount / total) * 100) : 0;
+    return { doneCount, total, pct };
+  }, [db.tasks.length, openTasks.length]);
+  const filteredTasks = React.useMemo(
+    () =>
+      taskFilter === 'all'
+        ? db.tasks
+        : taskFilter === 'done'
+          ? db.tasks.filter((t) => t.done)
+          : openTasks,
+    [db.tasks, openTasks, taskFilter]
+  );
   const lockedOpenTasksCount = React.useMemo(
     () => openTasks.reduce((acc, t) => (t.lockedToSession ? acc + 1 : acc), 0),
     [openTasks]
@@ -190,11 +211,35 @@ export default function FocusTabScreen() {
         showsVerticalScrollIndicator={false}
         removeClippedSubviews={Platform.OS === 'android'}
       >
-        <View style={{ marginBottom: Spacing.md, paddingHorizontal: 2 }}>
-          <Text style={[styles.title, { color: theme.text }]}>FOCUS SUITE</Text>
-          <Text style={[styles.subtitle, { color: theme.textMuted }]}>
-            {timer.isRunning ? 'SESSION ACTIVE · RECORDING' : 'TIMER · SOUNDS · TASKS · PLANNER'}
-          </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: Spacing.md, paddingHorizontal: 2 }}>
+          <View>
+            <Text style={[styles.title, { color: theme.text }]}>FOCUS SUITE</Text>
+            <Text style={[styles.subtitle, { color: theme.textMuted }]}>
+              {timer.isRunning ? 'SESSION ACTIVE · RECORDING' : 'TIMER · SOUNDS · TASKS · PLANNER'}
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => {
+              hapticTap('light');
+              setZenOpen(true);
+            }}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 5,
+              paddingHorizontal: 11,
+              paddingVertical: 7,
+              borderRadius: 999,
+              backgroundColor: theme.surface,
+              borderWidth: 1,
+              borderColor: theme.border,
+            }}
+          >
+            <Moon size={13} color={theme.text} />
+            <Text style={{ fontSize: 10, fontWeight: '800', letterSpacing: 0.8, color: theme.text }}>
+              ZEN
+            </Text>
+          </Pressable>
         </View>
 
         {/* Recessed Instrument Well Sub-tabs */}
@@ -843,10 +888,37 @@ export default function FocusTabScreen() {
                   compact
                   onPress={() => {
                     if (!newTaskTitle.trim()) return;
-                    addTask(newTaskTitle.trim(), 25, newTaskLock);
+                    addTask(newTaskTitle.trim(), newTaskEstMin, newTaskLock);
                     setNewTaskTitle('');
                   }}
                 />
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+                <Text style={{ fontSize: 10, fontWeight: '800', color: theme.textMuted, letterSpacing: 0.6 }}>EST:</Text>
+                {[15, 25, 45, 60].map((m) => {
+                  const active = newTaskEstMin === m;
+                  return (
+                    <Pressable
+                      key={m}
+                      onPress={() => {
+                        setNewTaskEstMin(m);
+                        hapticTap('light');
+                      }}
+                      style={{
+                        paddingHorizontal: 8,
+                        paddingVertical: 4,
+                        borderRadius: 999,
+                        borderWidth: 1,
+                        backgroundColor: active ? theme.primarySoft : theme.surfaceAlt,
+                        borderColor: active ? theme.primary : theme.border,
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: active ? theme.accent : theme.textSecondary }}>
+                        {m}m
+                      </Text>
+                    </Pressable>
+                  );
+                })}
               </View>
               <Pressable
                 onPress={() => setNewTaskLock(!newTaskLock)}
@@ -871,6 +943,41 @@ export default function FocusTabScreen() {
                 </Text>
               </Pressable>
             </View>
+            {db.tasks.length > 0 && (
+              <Card style={{ marginTop: 6, marginBottom: 6 }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: theme.text, fontVariant: ['tabular-nums'] }}>
+                    {taskProgress.doneCount}/{taskProgress.total} DONE · {taskProgress.pct}%
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: 4 }}>
+                    {(['all', 'pending', 'done'] as const).map((f) => {
+                      const active = taskFilter === f;
+                      return (
+                        <Pressable
+                          key={f}
+                          onPress={() => setTaskFilter(f)}
+                          style={{
+                            paddingHorizontal: 8,
+                            paddingVertical: 3,
+                            borderRadius: 999,
+                            borderWidth: 1,
+                            backgroundColor: active ? theme.primary : theme.surfaceAlt,
+                            borderColor: active ? theme.primary : theme.border,
+                          }}
+                        >
+                          <Text style={{ fontSize: 10, fontWeight: '800', color: active ? theme.primaryText : theme.textMuted }}>
+                            {f.toUpperCase()}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+                <View style={{ height: 4, borderRadius: 999, backgroundColor: theme.surfaceAlt, overflow: 'hidden' }}>
+                  <View style={{ width: `${taskProgress.pct}%`, height: '100%', backgroundColor: theme.emerald }} />
+                </View>
+              </Card>
+            )}
             {db.tasks.length === 0 ? (
               <Card style={styles.emptyCard}>
                 <RotateCcw size={24} color={theme.textMuted} />
@@ -879,8 +986,15 @@ export default function FocusTabScreen() {
                   Synced live with Study Hub. Attach tasks to focus sessions so completing a task unlocks your apps.
                 </Text>
               </Card>
+            ) : filteredTasks.length === 0 ? (
+              <Card style={styles.emptyCard}>
+                <Text style={[styles.emptyTitle, { color: theme.text }]}>
+                  {taskFilter === 'pending' ? 'All tasks completed' : 'No completed tasks yet'}
+                </Text>
+                <Button title="Show All" compact variant="secondary" onPress={() => setTaskFilter('all')} />
+              </Card>
             ) : (
-              db.tasks.map((task) => {
+              filteredTasks.map((task) => {
                 const pt = plannerById.get(task.id);
                 const metaParts: string[] = [];
                 if (pt?.isTopThree) metaParts.push('TOP 3');
@@ -893,8 +1007,20 @@ export default function FocusTabScreen() {
                 const focusMin = pt ? Math.round(pt.focusSecondsSpent / 60) : 0;
                 if (focusMin > 0) metaParts.push(`${focusMin}M LOGGED`);
                 return (
-                  <Card key={task.id} style={{ marginBottom: 8 }}>
-                    <View style={styles.taskRow}>
+                  <View key={task.id} style={{ marginBottom: 8 }}>
+                    <SwipeableRow
+                      onSwipeRight={() => {
+                        hapticTap('success');
+                        toggleTask(task.id);
+                      }}
+                      onSwipeLeft={() => {
+                        hapticTap('warning');
+                        deleteTask(task.id);
+                      }}
+                      rightLabel={task.done ? 'UNDO' : 'DONE'}
+                    >
+                      <Card>
+                        <View style={styles.taskRow}>
                       <Pressable onPress={() => toggleTask(task.id)}>
                         {task.done ? (
                           <CheckCircle2 size={22} color={theme.emerald} />
@@ -956,7 +1082,9 @@ export default function FocusTabScreen() {
                         <Trash2 size={15} color={theme.textMuted} />
                       </Pressable>
                     </View>
-                  </Card>
+                      </Card>
+                    </SwipeableRow>
+                  </View>
                 );
               })
             )}
@@ -1111,6 +1239,7 @@ export default function FocusTabScreen() {
 
         <View style={{ height: 116 }} />
       </ScrollView>
+      {zenOpen && <ZenStandbyModal visible={zenOpen} onClose={() => setZenOpen(false)} />}
     </SafeAreaView>
   );
 }
