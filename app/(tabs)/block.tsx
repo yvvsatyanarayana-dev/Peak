@@ -32,6 +32,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { SectionHeader } from '@/components/ui/ToggleRow';
 import { BentoPageHero } from '@/components/ui/BentoPageHero';
+import { BentoSegmentedTabs } from '@/components/ui/BentoSegmentedTabs';
 import { SwipeSheet } from '@/components/ui/SwipeSheet';
 import { MotionView } from '@/components/ui/MotionView';
 import { GlassAmbientBackdrop, IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
@@ -454,48 +455,16 @@ export default function BlockScreen() {
           )}
         </View>
 
-        {/* Recessed Instrument Well Segmented Tabs */}
-        <View
-          style={[
-            styles.segment,
-            {
-              backgroundColor: theme.isDark ? '#0D0D10' : '#EAEAEF',
-              borderColor: theme.border,
-            },
+        {/* Spring-Animated Bento Segmented Tabs */}
+        <BentoSegmentedTabs
+          items={[
+            { id: 'apps', label: `APPS · ${appItems.length}` },
+            { id: 'web', label: `WEB · ${webItems.length}` },
+            { id: 'vault', label: `VAULT · ${stats.pendingVaultCount}` },
           ]}
-        >
-          {[
-            { id: 'apps' as const, label: `APPS · ${appItems.length}`, icon: Smartphone },
-            { id: 'web' as const, label: `WEB · ${webItems.length}`, icon: Globe },
-            { id: 'vault' as const, label: `VAULT · ${stats.pendingVaultCount}`, icon: BellOff },
-          ].map((item) => {
-            const active = tab === item.id;
-            const Icon = item.icon;
-            return (
-              <Pressable
-                key={item.id}
-                onPress={() => {
-                  hapticTap('light');
-                  setTab(item.id);
-                }}
-                style={[
-                  styles.segItem,
-                  active && { backgroundColor: theme.primary, borderColor: theme.primary },
-                ]}
-              >
-                <Icon size={13} color={active ? theme.primaryText : theme.textMuted} />
-                <Text
-                  style={[
-                    styles.segLabel,
-                    { color: active ? theme.primaryText : theme.textSecondary },
-                  ]}
-                >
-                  {item.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+          value={tab}
+          onChange={setTab}
+        />
 
         <BentoPageHero
           index="SHIELD"
@@ -632,7 +601,7 @@ export default function BlockScreen() {
             )}
 
             {hasAnyApp && (
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
                 {([
                   { id: 'all', label: `ALL ${appFilterCounts.all}` },
                   { id: 'active', label: `ON ${appFilterCounts.active}` },

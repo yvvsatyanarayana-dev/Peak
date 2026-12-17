@@ -532,10 +532,15 @@ export default function RulesScreen() {
                   updateSettings({ activeProfileId: active ? null : p.id });
                 }}
                 borderColor={active ? theme.primary : theme.border}
-                style={{ width: 132, padding: 14 }}
+                style={{ width: active ? 152 : 132, padding: 14 }}
               >
+                {active && <RegistrationCorners color={theme.primaryText} size={7} inset={7} />}
                 <View style={styles.rowBetween}>
-                  <Badge label={p.mode === 'allow_only' ? 'ALLOW-ONLY' : 'BLOCK'} tone={p.strict && !active ? 'danger' : 'muted'} />
+                  <IndexLabel
+                    index={p.strict ? 'STRICT' : 'MODE'}
+                    label={p.mode === 'allow_only' ? 'ALLOW' : 'BLOCK'}
+                    inverted={active}
+                  />
                   {!p.isSystem && (
                     <Pressable
                       hitSlop={8}

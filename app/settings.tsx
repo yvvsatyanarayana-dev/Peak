@@ -37,6 +37,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { SectionHeader, ToggleRow } from '@/components/ui/ToggleRow';
 import { BentoPageHero } from '@/components/ui/BentoPageHero';
+import { BentoSegmentedTabs } from '@/components/ui/BentoSegmentedTabs';
 import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel } from '@/components/ui/HudPrimitives';
 import { FocusLockNative } from '@/modules/focuslock-blocker/src';
 import { buildBackupJson, parseBackupJson, pickTextFile, shareTextFile } from '@/services/exportService';
@@ -458,35 +459,29 @@ export default function SettingsScreen() {
               </View>
             );
           })()}
-          <Text style={[styles.lbl, { color: theme.textMuted, marginTop: 8 }]}>
+          <Text style={[styles.lbl, { color: theme.textMuted, marginTop: 10, marginBottom: 6 }]}>
             Card Density
           </Text>
-          <View style={{ flexDirection: 'row', gap: 6, marginBottom: 6 }}>
-            {(['compact', 'standard', 'spacious'] as const).map((d) => {
-              const active = (db.settings.cardDensity ?? 'standard') === d;
-              return (
-                <Pressable
-                  key={d}
-                  onPress={() => {
-                    hapticTap('light');
-                    updateSettings({ cardDensity: d });
-                  }}
-                  style={[
-                    styles.prefChip,
-                    {
-                      backgroundColor: active ? theme.primary : theme.surfaceAlt,
-                      borderColor: active ? theme.primary : theme.border,
-                    },
-                  ]}
-                >
-                  <Text style={{ fontSize: 11, fontWeight: '800', color: active ? theme.primaryText : theme.textSecondary }}>
-                    {d.toUpperCase()}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          <View style={{ flexDirection: 'row', gap: 6, marginTop: 4 }}>
+          <BentoSegmentedTabs
+            items={[
+              { id: 'compact', label: 'COMPACT' },
+              { id: 'standard', label: 'STANDARD' },
+              { id: 'spacious', label: 'SPACIOUS' },
+            ]}
+            value={db.settings.cardDensity ?? 'standard'}
+            onChange={(d) => updateSettings({ cardDensity: d })}
+          />
+          <View
+            style={{
+              flexDirection: 'row',
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: theme.border,
+              backgroundColor: theme.border,
+              overflow: 'hidden',
+              gap: 1,
+            }}
+          >
             {[
               { label: 'HAPTICS', active: db.settings.hapticsEnabled, toggle: () => updateSettings({ hapticsEnabled: !db.settings.hapticsEnabled }) },
               { label: 'SOUNDS', active: db.settings.soundsEnabled, toggle: () => updateSettings({ soundsEnabled: !db.settings.soundsEnabled }) },
@@ -498,16 +493,26 @@ export default function SettingsScreen() {
                   hapticTap('light');
                   chip.toggle();
                 }}
-                style={[
-                  styles.prefChip,
-                  {
-                    backgroundColor: chip.active ? theme.primary : theme.surfaceAlt,
-                    borderColor: chip.active ? theme.primary : theme.border,
-                  },
-                ]}
+                style={{
+                  flex: 1,
+                  height: 38,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  backgroundColor: chip.active ? theme.primary : theme.surfaceAlt,
+                }}
               >
-                <Text style={{ fontSize: 9, fontWeight: '800', letterSpacing: 0.8, color: chip.active ? theme.primaryText : theme.textSecondary }}>
-                  {chip.label} · {chip.active ? 'ON' : 'OFF'}
+                <View
+                  style={{
+                    width: 5,
+                    height: 5,
+                    borderRadius: 2.5,
+                    backgroundColor: chip.active ? theme.primaryText : theme.textMuted,
+                  }}
+                />
+                <Text style={{ fontSize: 10, fontWeight: '900', letterSpacing: 0.6, color: chip.active ? theme.primaryText : theme.textSecondary }}>
+                  {chip.label}
                 </Text>
               </Pressable>
             ))}

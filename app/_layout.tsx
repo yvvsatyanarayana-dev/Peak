@@ -8,7 +8,7 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { SessionCelebrationBanner } from '@/components/ui/SessionCelebrationBanner';
 
 const RootNavigator: React.FC = () => {
-  const { hydrated, theme, db } = useFocusLock();
+  const { hydrated, theme, db, celebration } = useFocusLock();
   const router = useRouter();
   const segments = useSegments();
   const navState = useRootNavigationState();
@@ -56,7 +56,7 @@ const RootNavigator: React.FC = () => {
         <Stack.Screen name="guide" options={{ presentation: 'modal' }} />
         <Stack.Screen name="settings" options={{ presentation: 'modal' }} />
       </Stack>
-      <SessionCelebrationBanner />
+      {celebration && <SessionCelebrationBanner />}
     </>
   );
 };

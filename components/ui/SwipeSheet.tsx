@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Animated,
   PanResponder,
+  Platform,
   StyleProp,
   StyleSheet,
   View,
@@ -44,14 +45,14 @@ export const SwipeSheet: React.FC<SwipeSheetProps> = React.memo(function SwipeSh
             Animated.timing(translateY, {
               toValue: 320,
               duration: 150,
-              useNativeDriver: true,
+              useNativeDriver: Platform.OS !== 'web',
             }).start(() => {
               onClose();
             });
           } else {
             Animated.spring(translateY, {
               toValue: 0,
-              useNativeDriver: true,
+              useNativeDriver: Platform.OS !== 'web',
               bounciness: 5,
             }).start();
           }
@@ -59,7 +60,7 @@ export const SwipeSheet: React.FC<SwipeSheetProps> = React.memo(function SwipeSh
         onPanResponderTerminate: () => {
           Animated.spring(translateY, {
             toValue: 0,
-            useNativeDriver: true,
+            useNativeDriver: Platform.OS !== 'web',
           }).start();
         },
       }),

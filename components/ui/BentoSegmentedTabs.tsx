@@ -1,0 +1,125 @@
+import React, { useEffect, useState } from 'react';
+import { Animated, LayoutChangeEvent, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useFocusLock } from '@/context/FocusLockContext';
+
+export interface SegmentedTabItem<T extends string> {
+  id: T;
+  label: string;
+}
+
+interface BentoSegmentedTabsProps<T extends string> {
+  items: readonly SegmentedTabItem<T>[];
+  value: T;
+  onChange: (next: T) => void;
+}
+
+export function BentoSegmentedTabs<T extends string>({
+  items,
+  value,
+  onChange,
+}: BentoSegmentedTabsProps<T>) {
+  const { theme, hapticTap } = useFocusLock();
+  const [containerW, setContainerW] = useState(0);
+  const [slideX] = useState(() => new Animated.Value(0));
+
+  const activeIndex = Math.max(0, items.findIndex((i) => i.id === value));
+  const pad = 4;
+  const tabW = containerW > pad * 2 ? (containerW - pad * 2) / Math.max(1, items.length) : 0;
+
+  useEffect(() => {
+    if (tabW <= 0) return;
+    Animated.spring(slideX, {
+      toValue: activeIndex * tabW,
+      useNativeDriver: Platform.OS !== 'web',
+      bounciness: 4,
+      speed: 22,
+    }).start();
+  }, [activeIndex, tabW, slideX]);
+
+  const handleLayout = (e: LayoutChangeEvent) => {
+    setContainerW(e.nativeEvent.layout.width);
+  };
+
+  return (
+    <View
+      onLayout={handleLayout}
+      style={[
+        styles.wrap,
+        {
+          backgroundColor: theme.isDark ? '#0D0D10' : '#EAEAEF',
+          borderColor: theme.border,
+        },
+      ]}
+    >
+      {tabW > 0 && (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.indicator,
+            {
+              width: tabW,
+              backgroundColor: theme.primary,
+              transform: [{ translateX: slideX }],
+            },
+          ]}
+        />
+      )}
+      {items.map((item) => {
+        const active = item.id === value;
+        return (
+          <Pressable
+            key={item.id}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active }}
+            onPress={() => {
+              if (item.id === value) return;
+              hapticTap('light');
+              onChange(item.id);
+            }}
+            style={styles.tabBtn}
+          >
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.tabTxt,
+                { color: active ? theme.primaryText : theme.textSecondary },
+              ]}
+            >
+              {item.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: {
+    flexDirection: 'row',
+    position: 'relative',
+    padding: 4,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginBottom: 12,
+  },
+  indicator: {
+    position: 'absolute',
+    top: 4,
+    bottom: 4,
+    left: 4,
+    borderRadius: 10,
+  },
+  tabBtn: {
+    flex: 1,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 1,
+  },
+  tabTxt: {
+    fontSize: 10.5,
+    fontWeight: '900',
+    letterSpacing: 0.9,
+  },
+});

@@ -37,6 +37,7 @@ import { SectionHeader } from '@/components/ui/ToggleRow';
 import { FlipLockCard } from '@/components/ui/FlipLockCard';
 import { SwipeableRow } from '@/components/ui/SwipeableRow';
 import { ZenStandbyModal } from '@/components/ui/ZenStandbyModal';
+import { BentoSegmentedTabs } from '@/components/ui/BentoSegmentedTabs';
 import { predictOptimalSession } from '@/utils/flowIntelligence';
 import { FOCUS_SOUND_OPTIONS, soundEngine } from '@/services/soundEngine';
 import { Radius, Spacing } from '@/constants/theme';
@@ -242,41 +243,16 @@ export default function FocusTabScreen() {
           </Pressable>
         </View>
 
-        {/* Recessed Instrument Well Sub-tabs */}
-        <View
-          style={[
-            styles.segment,
-            {
-              backgroundColor: theme.isDark ? '#0D0D10' : '#EAEAEF',
-              borderColor: theme.border,
-            },
+        {/* Spring-Animated Bento Segmented Sub-tabs */}
+        <BentoSegmentedTabs
+          items={[
+            { id: 'timer', label: 'TIMER' },
+            { id: 'tasks', label: `TASKS · ${openTasks.length}` },
+            { id: 'planner', label: 'PLANNER' },
           ]}
-        >
-          {[
-            { id: 'timer' as const, label: 'TIMER' },
-            { id: 'tasks' as const, label: `TASKS · ${openTasks.length}` },
-            { id: 'planner' as const, label: 'PLANNER' },
-          ].map((s) => {
-            const active = subTab === s.id;
-            return (
-              <Pressable
-                key={s.id}
-                onPress={() => {
-                  hapticTap('light');
-                  setSubTab(s.id);
-                }}
-                style={[
-                  styles.segItem,
-                  active && { backgroundColor: theme.primary, borderColor: theme.primary },
-                ]}
-              >
-                <Text style={[styles.segText, { color: active ? theme.primaryText : theme.textSecondary }]}>
-                  {s.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+          value={subTab}
+          onChange={setSubTab}
+        />
 
         {subTab === 'timer' && (
           <MotionView distance={10} style={{ gap: 12 }}>

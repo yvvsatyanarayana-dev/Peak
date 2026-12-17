@@ -400,7 +400,7 @@ object FocusLockRuleEngine {
     }
 
     val profileAllowOnly = rules.optBoolean("activeProfileAllowOnly", false)
-    if (allowOnly && (profileAllowOnly || rules.optBoolean("sessionActive", false) || quickBlockUntil > now)) {
+    if (allowOnly) {
       val profName = rules.optString("activeProfileName", "").trim()
       val reason = if (profileAllowOnly && profName.isNotEmpty()) {
         "$profName profile (Allow-Only) active"

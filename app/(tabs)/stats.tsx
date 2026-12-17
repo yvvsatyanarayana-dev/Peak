@@ -346,6 +346,9 @@ export default function StatsScreen() {
               </Text>
             </View>
           </View>
+          <View style={{ marginTop: 10 }}>
+            <SegmentedMeter segments={7} value={weeklyInsights.goalHits / 7} height={4} />
+          </View>
           <Text style={{ fontSize: 11.5, color: theme.textSecondary, marginTop: 8, lineHeight: 16 }}>
             {weeklyInsights.tip}
           </Text>
