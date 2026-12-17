@@ -35,6 +35,9 @@ export const SwipeSheet: React.FC<SwipeSheetProps> = React.memo(function SwipeSh
       PanResponder.create({
         onMoveShouldSetPanResponder: (_, g) =>
           g.dy > 8 && Math.abs(g.dy) > Math.abs(g.dx) * 1.25,
+        onMoveShouldSetPanResponderCapture: (_, g) =>
+          g.dy > 10 && Math.abs(g.dy) > Math.abs(g.dx) * 1.35,
+        onPanResponderTerminationRequest: () => false,
         onPanResponderMove: (_, g) => {
           if (g.dy > 0) {
             translateY.setValue(g.dy);

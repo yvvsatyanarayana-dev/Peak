@@ -1247,7 +1247,8 @@ export default function RulesScreen() {
             justifyContent: 'flex-end',
           }}
         >
-          <SwipeSheet onClose={() => setEditingSchId(null)}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setEditingSchId(null)} />
+          <SwipeSheet onClose={() => setEditingSchId(null)} showHandle={false}>
           <View
             style={{
               backgroundColor: theme.bgElevated,
@@ -1256,17 +1257,16 @@ export default function RulesScreen() {
               borderWidth: 1,
               borderColor: theme.border,
               padding: 18,
+              paddingTop: 10,
               paddingBottom: 28,
             }}
           >
-            <View style={styles.rowBetween}>
-              <Text style={{ color: theme.text, fontSize: 17, fontWeight: '800' }}>
-                Edit Schedule
-              </Text>
-              <Pressable onPress={() => setEditingSchId(null)}>
-                <X size={22} color={theme.textSecondary} />
-              </Pressable>
+            <View style={{ alignItems: 'center', marginBottom: 10 }}>
+              <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: theme.borderStrong }} />
             </View>
+            <Text style={{ color: theme.text, fontSize: 17, fontWeight: '800' }}>
+              Edit Schedule
+            </Text>
 
             <TextInput
               value={editSchName}

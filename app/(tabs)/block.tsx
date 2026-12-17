@@ -1286,14 +1286,13 @@ export default function BlockScreen() {
       {addModalOpen && (
       <Modal visible animationType="slide" transparent onRequestClose={() => setAddModalOpen(false)}>
         <View style={styles.modalBackdrop}>
-          <SwipeSheet onClose={() => setAddModalOpen(false)}>
-          <View style={[styles.modalSheet, { backgroundColor: theme.bgElevated, borderColor: theme.border }]}>
-            <View style={styles.rowBetween}>
-              <Text style={[styles.modalTitle, { color: theme.text }]}>Add App to Block List</Text>
-              <Pressable onPress={() => setAddModalOpen(false)}>
-                <X size={22} color={theme.textSecondary} />
-              </Pressable>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setAddModalOpen(false)} />
+          <SwipeSheet onClose={() => setAddModalOpen(false)} showHandle={false}>
+          <View style={[styles.modalSheet, { backgroundColor: theme.bgElevated, borderColor: theme.border, paddingTop: 10 }]}>
+            <View style={{ alignItems: 'center', marginBottom: 10 }}>
+              <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: theme.borderStrong }} />
             </View>
+            <Text style={[styles.modalTitle, { color: theme.text }]}>Add App to Block List</Text>
 
             <ScrollView style={{ maxHeight: 460 }} showsVerticalScrollIndicator={false}>
               <Text style={[styles.inputLabel, { color: theme.textSecondary, marginTop: 12 }]}>
@@ -1403,16 +1402,15 @@ export default function BlockScreen() {
       {editingItemId !== null && (
       <Modal visible animationType="slide" transparent onRequestClose={() => setEditingItemId(null)}>
         <View style={styles.modalBackdrop}>
-          <SwipeSheet onClose={() => setEditingItemId(null)}>
-          <View style={[styles.modalSheet, { backgroundColor: theme.bgElevated, borderColor: theme.border }]}>
-            <View style={styles.rowBetween}>
-              <Text style={[styles.modalTitle, { color: theme.text }]}>
-                Edit Limits · {db.blockedItems.find((i) => i.id === editingItemId)?.name ?? 'App'}
-              </Text>
-              <Pressable onPress={() => setEditingItemId(null)}>
-                <X size={22} color={theme.textSecondary} />
-              </Pressable>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setEditingItemId(null)} />
+          <SwipeSheet onClose={() => setEditingItemId(null)} showHandle={false}>
+          <View style={[styles.modalSheet, { backgroundColor: theme.bgElevated, borderColor: theme.border, paddingTop: 10 }]}>
+            <View style={{ alignItems: 'center', marginBottom: 10 }}>
+              <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: theme.borderStrong }} />
             </View>
+            <Text style={[styles.modalTitle, { color: theme.text }]}>
+              Edit Limits · {db.blockedItems.find((i) => i.id === editingItemId)?.name ?? 'App'}
+            </Text>
 
             <Text style={[styles.inputLabel, { color: theme.textSecondary, marginTop: 12 }]}>
               Quick preset (0 = Full Block immediately)

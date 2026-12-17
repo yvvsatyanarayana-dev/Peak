@@ -33,6 +33,9 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = React.memo(function Swi
       PanResponder.create({
         onMoveShouldSetPanResponder: (_, g) =>
           Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
+        onMoveShouldSetPanResponderCapture: (_, g) =>
+          Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
+        onPanResponderTerminationRequest: () => false,
         onPanResponderMove: (_, g) => {
           const clamped = Math.max(-110, Math.min(110, g.dx));
           translateX.setValue(clamped);

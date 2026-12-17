@@ -8,7 +8,6 @@ import {
   Settings,
   Smartphone,
   Sun,
-  X,
 } from 'lucide-react-native';
 import { useFocusLock } from '@/context/FocusLockContext';
 import { Card } from '@/components/ui/Card';
@@ -57,7 +56,7 @@ export const ControlCenterModal: React.FC<ControlCenterModalProps> = React.memo(
       >
         <View style={styles.backdrop}>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-          <SwipeSheet onClose={onClose}>
+          <SwipeSheet onClose={onClose} showHandle={false}>
             <View
               style={[
                 styles.sheet,
@@ -67,6 +66,9 @@ export const ControlCenterModal: React.FC<ControlCenterModalProps> = React.memo(
                 },
               ]}
             >
+              <View style={styles.handleWrap}>
+                <View style={[styles.handle, { backgroundColor: theme.borderStrong }]} />
+              </View>
               <View style={styles.header}>
                 <View style={styles.headerLeft}>
                   <PulseDot
@@ -78,16 +80,6 @@ export const ControlCenterModal: React.FC<ControlCenterModalProps> = React.memo(
                     CONTROL CENTER
                   </Text>
                 </View>
-                <Pressable
-                  onPress={onClose}
-                  hitSlop={10}
-                  style={[
-                    styles.closeBtn,
-                    { borderColor: theme.border, backgroundColor: theme.surface },
-                  ]}
-                >
-                  <X size={13} color={theme.textMuted} />
-                </Pressable>
               </View>
 
               <Card flush style={{ padding: 12, gap: 12 }}>
@@ -269,9 +261,13 @@ const styles = StyleSheet.create({
   sheet: {
     borderRadius: 24,
     borderWidth: 1,
-    padding: 14,
+    paddingHorizontal: 14,
+    paddingBottom: 14,
+    paddingTop: 8,
     gap: 10,
   },
+  handleWrap: { alignItems: 'center', paddingBottom: 2 },
+  handle: { width: 36, height: 4, borderRadius: 2 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -280,14 +276,6 @@ const styles = StyleSheet.create({
   },
   headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   headerTitle: { fontSize: 12, fontWeight: '900', letterSpacing: 1.4 },
-  closeBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 9,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   modeTag: { fontSize: 9.5, fontWeight: '800', letterSpacing: 0.6 },
   themeRow: { flexDirection: 'row', gap: 6, marginTop: 8 },
