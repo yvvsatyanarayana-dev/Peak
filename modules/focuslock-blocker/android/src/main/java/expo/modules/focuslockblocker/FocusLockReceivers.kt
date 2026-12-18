@@ -64,7 +64,7 @@ class FocusLockQuickTileService : TileService() {
   override fun onClick() {
     super.onClick()
     val rules = FocusLockRuleEngine.getRulesJson(this)
-    val lockdown = rules.optBoolean("lockdownActive", false)
+    val lockdown = FocusLockRuleEngine.isLockdownActiveNow(this)
     val active = FocusLockRuleEngine.isQuickBlockActive(this)
     if (active) {
       // Never allow Quick Settings tile to bypass active Lockdown
@@ -83,7 +83,7 @@ class FocusLockQuickTileService : TileService() {
 class FocusLockWidgetActionReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     val rules = FocusLockRuleEngine.getRulesJson(context)
-    val lockdown = rules.optBoolean("lockdownActive", false)
+    val lockdown = FocusLockRuleEngine.isLockdownActiveNow(context)
     when (intent.action) {
       FocusLockWidgetProvider.ACTION_TOGGLE_LOCK -> {
         val active = FocusLockRuleEngine.isQuickBlockActive(context)
@@ -149,7 +149,7 @@ class FocusLockWidgetProvider : AppWidgetProvider() {
   override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
     val active = FocusLockRuleEngine.isQuickBlockActive(context)
     val rules = FocusLockRuleEngine.getRulesJson(context)
-    val lockdown = rules.optBoolean("lockdownActive", false)
+    val lockdown = FocusLockRuleEngine.isLockdownActiveNow(context)
     val focusMin = rules.optInt("todayFocusMin", 0)
     val streak = rules.optInt("streakDays", 0)
 
@@ -204,7 +204,7 @@ class FocusLockQuickLockWidgetProvider : AppWidgetProvider() {
   override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
     val active = FocusLockRuleEngine.isQuickBlockActive(context)
     val rules = FocusLockRuleEngine.getRulesJson(context)
-    val lockdown = rules.optBoolean("lockdownActive", false)
+    val lockdown = FocusLockRuleEngine.isLockdownActiveNow(context)
     val openAppPending = makeOpenAppPendingIntent(context, 10)
     val p25 = makeLockPending(context, 25, 25)
     val p45 = makeLockPending(context, 45, 45)
@@ -274,7 +274,7 @@ class FocusLockIntentWidgetProvider : AppWidgetProvider() {
   override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
     val active = FocusLockRuleEngine.isQuickBlockActive(context)
     val rules = FocusLockRuleEngine.getRulesJson(context)
-    val lockdown = rules.optBoolean("lockdownActive", false)
+    val lockdown = FocusLockRuleEngine.isLockdownActiveNow(context)
     val rawIntent = rules.optString("dailyIntentText", "").trim()
     val intentText = if (rawIntent.isNotEmpty()) rawIntent else "Stay locked in. Zero distractions."
     val openAppPending = makeOpenAppPendingIntent(context, 40)

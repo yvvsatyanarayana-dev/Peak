@@ -1,6 +1,7 @@
 package expo.modules.focuslockblocker
 
 import android.app.AppOpsManager
+import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.SharedPreferences
@@ -65,7 +66,53 @@ object FocusLockRuleEngine {
   @Volatile private var cachedUsageMap: Map<String, Long> = emptyMap()
   @Volatile private var cachedUsageAtMs: Long = 0L
   @Volatile var lastForegroundPkg: String = ""
+  @Volatile private var activeSessionPkg: String = ""
+  @Volatile private var activeSessionStartMs: Long = 0L
+  @Volatile private var lastSessionHeartbeatMs: Long = 0L
+  private val sessionCapCooldownUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
   private val pendingScrollCounter = AtomicInteger(0)
+
+  private fun nativeLaunchPrefKey(pkg: String): String {
+    return "native_launches_${todayDateKey()}_${pkg.lowercase()}"
+  }
+
+  fun getNativeLaunchesToday(context: Context, pkg: String): Int {
+    return prefs(context).getInt(nativeLaunchPrefKey(pkg), 0)
+  }
+
+  fun recordAllowedAppLaunch(context: Context, pkg: String) {
+    val clean = pkg.lowercase()
+    val p = prefs(context)
+    val k = nativeLaunchPrefKey(clean)
+    p.edit().putInt(k, p.getInt(k, 0) + 1).apply()
+    if (activeSessionPkg != clean) {
+      val now = System.currentTimeMillis()
+      activeSessionPkg = clean
+      activeSessionStartMs = now
+      lastSessionHeartbeatMs = now
+    }
+  }
+
+  fun touchActiveSession(pkg: String) {
+    val clean = pkg.lowercase()
+    val now = System.currentTimeMillis()
+    if (activeSessionPkg == clean) {
+      if (lastSessionHeartbeatMs > 0L && now - lastSessionHeartbeatMs > 45_000L) {
+        // Screen was off or app was idle >45s — start a fresh session window instead of counting pocket time
+        activeSessionStartMs = now
+      }
+      lastSessionHeartbeatMs = now
+    }
+  }
+
+  fun clearActiveSessionIfDifferent(pkg: String) {
+    val clean = pkg.lowercase()
+    if (activeSessionPkg.isNotEmpty() && activeSessionPkg != clean) {
+      activeSessionPkg = ""
+      activeSessionStartMs = 0L
+      lastSessionHeartbeatMs = 0L
+    }
+  }
 
   private fun rebuildRuleIndex(obj: JSONObject) {
     val map = HashMap<String, JSONObject>()
@@ -122,39 +169,74 @@ object FocusLockRuleEngine {
     return cachedItemsByPkg[packageName.trim().lowercase()]
   }
 
+  /**
+   * Computes exact foreground usage (in ms) from local midnight (00:00:00) until now
+   * using UsageEvents instead of INTERVAL_DAILY buckets (which bleed yesterday's UTC bucket
+   * into morning usage in non-UTC timezones).
+   */
+  fun queryExactTodayUsageMs(context: Context): Map<String, Long> {
+    return try {
+      val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+      @Suppress("DEPRECATION")
+      val mode = appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
+      if (mode != AppOpsManager.MODE_ALLOWED) {
+        return emptyMap()
+      }
+      val now = System.currentTimeMillis()
+      val cal = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+      }
+      val midnightMs = cal.timeInMillis
+      val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+      val events = usm.queryEvents(midnightMs, now) ?: return emptyMap()
+      val activeStart = HashMap<String, Long>()
+      val totalsMs = HashMap<String, Long>()
+      val ev = UsageEvents.Event()
+      while (events.hasNextEvent()) {
+        events.getNextEvent(ev)
+        val pkg = ev.packageName ?: continue
+        val ts = maxOf(midnightMs, ev.timeStamp)
+        when (ev.eventType) {
+          UsageEvents.Event.ACTIVITY_RESUMED -> {
+            if (!activeStart.containsKey(pkg)) {
+              activeStart[pkg] = ts
+            }
+          }
+          UsageEvents.Event.ACTIVITY_PAUSED,
+          UsageEvents.Event.ACTIVITY_STOPPED -> {
+            val start = activeStart.remove(pkg)
+            if (start != null && ts > start) {
+              totalsMs[pkg] = (totalsMs[pkg] ?: 0L) + (ts - start)
+            }
+          }
+        }
+      }
+      for ((pkg, start) in activeStart) {
+        if (now > start) {
+          totalsMs[pkg] = (totalsMs[pkg] ?: 0L) + (now - start)
+        }
+      }
+      totalsMs
+    } catch (_: Exception) {
+      emptyMap()
+    }
+  }
+
   private fun getLiveUsageTodaySec(context: Context, packageName: String): Long {
     val now = System.currentTimeMillis()
     val rules = getRulesJson(context)
     val usageTtlMs = if (rules.optBoolean("batterySaverShieldEnabled", false)) 120_000L else 45_000L
     if (now - cachedUsageAtMs > usageTtlMs) {
       cachedUsageAtMs = now
-      cachedUsageMap = try {
-        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
-        @Suppress("DEPRECATION")
-        val mode = appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
-        if (mode != AppOpsManager.MODE_ALLOWED) {
-          emptyMap()
-        } else {
-          val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-          val cal = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-          }
-          val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, cal.timeInMillis, now)
-          val map = mutableMapOf<String, Long>()
-          stats?.forEach { stat ->
-            if (stat.totalTimeInForeground > 0L) {
-              val prev = map[stat.packageName] ?: 0L
-              map[stat.packageName] = prev + (stat.totalTimeInForeground / 1000L)
-            }
-          }
-          map
-        }
-      } catch (_: Exception) {
-        emptyMap()
+      val msMap = queryExactTodayUsageMs(context)
+      val secMap = HashMap<String, Long>(msMap.size)
+      for ((pkg, ms) in msMap) {
+        secMap[pkg] = ms / 1000L
       }
+      cachedUsageMap = secMap
     }
     return cachedUsageMap[packageName] ?: 0L
   }
@@ -257,11 +339,99 @@ object FocusLockRuleEngine {
       lower == "android"
   }
 
+  fun isLockdownActiveNow(context: Context): Boolean {
+    val rules = getRulesJson(context)
+    return rules.optBoolean("lockdownActive", false) &&
+      rules.optLong("lockdownUntil", 0L) > System.currentTimeMillis()
+  }
+
   fun isSettingsGuardBlocked(context: Context, packageName: String): Boolean {
     val rules = getRulesJson(context)
     return rules.optBoolean("settingsGuard", false) &&
-      rules.optBoolean("lockdownActive", false) &&
+      isLockdownActiveNow(context) &&
       (packageName == "com.android.settings" || packageName.contains("packageinstaller", ignoreCase = true))
+  }
+
+  private fun todayDateKey(): String {
+    val cal = Calendar.getInstance()
+    val y = cal.get(Calendar.YEAR)
+    val m = cal.get(Calendar.MONTH) + 1
+    val d = cal.get(Calendar.DAY_OF_MONTH)
+    return String.format(java.util.Locale.US, "%04d-%02d-%02d", y, m, d)
+  }
+
+  private fun isItemUsageFromToday(item: JSONObject): Boolean {
+    val lastDate = item.optString("lastUsageDate", "")
+    return lastDate.isEmpty() || lastDate == todayDateKey()
+  }
+
+  private fun parseHHMMToMin(hhmm: String): Int? {
+    val parts = hhmm.trim().split(":")
+    if (parts.size != 2) return null
+    val h = parts[0].toIntOrNull() ?: return null
+    val m = parts[1].toIntOrNull() ?: return null
+    if (h !in 0..23 || m !in 0..59) return null
+    return h * 60 + m
+  }
+
+  private fun windowRemainingSec(startTime: String, endTime: String, curMin: Int, secIntoMin: Int): Long? {
+    val s = parseHHMMToMin(startTime) ?: return null
+    val e = parseHHMMToMin(endTime) ?: return null
+    val active = if (s <= e) curMin in s until e else curMin >= s || curMin < e
+    if (!active) return null
+    val remMin = if (e > curMin) e - curMin else (1440 - curMin) + e
+    return maxOf(0L, remMin * 60L - secIntoMin)
+  }
+
+  private fun activeScheduleOrTimetable(rules: JSONObject): Pair<String, Long>? {
+    val cal = Calendar.getInstance()
+    val dow = cal.get(Calendar.DAY_OF_WEEK) - 1 // 0=Sun..6=Sat
+    val prevDow = (dow + 6) % 7
+    val curMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+    val secIntoMin = cal.get(Calendar.SECOND)
+
+    val schedules = rules.optJSONArray("schedules")
+    if (schedules != null) {
+      for (i in 0 until schedules.length()) {
+        val sch = schedules.optJSONObject(i) ?: continue
+        val days = sch.optJSONArray("days") ?: continue
+        val sTime = sch.optString("startTime")
+        val eTime = sch.optString("endTime")
+        val sMin = parseHHMMToMin(sTime) ?: continue
+        val eMin = parseHHMMToMin(eTime) ?: continue
+        val overnight = sMin > eMin
+        var dayMatches = false
+        for (j in 0 until days.length()) {
+          val d = days.optInt(j, -1)
+          if (d == dow || (overnight && curMin < eMin && d == prevDow)) {
+            dayMatches = true
+            break
+          }
+        }
+        if (dayMatches) {
+          val rem = windowRemainingSec(sTime, eTime, curMin, secIntoMin)
+          if (rem != null) return Pair("Schedule: ${sch.optString("name", "Focus")}", rem)
+        }
+      }
+    }
+
+    val ttBlocks = rules.optJSONArray("timetableBlocks")
+    if (ttBlocks != null) {
+      for (i in 0 until ttBlocks.length()) {
+        val b = ttBlocks.optJSONObject(i) ?: continue
+        val bDay = b.optInt("day", -1)
+        val sTime = b.optString("startTime")
+        val eTime = b.optString("endTime")
+        val sMin = parseHHMMToMin(sTime) ?: continue
+        val eMin = parseHHMMToMin(eTime) ?: continue
+        val overnight = sMin > eMin
+        if (bDay == dow || (overnight && curMin < eMin && bDay == prevDow)) {
+          val rem = windowRemainingSec(sTime, eTime, curMin, secIntoMin)
+          if (rem != null) return Pair("Timetable: ${b.optString("title", "Class")}", rem)
+        }
+      }
+    }
+    return null
   }
 
   fun evaluateApp(context: Context, packageName: String): RuleEvaluation {
@@ -334,9 +504,10 @@ object FocusLockRuleEngine {
         )
       }
 
+      val sameDay = isItemUsageFromToday(item)
       val dailyLimitMin = item.optInt("dailyLimitMin", 0)
       if (dailyLimitMin > 0) {
-        val syncedUsedSec = item.optInt("usedTodaySec", 0).toLong()
+        val syncedUsedSec = if (sameDay) item.optInt("usedTodaySec", 0).toLong() else 0L
         val liveUsedSec = getLiveUsageTodaySec(context, packageName)
         val effectiveUsedSec = maxOf(syncedUsedSec, liveUsedSec)
         if (effectiveUsedSec >= dailyLimitMin * 60L) {
@@ -352,7 +523,10 @@ object FocusLockRuleEngine {
       }
 
       val launchLimit = item.optInt("launchLimit", 0)
-      val launchesToday = item.optInt("launchesToday", 0)
+      val launchesToday = maxOf(
+        if (sameDay) item.optInt("launchesToday", 0) else 0,
+        getNativeLaunchesToday(context, packageName)
+      )
       if (launchLimit > 0 && launchesToday >= launchLimit) {
         return RuleEvaluation(
           true,
@@ -364,7 +538,37 @@ object FocusLockRuleEngine {
         )
       }
 
-      if (rules.optBoolean("sessionActive", false)) {
+      val sessionCapMin = item.optInt("sessionCapMin", 0)
+      if (sessionCapMin > 0) {
+        val cleanPkg = packageName.lowercase()
+        val cooldownEnd = sessionCapCooldownUntil[cleanPkg] ?: 0L
+        if (cooldownEnd > now) {
+          return RuleEvaluation(
+            true,
+            "Session cap (${sessionCapMin}m) cooldown · Take a short break",
+            item.optString("id"),
+            item.optString("name", packageName),
+            "app",
+            (cooldownEnd - now) / 1000L
+          )
+        }
+        if (activeSessionPkg == cleanPkg && activeSessionStartMs > 0L && (now - activeSessionStartMs) >= sessionCapMin * 60_000L) {
+          sessionCapCooldownUntil[cleanPkg] = now + 120_000L
+          activeSessionPkg = ""
+          activeSessionStartMs = 0L
+          return RuleEvaluation(
+            true,
+            "Session cap (${sessionCapMin}m) reached · 2m break",
+            item.optString("id"),
+            item.optString("name", packageName),
+            "app",
+            120L
+          )
+        }
+      }
+
+      val liveSessionActive = rules.optBoolean("sessionActive", false) && rules.optLong("sessionEndMs", 0L) > now
+      if (liveSessionActive) {
         val rem = Math.max(0L, (rules.optLong("sessionEndMs", now) - now) / 1000L)
         return RuleEvaluation(
           true,
@@ -373,6 +577,17 @@ object FocusLockRuleEngine {
           item.optString("name", packageName),
           "app",
           rem
+        )
+      }
+      val activeWindow = activeScheduleOrTimetable(rules)
+      if (activeWindow != null) {
+        return RuleEvaluation(
+          true,
+          activeWindow.first,
+          item.optString("id"),
+          item.optString("name", packageName),
+          "app",
+          activeWindow.second
         )
       }
 

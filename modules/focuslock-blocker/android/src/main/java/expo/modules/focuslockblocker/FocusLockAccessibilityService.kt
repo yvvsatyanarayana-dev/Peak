@@ -49,7 +49,14 @@ class FocusLockAccessibilityService : AccessibilityService() {
     if (!isWindowChange && !isScroll && now - lastEventTime < 300L) return
     lastEventTime = now
 
-    if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && pkg != "com.android.systemui") {
+    val prevForegroundPkg = FocusLockRuleEngine.lastForegroundPkg
+    val isInputMethod = pkg.lowercase().let {
+      it.contains("inputmethod") || it.contains("honeyboard") || it.contains("gboard") || it.contains("swiftkey")
+    }
+    if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+        pkg != "com.android.systemui" &&
+        pkg != packageName &&
+        !isInputMethod) {
       FocusLockRuleEngine.lastForegroundPkg = pkg
     }
 
@@ -99,6 +106,7 @@ class FocusLockAccessibilityService : AccessibilityService() {
           it.contains("inputmethod") || it.contains("honeyboard") || it.contains("gboard")
         }
         if (!isKeyboard) {
+          FocusLockRuleEngine.clearActiveSessionIfDifferent("")
           lastBlockedPkg = null
           FocusLockOverlayManager.hide(this)
           FocusLockOverlayManager.setDimVeil(this, 0f)
@@ -116,8 +124,9 @@ class FocusLockAccessibilityService : AccessibilityService() {
       return
     }
 
-    // Daily reset for scroll swipe counters
-    val todayDay = now / 86_400_000L
+    // Daily reset for scroll swipe counters at local midnight
+    val calToday = java.util.Calendar.getInstance()
+    val todayDay = calToday.get(java.util.Calendar.YEAR) * 1000L + calToday.get(java.util.Calendar.DAY_OF_YEAR)
     if (todayDay != lastSwipeResetDay) {
       swipeCounts.clear()
       lastSwipeResetDay = todayDay
@@ -208,6 +217,15 @@ class FocusLockAccessibilityService : AccessibilityService() {
       FocusLockOverlayManager.showTempCountdown(this, appRule?.optString("name", pkg) ?: pkg, tempUnlockMatchUntil)
     } else {
       FocusLockOverlayManager.hideTempCountdown(this)
+    }
+
+    // App is allowed — track real-time launches and continuous session cap
+    if (isWindowChange && appRule != null && prevForegroundPkg != pkg) {
+      FocusLockRuleEngine.recordAllowedAppLaunch(this, pkg)
+    }
+    FocusLockRuleEngine.clearActiveSessionIfDifferent(pkg)
+    if (appRule != null) {
+      FocusLockRuleEngine.touchActiveSession(pkg)
     }
 
     // App is allowed — only dismiss the overlay on a real window switch (not background content churn)

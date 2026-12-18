@@ -194,21 +194,17 @@ class FocusLockBlockerModule : Module() {
     Function("getUsageStatsToday") {
       if (!hasUsageStatsPermission()) return@Function "[]"
       val usm = ctx.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-      val cal = Calendar.getInstance().apply {
-        set(Calendar.HOUR_OF_DAY, 0)
-        set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-      }
-      val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, cal.timeInMillis, System.currentTimeMillis())
+      val usageMap = FocusLockRuleEngine.queryExactTodayUsageMs(ctx)
       val arr = JSONArray()
-      stats?.filter { it.totalTimeInForeground > 0 }?.forEach { stat ->
-        arr.put(
-          JSONObject().apply {
-            put("packageName", stat.packageName)
-            put("totalTimeMs", stat.totalTimeInForeground)
-          }
-        )
+      usageMap.forEach { (pkg, totalMs) ->
+        if (totalMs > 0L) {
+          arr.put(
+            JSONObject().apply {
+              put("packageName", pkg)
+              put("totalTimeMs", totalMs)
+            }
+          )
+        }
       }
       arr.toString()
     }

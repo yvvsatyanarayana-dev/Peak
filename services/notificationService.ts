@@ -252,3 +252,160 @@ export async function cancelAllScheduledNotifications(): Promise<void> {
     // non-fatal
   }
 }
+
+let scheduledTimetableNotifIds: string[] = [];
+
+export async function syncTimetableNotifications(
+  blocks: {
+    id: string;
+    title: string;
+    day: number;
+    startTime: string;
+    endTime: string;
+    autoBlock: boolean;
+    notifyStart?: boolean;
+  }[]
+): Promise<void> {
+  if (!canUseLocalNotifications()) return;
+  try {
+    const granted = await ensureChannelAndPermission();
+    if (!granted) return;
+    const Notifications = await import('expo-notifications');
+    // Cancel previously scheduled timetable notifications before re-syncing
+    for (const prevId of scheduledTimetableNotifIds) {
+      await Notifications.cancelScheduledNotificationAsync(prevId).catch(() => {});
+    }
+    // Also clean up any orphaned timetable notifications from prior app sessions
+    const all = await Notifications.getAllScheduledNotificationsAsync().catch(() => []);
+    for (const req of all) {
+      if ((req.content.data as { kind?: string } | undefined)?.kind === 'timetable') {
+        await Notifications.cancelScheduledNotificationAsync(req.identifier).catch(() => {});
+      }
+    }
+    const nextIds: string[] = [];
+    const opt = getOption();
+    for (const b of blocks) {
+      if (b.notifyStart === false) continue;
+      const m = /^(\d{1,2}):(\d{2})$/.exec(b.startTime.trim());
+      if (!m) continue;
+      const hour = Math.max(0, Math.min(23, Number(m[1])));
+      const minute = Math.max(0, Math.min(59, Number(m[2])));
+      const suffix = b.autoBlock ? ' · App blocking ON' : '';
+      const id = await Notifications.scheduleNotificationAsync({
+        content: {
+          title: b.title,
+          body: `${b.startTime}–${b.endTime}${suffix}`,
+          sound: opt.soundFile,
+          priority: Notifications.AndroidNotificationPriority.MAX,
+          data: { kind: 'timetable', blockId: b.id },
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
+          weekday: (b.day % 7) + 1,
+          hour,
+          minute,
+          ...(Platform.OS === 'android' ? { channelId: opt.channelId } : {}),
+        },
+      });
+      nextIds.push(id);
+    }
+    scheduledTimetableNotifIds = nextIds;
+  } catch {
+    // non-fatal
+  }
+}
+
+export async function syncScheduleNotifications(
+  schedules: {
+    id: string;
+    name: string;
+    days: number[];
+    startTime: string;
+    reminderMinutesBefore: number;
+    enabled: boolean;
+  }[]
+): Promise<void> {
+  if (!canUseLocalNotifications()) return;
+  try {
+    const granted = await ensureChannelAndPermission();
+    if (!granted) return;
+    const Notifications = await import('expo-notifications');
+    const all = await Notifications.getAllScheduledNotificationsAsync().catch(() => []);
+    for (const req of all) {
+      if ((req.content.data as { kind?: string } | undefined)?.kind === 'schedule') {
+        await Notifications.cancelScheduledNotificationAsync(req.identifier).catch(() => {});
+      }
+    }
+    const opt = getOption();
+    for (const sch of schedules) {
+      if (!sch.enabled || sch.reminderMinutesBefore <= 0) continue;
+      const m = /^(\d{1,2}):(\d{2})$/.exec(sch.startTime.trim());
+      if (!m) continue;
+      const rawMin = Number(m[1]) * 60 + Number(m[2]) - sch.reminderMinutesBefore;
+      const startTotal = ((rawMin % 1440) + 1440) % 1440;
+      const hour = Math.floor(startTotal / 60);
+      const minute = startTotal % 60;
+      for (const day of sch.days) {
+        await Notifications.scheduleNotificationAsync({
+          content: {
+            title: `Starting soon: ${sch.name}`,
+            body: `Focus schedule begins in ${sch.reminderMinutesBefore} min.`,
+            sound: opt.soundFile,
+            priority: Notifications.AndroidNotificationPriority.HIGH,
+            data: { kind: 'schedule', scheduleId: sch.id },
+          },
+          trigger: {
+            type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
+            weekday: (day % 7) + 1,
+            hour,
+            minute,
+            ...(Platform.OS === 'android' ? { channelId: opt.channelId } : {}),
+          },
+        });
+      }
+    }
+  } catch {
+    // non-fatal
+  }
+}
+
+export async function syncWindDownNotification(
+  enabled: boolean,
+  windDownStart: string
+): Promise<void> {
+  if (!canUseLocalNotifications()) return;
+  try {
+    const granted = await ensureChannelAndPermission();
+    if (!granted) return;
+    const Notifications = await import('expo-notifications');
+    const all = await Notifications.getAllScheduledNotificationsAsync().catch(() => []);
+    for (const req of all) {
+      if ((req.content.data as { kind?: string } | undefined)?.kind === 'winddown') {
+        await Notifications.cancelScheduledNotificationAsync(req.identifier).catch(() => {});
+      }
+    }
+    if (!enabled) return;
+    const m = /^(\d{1,2}):(\d{2})$/.exec(windDownStart.trim());
+    if (!m) return;
+    const hour = Math.max(0, Math.min(23, Number(m[1])));
+    const minute = Math.max(0, Math.min(59, Number(m[2])));
+    const opt = getOption();
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: 'Bedtime Wind-Down',
+        body: 'Distracting apps are locking for the night. Time to rest.',
+        sound: opt.soundFile,
+        priority: Notifications.AndroidNotificationPriority.HIGH,
+        data: { kind: 'winddown' },
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DAILY,
+        hour,
+        minute,
+        ...(Platform.OS === 'android' ? { channelId: opt.channelId } : {}),
+      },
+    });
+  } catch {
+    // non-fatal
+  }
+}

@@ -526,3 +526,51 @@ export async function clearDatabase(): Promise<FocusDatabaseSnapshot> {
   await saveDatabaseSnapshot(fresh);
   return fresh;
 }
+
+export interface PersistedRuntimeTimerState<T = unknown> {
+  timer: T | null;
+  savedAtMs: number;
+  lastAutoTtDate: string | null;
+  lastAutoTtBlockId: string | null;
+}
+
+const RUNTIME_TIMER_KEY = 'peak_runtime_timer_v1';
+
+export async function saveRuntimeTimerState<T>(state: PersistedRuntimeTimerState<T>): Promise<void> {
+  try {
+    const raw = JSON.stringify(state);
+    if (Platform.OS === 'web') {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(RUNTIME_TIMER_KEY, raw);
+      return;
+    }
+    const db = await getNativeSqliteDb();
+    if (!db) return;
+    await db.runAsync(
+      'INSERT OR REPLACE INTO kv_store (key, value, updated_at) VALUES (?, ?, ?)',
+      [RUNTIME_TIMER_KEY, raw, Date.now()]
+    );
+  } catch {
+    // non-fatal
+  }
+}
+
+export async function loadRuntimeTimerState<T>(): Promise<PersistedRuntimeTimerState<T> | null> {
+  try {
+    let raw: string | null = null;
+    if (Platform.OS === 'web') {
+      if (typeof localStorage !== 'undefined') raw = localStorage.getItem(RUNTIME_TIMER_KEY);
+    } else {
+      const db = await getNativeSqliteDb();
+      if (!db) return null;
+      const rows = await db.getAllAsync<{ value: string }>(
+        'SELECT value FROM kv_store WHERE key = ? LIMIT 1',
+        [RUNTIME_TIMER_KEY]
+      );
+      raw = rows[0]?.value ?? null;
+    }
+    if (!raw) return null;
+    return JSON.parse(raw) as PersistedRuntimeTimerState<T>;
+  } catch {
+    return null;
+  }
+}

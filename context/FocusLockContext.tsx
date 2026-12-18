@@ -7,7 +7,9 @@ import {
   createInitialSnapshot,
   FocusDatabaseSnapshot,
   loadDatabaseSnapshot,
+  loadRuntimeTimerState,
   saveDatabaseSnapshot,
+  saveRuntimeTimerState,
 } from '@/services/database';
 import {
   ApplicationEntry,
@@ -58,9 +60,11 @@ import {
   cancelScheduledNotification,
   configureNotifications,
   scheduleCountdownNotification,
-  scheduleWeeklyReminderNotification,
   sendInstantNotification,
   setActiveNotificationSound,
+  syncScheduleNotifications,
+  syncTimetableNotifications,
+  syncWindDownNotification,
 } from '@/services/notificationService';
 import { soundEngine, SoundPreset } from '@/services/soundEngine';
 import {
@@ -336,6 +340,15 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const calendarBusyActiveRef = useRef<boolean>(false);
   const lastCalendarPollRef = useRef<number>(0);
   const scheduledFinishNotifIdRef = useRef<string | null>(null);
+  const quickBlockNotifIdRef = useRef<string | null>(null);
+
+  const clearQuickBlockNotif = useCallback(() => {
+    const id = quickBlockNotifIdRef.current;
+    quickBlockNotifIdRef.current = null;
+    if (id) {
+      cancelScheduledNotification(id).catch(() => {});
+    }
+  }, []);
 
   const clearScheduledFinishNotif = useCallback(() => {
     const id = scheduledFinishNotifIdRef.current;
@@ -431,6 +444,83 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
       setDb(patched);
       setActiveNotificationSound(patched.settings.notificationSound ?? 'default');
+      // Restore active focus timer & today's timetable auto-start guard across app restarts
+      try {
+        const runtime = await loadRuntimeTimerState<ActiveTimerState>();
+        if (runtime) {
+          if (runtime.lastAutoTtDate === todayKey() && runtime.lastAutoTtBlockId) {
+            lastNotifiedTtBlockRef.current = runtime.lastAutoTtBlockId;
+          }
+          if (runtime.timer && runtime.timer.isRunning) {
+            const elapsedSec = runtime.timer.isPaused
+              ? 0
+              : Math.max(0, Math.floor((Date.now() - runtime.savedAtMs) / 1000));
+            const rem = runtime.timer.remainingSec - elapsedSec;
+            if (rem > 0) {
+              const restored: ActiveTimerState = {
+                ...runtime.timer,
+                remainingSec: rem,
+                accumulatedFocusSec:
+                  runtime.timer.accumulatedFocusSec +
+                  (runtime.timer.phase === 'focus' ? elapsedSec : 0),
+              };
+              setTimer(restored);
+              if (!restored.isPaused) {
+                scheduleCountdownNotification(
+                  restored.phase === 'focus' ? 'Focus Complete!' : 'Break Over!',
+                  `${restored.label} finished.`,
+                  rem
+                ).then((nid) => {
+                  scheduledFinishNotifIdRef.current = nid;
+                }).catch(() => {});
+              }
+            } else if (runtime.timer.phase === 'focus') {
+              // Timer finished while the app was closed — credit focus minutes & wallet cleanly
+              const totalDoneSec = Math.max(
+                60,
+                runtime.timer.accumulatedFocusSec + Math.max(0, runtime.timer.remainingSec)
+              );
+              const focusRatio = Math.max(1, patched.settings.earnRatioFocusMin || 30);
+              const rewardRatio = Math.max(1, patched.settings.earnRatioRewardMin || 5);
+              const earnedSec = Math.round((totalDoneSec / (focusRatio * 60)) * rewardRatio * 60);
+              const capSec = Math.max(60, (patched.settings.dailyWalletCapMin || 120) * 60);
+              const completedSession: SessionRecord = {
+                id: runtime.timer.sessionId || generateId('sess'),
+                profileId: runtime.timer.profileId ?? null,
+                taskId: runtime.timer.taskId ?? null,
+                label: runtime.timer.label,
+                mode: runtime.timer.mode,
+                plannedMinutes: runtime.timer.focusCycleMin,
+                focusCycleMin: runtime.timer.focusCycleMin,
+                breakCycleMin: runtime.timer.breakCycleMin,
+                cyclesTarget: runtime.timer.cyclesTarget,
+                cyclesCompleted: runtime.timer.cyclesCompleted + 1,
+                startTime: runtime.savedAtMs - runtime.timer.accumulatedFocusSec * 1000,
+                endTime: runtime.savedAtMs + Math.max(0, runtime.timer.remainingSec) * 1000,
+                elapsedSec: totalDoneSec,
+                completed: true,
+                earnedWalletSec: earnedSec,
+              };
+              patched = {
+                ...patched,
+                sessions: [completedSession, ...patched.sessions],
+                settings: {
+                  ...patched.settings,
+                  walletBalanceSec: Math.min(capSec, patched.settings.walletBalanceSec + earnedSec),
+                },
+              };
+              saveRuntimeTimerState({
+                timer: null,
+                savedAtMs: Date.now(),
+                lastAutoTtDate: todayKey(),
+                lastAutoTtBlockId: lastNotifiedTtBlockRef.current,
+              }).catch(() => {});
+            }
+          }
+        }
+      } catch {
+        // non-fatal
+      }
       setHydrated(true);
       // Defer notification channel configuration until after the first UI frame
       setTimeout(() => {
@@ -505,9 +595,26 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         splitScreenBlock: db.settings.splitScreenBlock,
         inAppBrowserBlock: db.settings.inAppBrowserBlock,
         lockdownActive: db.settings.lockdownActive,
+        lockdownUntil: db.settings.lockdownUntil ?? 0,
         batterySaverShieldEnabled: db.settings.batterySaverShieldEnabled,
         sessionActive: timerActive || !!activeTimetableBlock || calendarBusyActiveRef.current,
         sessionEndMs: timerActive ? Date.now() + curTimer.remainingSec * 1000 : timetableSessionEndMs,
+        schedules: db.schedules
+          .filter((s) => s.enabled)
+          .map((s) => ({
+            name: s.name,
+            days: s.days,
+            startTime: s.startTime,
+            endTime: s.endTime,
+          })),
+        timetableBlocks: db.timetableBlocks
+          .filter((b) => b.autoBlock)
+          .map((b) => ({
+            title: b.title,
+            day: b.day,
+            startTime: b.startTime,
+            endTime: b.endTime,
+          })),
         blockedItems: effectiveBlockedItems,
       };
       // Skip expensive native bridge IPC + Kotlin rule re-indexing when blocking state is unchanged
@@ -524,6 +631,46 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
   }, [db, hydrated, timer.isRunning, timer.phase, systemScheme]);
+
+  // 2b. Persist active timer state & timetable auto-start guard every 5s or on state transition
+  const timerSaveBucket = timer.isRunning && !timer.isPaused ? Math.floor(timer.remainingSec / 5) : timer.remainingSec;
+  useEffect(() => {
+    if (!hydrated) return;
+    saveRuntimeTimerState({
+      timer: timer.isRunning ? timer : null,
+      savedAtMs: Date.now(),
+      lastAutoTtDate: todayKey(),
+      lastAutoTtBlockId: lastNotifiedTtBlockRef.current,
+    }).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrated, timer.isRunning, timer.isPaused, timer.sessionId, timer.phase, timerSaveBucket]);
+
+  // 2c. Sync OS-level weekly local notifications for Timetable blocks (fires even when app is closed)
+  useEffect(() => {
+    if (!hydrated) return;
+    const t = setTimeout(() => {
+      syncTimetableNotifications(db.timetableBlocks).catch(() => {});
+    }, 500);
+    return () => clearTimeout(t);
+  }, [hydrated, db.timetableBlocks]);
+
+  // 2d. Sync OS-level weekly reminders for Schedules (handles add, edit, toggle, and delete)
+  useEffect(() => {
+    if (!hydrated) return;
+    const t = setTimeout(() => {
+      syncScheduleNotifications(db.schedules).catch(() => {});
+    }, 500);
+    return () => clearTimeout(t);
+  }, [hydrated, db.schedules]);
+
+  // 2e. Sync OS-level daily Bedtime Wind-Down notification
+  useEffect(() => {
+    if (!hydrated) return;
+    const t = setTimeout(() => {
+      syncWindDownNotification(db.settings.windDownEnabled, db.settings.windDownStart).catch(() => {});
+    }, 500);
+    return () => clearTimeout(t);
+  }, [hydrated, db.settings.windDownEnabled, db.settings.windDownStart]);
 
   // 3. Real-time battery & charging listeners (expo-battery)
   useEffect(() => {
@@ -903,6 +1050,7 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             splitScreenBlock: dbRef.current.settings.splitScreenBlock,
             inAppBrowserBlock: dbRef.current.settings.inAppBrowserBlock,
             lockdownActive: dbRef.current.settings.lockdownActive,
+            lockdownUntil: dbRef.current.settings.lockdownUntil ?? 0,
             batterySaverShieldEnabled: dbRef.current.settings.batterySaverShieldEnabled,
             sessionActive: timerActive || !!curAutoBlock,
             sessionEndMs: timerActive ? now + curTimer.remainingSec * 1000 : ttEndMs,
@@ -1463,24 +1611,30 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         settings: { ...prev.settings, quickBlockActive: true, quickBlockUntil: until },
       }));
       FocusLockNative.setQuickBlock(until);
+      clearQuickBlockNotif();
       scheduleCountdownNotification(
         'Quick Block Finished',
         'Your quick focus block has ended.',
         minutes * 60
-      ).catch(() => {});
+      )
+        .then((id) => {
+          quickBlockNotifIdRef.current = id;
+        })
+        .catch(() => {});
       hapticTap('success');
     },
-    [hapticTap]
+    [hapticTap, clearQuickBlockNotif]
   );
 
   const stopQuickBlock = useCallback(() => {
+    clearQuickBlockNotif();
     setDb((prev) => ({
       ...prev,
       settings: { ...prev.settings, quickBlockActive: false, quickBlockUntil: null },
     }));
     FocusLockNative.setQuickBlock(0);
     hapticTap('medium');
-  }, [hapticTap]);
+  }, [hapticTap, clearQuickBlockNotif]);
 
   const startLockdown = useCallback(
     (minutes: number) => {
@@ -1496,6 +1650,11 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         },
       }));
       FocusLockNative.setQuickBlock(until);
+      scheduleCountdownNotification(
+        'Lockdown Complete',
+        'Your lockdown commitment has ended.',
+        minutes * 60
+      ).catch(() => {});
       hapticTap('warning');
     },
     [hapticTap]
@@ -1690,21 +1849,6 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const addSchedule = useCallback((sch: Omit<ScheduleRecord, 'id' | 'createdAt'>) => {
     const entry: ScheduleRecord = { ...sch, id: generateId('sch'), createdAt: Date.now() };
     setDb((prev) => ({ ...prev, schedules: [entry, ...prev.schedules] }));
-    // Schedule pre-start local reminders automatically (EAS native builds)
-    if (entry.enabled && entry.reminderMinutesBefore > 0) {
-      const startTotal = Math.max(0, parseHHMM(entry.startTime) - entry.reminderMinutesBefore);
-      const hr = Math.floor(startTotal / 60) % 24;
-      const min = startTotal % 60;
-      for (const day of entry.days) {
-        scheduleWeeklyReminderNotification(
-          `Starting soon: ${entry.name}`,
-          `Focus schedule begins in ${entry.reminderMinutesBefore} min.`,
-          day + 1, // expo-notifications uses 1=Sun..7=Sat
-          hr,
-          min
-        ).catch(() => {});
-      }
-    }
     hapticTap('light');
   }, [hapticTap]);
 
@@ -2088,6 +2232,16 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             pickupsLastDate: today,
           },
         }));
+      } else {
+        // Flush latest DB snapshot & exact timer state immediately when leaving foreground
+        saveDatabaseSnapshot(dbRef.current).catch(() => {});
+        const curTimer = timerRef.current;
+        saveRuntimeTimerState({
+          timer: curTimer.isRunning ? curTimer : null,
+          savedAtMs: Date.now(),
+          lastAutoTtDate: todayKey(),
+          lastAutoTtBlockId: lastNotifiedTtBlockRef.current,
+        }).catch(() => {});
       }
     });
     return () => sub.remove();
