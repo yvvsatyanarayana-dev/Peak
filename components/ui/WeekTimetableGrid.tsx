@@ -19,7 +19,21 @@ const COL_W = 88;
 
 export const WeekTimetableGrid: React.FC<WeekTimetableGridProps> = React.memo(
   function WeekTimetableGrid({ blocks, selectedDay, todayDay, nowMin, onSelectDay, onSelectBlock }) {
-    const { theme } = useFocusLock();
+    const { theme, hapticTap } = useFocusLock();
+
+    const formatDurationLabel = (mins: number) => {
+      if (mins >= 60) {
+        const hrs = Math.round((mins / 60) * 10) / 10;
+        return `${hrs}h`;
+      }
+      return `${Math.max(1, Math.round(mins))}m`;
+    };
+
+    const nowClockLabel = useMemo(() => {
+      const hh = Math.floor(Math.max(0, nowMin) / 60) % 24;
+      const mm = Math.floor(Math.max(0, nowMin) % 60);
+      return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+    }, [nowMin]);
 
     const { startHour, endHour, byDay } = useMemo(() => {
       const grouped: TimetableBlock[][] = [[], [], [], [], [], [], []];
@@ -149,40 +163,71 @@ export const WeekTimetableGrid: React.FC<WeekTimetableGridProps> = React.memo(
                     />
                   ))}
 
-                  {byDay[dayIdx].map((b) => {
-                    const sM = parseHHMM(b.startTime);
-                    const eM = parseHHMM(b.endTime);
-                    // Clamp overnight blocks cleanly to end of day in grid
-                    const effectiveEnd = eM > sM ? eM : endHour * 60;
-                    const top = Math.max(0, ((sM - startHour * 60) / 60) * HOUR_PX);
-                    const height = Math.max(16, ((effectiveEnd - sM) / 60) * HOUR_PX - 2);
-                    const st = getCatStyle(b.category, b.autoBlock);
-                    return (
-                      <Pressable
-                        key={b.id}
-                        onPress={() => {
-                          if (onSelectBlock) onSelectBlock(b);
-                          else onSelectDay(dayIdx);
-                        }}
-                        style={[
-                          styles.blockPill,
-                          {
-                            top,
-                            height,
-                            backgroundColor: st.bg,
-                            borderColor: st.border,
-                          },
-                        ]}
-                      >
-                        <Text
-                          numberOfLines={height > 28 ? 2 : 1}
-                          style={{ fontSize: 9, fontWeight: '800', color: st.fg, lineHeight: 11 }}
+                  {(() => {
+                    const dayList = byDay[dayIdx].map((b) => {
+                      const sM = parseHHMM(b.startTime);
+                      const eM = parseHHMM(b.endTime);
+                      const effectiveEnd = eM > sM ? eM : endHour * 60;
+                      return { b, sM, effectiveEnd };
+                    });
+                    return dayList.map(({ b, sM, effectiveEnd }) => {
+                      const overlapping = dayList.filter(
+                        (other) => other.sM < effectiveEnd && sM < other.effectiveEnd
+                      );
+                      const hasConflict = overlapping.length > 1;
+                      const laneCount = Math.max(1, overlapping.length);
+                      const laneIdx = Math.max(
+                        0,
+                        overlapping.findIndex((o) => o.b.id === b.id)
+                      );
+                      const lanePct = 100 / laneCount;
+                      const top = Math.max(0, ((sM - startHour * 60) / 60) * HOUR_PX);
+                      const height = Math.max(18, ((effectiveEnd - sM) / 60) * HOUR_PX - 2);
+                      const st = getCatStyle(b.category, b.autoBlock);
+                      const durationMin = Math.max(5, effectiveEnd - sM);
+                      return (
+                        <Pressable
+                          key={b.id}
+                          onPress={() => {
+                            hapticTap('light');
+                            if (onSelectBlock) onSelectBlock(b);
+                            else onSelectDay(dayIdx);
+                          }}
+                          style={[
+                            styles.blockPill,
+                            {
+                              top,
+                              height,
+                              left: `${laneIdx * lanePct + 1.5}%`,
+                              width: `${lanePct - 3}%`,
+                              backgroundColor: st.bg,
+                              borderColor: hasConflict ? theme.amber : st.border,
+                              borderWidth: hasConflict ? 1.5 : 1,
+                            },
+                          ]}
                         >
-                          {b.title}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
+                          <View style={styles.blockTopRow}>
+                            <Text
+                              numberOfLines={height > 30 && !hasConflict ? 2 : 1}
+                              style={{ flex: 1, fontSize: 9, fontWeight: '800', color: st.fg, lineHeight: 11 }}
+                            >
+                              {b.title}
+                            </Text>
+                            {hasConflict && (
+                              <View style={[styles.conflictBadge, { backgroundColor: theme.amber }]}>
+                                <Text style={styles.conflictTxt}>!</Text>
+                              </View>
+                            )}
+                          </View>
+                          {height >= 34 && (
+                            <Text style={{ fontSize: 8, fontWeight: '700', color: st.fg, opacity: 0.78, marginTop: 1 }}>
+                              {formatDurationLabel(durationMin)}
+                            </Text>
+                          )}
+                        </Pressable>
+                      );
+                    });
+                  })()}
 
                   {/* Live Now Line */}
                   {isToday && showNowLine && (
@@ -193,7 +238,11 @@ export const WeekTimetableGrid: React.FC<WeekTimetableGridProps> = React.memo(
                         { top: nowOffsetPx, backgroundColor: theme.danger },
                       ]}
                     >
+                      <View style={[styles.nowHalo, { backgroundColor: theme.danger }]} />
                       <View style={[styles.nowDot, { backgroundColor: theme.danger }]} />
+                      <View style={[styles.nowTag, { backgroundColor: theme.danger }]}>
+                        <Text style={styles.nowTagTxt}>{nowClockLabel}</Text>
+                      </View>
                     </View>
                   )}
                 </View>
@@ -223,13 +272,29 @@ const styles = StyleSheet.create({
   },
   blockPill: {
     position: 'absolute',
-    left: 2,
-    right: 2,
     borderRadius: 6,
     borderWidth: 1,
     paddingHorizontal: 4,
     paddingVertical: 2,
     overflow: 'hidden',
+  },
+  blockTopRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 2,
+  },
+  conflictBadge: {
+    width: 11,
+    height: 11,
+    borderRadius: 5.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  conflictTxt: {
+    color: '#000000',
+    fontSize: 8,
+    fontWeight: '900',
+    lineHeight: 10,
   },
   nowLine: {
     position: 'absolute',
@@ -238,6 +303,15 @@ const styles = StyleSheet.create({
     height: 1.5,
     zIndex: 10,
   },
+  nowHalo: {
+    position: 'absolute',
+    left: -6,
+    top: -5.2,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    opacity: 0.25,
+  },
   nowDot: {
     position: 'absolute',
     left: -3,
@@ -245,5 +319,19 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
+  },
+  nowTag: {
+    position: 'absolute',
+    right: 2,
+    top: -7,
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 4,
+  },
+  nowTagTxt: {
+    color: '#FFFFFF',
+    fontSize: 7.5,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
   },
 });

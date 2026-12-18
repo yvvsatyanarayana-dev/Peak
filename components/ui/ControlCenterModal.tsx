@@ -1,5 +1,6 @@
 import React from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   BellOff,
   BookOpen,
@@ -43,8 +44,10 @@ export const ControlCenterModal: React.FC<ControlCenterModalProps> = React.memo(
     onOpenSettings,
   }) {
     const { theme, db, updateSettings, hapticTap } = useFocusLock();
+    const insets = useSafeAreaInsets();
     const currentTheme = db.settings.theme ?? 'system';
     const currentAccent = db.settings.accentPreset ?? 'white';
+    const currentDensity = db.settings.cardDensity ?? 'standard';
 
     return (
       <Modal
@@ -54,7 +57,7 @@ export const ControlCenterModal: React.FC<ControlCenterModalProps> = React.memo(
         statusBarTranslucent
         onRequestClose={onClose}
       >
-        <View style={styles.backdrop}>
+        <View style={[styles.backdrop, { paddingBottom: Math.max(20, insets.bottom + 12) }]}>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
           <SwipeSheet onClose={onClose} showHandle={false}>
             <View
@@ -184,14 +187,18 @@ export const ControlCenterModal: React.FC<ControlCenterModalProps> = React.memo(
               </Card>
 
               <View style={styles.pairRow}>
-                <Card
-                  flush
-                  inverted={isMinimalHome}
+                <Pressable
                   onPress={() => {
                     hapticTap('light');
                     updateSettings({ minimalHomeMode: !isMinimalHome });
                   }}
-                  style={styles.pairCard}
+                  style={[
+                    styles.pairCard,
+                    {
+                      backgroundColor: isMinimalHome ? theme.primary : theme.surface,
+                      borderColor: isMinimalHome ? theme.primary : theme.border,
+                    },
+                  ]}
                 >
                   <View style={styles.rowBetween}>
                     <IndexLabel index="03" label="LAYOUT" inverted={isMinimalHome} />
@@ -205,9 +212,18 @@ export const ControlCenterModal: React.FC<ControlCenterModalProps> = React.memo(
                   >
                     {isMinimalHome ? 'Minimal Home' : 'Full Bento'}
                   </Text>
-                </Card>
+                </Pressable>
 
-                <Card flush onPress={onOpenVault} style={styles.pairCard}>
+                <Pressable
+                  onPress={onOpenVault}
+                  style={[
+                    styles.pairCard,
+                    {
+                      backgroundColor: theme.surface,
+                      borderColor: pendingVaultCount > 0 ? theme.borderStrong : theme.border,
+                    },
+                  ]}
+                >
                   <View style={styles.rowBetween}>
                     <IndexLabel index="04" label="VAULT" />
                     <BellOff size={13} color={pendingVaultCount > 0 ? theme.text : theme.textMuted} />
@@ -215,8 +231,47 @@ export const ControlCenterModal: React.FC<ControlCenterModalProps> = React.memo(
                   <Text style={[styles.pairTitle, { color: theme.text }]}>
                     {pendingVaultCount > 0 ? `${pendingVaultCount} Held` : 'All Clear'}
                   </Text>
-                </Card>
+                </Pressable>
               </View>
+
+              <Card flush style={{ padding: 12, gap: 8 }}>
+                <View style={styles.rowBetween}>
+                  <IndexLabel index="05" label="CARD DENSITY" />
+                  <Text style={[styles.modeTag, { color: theme.textMuted }]}>
+                    {currentDensity.toUpperCase()}
+                  </Text>
+                </View>
+                <View style={styles.themeRow}>
+                  {(['compact', 'standard', 'spacious'] as const).map((d) => {
+                    const active = currentDensity === d;
+                    return (
+                      <Pressable
+                        key={d}
+                        onPress={() => {
+                          hapticTap('light');
+                          updateSettings({ cardDensity: d });
+                        }}
+                        style={[
+                          styles.themeBtn,
+                          {
+                            backgroundColor: active ? theme.primary : theme.surfaceAlt,
+                            borderColor: active ? theme.primary : theme.border,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.themeTxt,
+                            { color: active ? theme.primaryText : theme.textSecondary },
+                          ]}
+                        >
+                          {d.charAt(0).toUpperCase() + d.slice(1)}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </Card>
 
               <View style={styles.pairRow}>
                 <Pressable
@@ -301,7 +356,14 @@ const styles = StyleSheet.create({
   swatch: { width: 14, height: 14, borderRadius: 7, marginBottom: 4 },
   accentTxt: { fontSize: 8.5, letterSpacing: 0.3 },
   pairRow: { flexDirection: 'row', gap: 8 },
-  pairCard: { flex: 1, padding: 12, justifyContent: 'space-between' },
+  pairCard: {
+    flex: 1,
+    minHeight: 74,
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 12,
+    justifyContent: 'space-between',
+  },
   pairTitle: { fontSize: 14, fontWeight: '900', marginTop: 8 },
   footerBtn: {
     flex: 1,

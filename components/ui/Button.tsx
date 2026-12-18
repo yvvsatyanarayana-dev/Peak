@@ -16,7 +16,7 @@ interface ButtonProps {
   style?: ViewStyle;
 }
 
-const ButtonImpl: React.FC<ButtonProps> = ({
+function ButtonImpl({
   title,
   onPress,
   variant = 'primary',
@@ -25,7 +25,7 @@ const ButtonImpl: React.FC<ButtonProps> = ({
   compact = false,
   fullWidth = false,
   style,
-}) => {
+}: ButtonProps) {
   const { theme, hapticTap } = useFocusLock();
 
   const handlePress = () => {
@@ -91,7 +91,7 @@ const ButtonImpl: React.FC<ButtonProps> = ({
       <Text style={[styles.label, { color: fg, fontSize }]}>{title}</Text>
     </Pressable>
   );
-};
+}
 
 export const Button = React.memo(ButtonImpl);
 

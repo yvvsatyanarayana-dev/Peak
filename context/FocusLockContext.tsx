@@ -49,7 +49,6 @@ import {
   addDaysKey,
   daysUntilDate,
   generateId,
-  haversineMeters,
   isTimeWithinWindow,
   normalizeDomain,
   parseHHMM,
@@ -93,6 +92,7 @@ export interface ActiveTimerState {
   cyclesCompleted: number;
   startedAt: number | null;
   accumulatedFocusSec: number;
+  timetableEndMs?: number | null;
 }
 
 const IDLE_TIMER: ActiveTimerState = {
@@ -193,11 +193,13 @@ interface FocusLockContextValue {
     cyclesTarget?: number;
     taskId?: string | null;
     profileId?: string | null;
+    timetableEndMs?: number | null;
   }) => void;
   pauseFocusSession: () => void;
   resumeFocusSession: () => void;
   completeFocusSession: () => void;
   cancelFocusSession: () => void;
+  extendFocusSession: (minutes: number) => void;
   addTask: (title: string, estimatedMinutes?: number, lockedToSession?: boolean) => TaskRecord;
   toggleTask: (id: string) => void;
   deleteTask: (id: string) => void;
@@ -314,19 +316,25 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dbRef = useRef(db);
-  dbRef.current = db;
   const timerRef = useRef(timer);
-  timerRef.current = timer;
   const envRef = useRef(env);
-  envRef.current = env;
+  useEffect(() => {
+    dbRef.current = db;
+  }, [db]);
+  useEffect(() => {
+    timerRef.current = timer;
+  }, [timer]);
+  useEffect(() => {
+    envRef.current = env;
+  }, [env]);
   const appActiveRef = useRef(true);
   const [appActive, setAppActive] = useState(AppState.currentState === 'active');
-  const lastTickWallRef = useRef<number>(Date.now());
+  const lastTickWallRef = useRef<number>(0);
   const lastUsagePollRef = useRef(0);
   const lastGeoPollRef = useRef(0);
   const lastNativeDrainRef = useRef(0);
   const lastMountainProgressRef = useRef(-1);
-  const lastUiNowRef = useRef(Date.now());
+  const lastUiNowRef = useRef<number>(0);
   const lastAutoBlockIdRef = useRef<string | null>(null);
   const lastAutoDndRef = useRef<boolean>(false);
   const cachedTtAutoActiveRef = useRef<boolean>(false);
@@ -336,10 +344,27 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const lastBreakCoachMinRef = useRef<number>(0);
   const lastWindDownDateRef = useRef<string>('');
   const lastNativeSyncJsonRef = useRef<string>('');
-  const lastWallSeenRef = useRef<number>(Date.now());
+  const lastWallSeenRef = useRef<number>(0);
   const calendarBusyActiveRef = useRef<boolean>(false);
   const lastCalendarPollRef = useRef<number>(0);
   const scheduledFinishNotifIdRef = useRef<string | null>(null);
+  const startFocusSessionRef = useRef<((opts: {
+    label: string;
+    mode: 'custom' | 'pomodoro';
+    focusMin: number;
+    breakMin?: number;
+    cyclesTarget?: number;
+    taskId?: string | null;
+    profileId?: string | null;
+    timetableEndMs?: number | null;
+  }) => void) | null>(null);
+
+  useEffect(() => {
+    const now = Date.now();
+    if (lastTickWallRef.current === 0) lastTickWallRef.current = now;
+    if (lastUiNowRef.current === 0) lastUiNowRef.current = now;
+    if (lastWallSeenRef.current === 0) lastWallSeenRef.current = now;
+  }, []);
   const quickBlockNotifIdRef = useRef<string | null>(null);
 
   const clearQuickBlockNotif = useCallback(() => {
@@ -456,7 +481,9 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               ? 0
               : Math.max(0, Math.floor((Date.now() - runtime.savedAtMs) / 1000));
             const rem = runtime.timer.remainingSec - elapsedSec;
-            if (rem > 0) {
+            const ttExpired =
+              !!runtime.timer.timetableEndMs && Date.now() >= runtime.timer.timetableEndMs;
+            if (rem > 0 && !ttExpired) {
               const restored: ActiveTimerState = {
                 ...runtime.timer,
                 remainingSec: rem,
@@ -935,17 +962,20 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             }));
           }
           if (curAnyBlock.autoPomodoro && !timerRef.current.isRunning) {
-            const sMin = parseHHMM(curAnyBlock.startTime);
+            const nowMin = dt.getHours() * 60 + dt.getMinutes();
             const eMin = parseHHMM(curAnyBlock.endTime);
-            const durMin = ((eMin - sMin + 1440) % 1440) || 25;
-            const usePomodoro = durMin >= 35;
-            startFocusSession({
-              label: curAnyBlock.title,
-              mode: usePomodoro ? 'pomodoro' : 'custom',
-              focusMin: usePomodoro ? 25 : Math.max(5, durMin),
-              breakMin: 5,
-              cyclesTarget: usePomodoro ? Math.max(1, Math.min(4, Math.floor(durMin / 30))) : 1,
-            });
+            const remMin = (eMin - nowMin + 1440) % 1440;
+            if (remMin >= 1) {
+              const ttEndEpoch = now + remMin * 60_000 - dt.getSeconds() * 1000;
+              startFocusSessionRef.current?.({
+                label: curAnyBlock.title,
+                mode: 'custom',
+                focusMin: remMin,
+                breakMin: 5,
+                cyclesTarget: 1,
+                timetableEndMs: ttEndEpoch,
+              });
+            }
           }
         } else if (!curAnyBlock) {
           lastNotifiedTtBlockRef.current = null;
@@ -1057,6 +1087,26 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             blockedItems: dbRef.current.blockedItems,
           });
         }
+      }
+
+      // Auto-complete a Timetable-bound focus session the instant its class endTime arrives (never spill into Break)
+      const activeTtTimer = timerRef.current;
+      if (activeTtTimer.isRunning && activeTtTimer.timetableEndMs && now >= activeTtTimer.timetableEndMs) {
+        clearScheduledFinishNotif();
+        const focused = activeTtTimer.accumulatedFocusSec;
+        setTimer({
+          ...IDLE_TIMER,
+          focusCycleMin: activeTtTimer.focusCycleMin,
+          breakCycleMin: activeTtTimer.breakCycleMin,
+          cyclesTarget: activeTtTimer.cyclesTarget,
+          totalSec: activeTtTimer.focusCycleMin * 60,
+          remainingSec: activeTtTimer.focusCycleMin * 60,
+        });
+        if (focused >= 30) {
+          recordFocusCompletion(activeTtTimer, focused, true);
+        }
+        sendInstantNotification(`${activeTtTimer.label} Complete`, 'Class block ended.').catch(() => {});
+        return;
       }
 
       // Active focus timer tick
@@ -1906,6 +1956,7 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       cyclesTarget?: number;
       taskId?: string | null;
       profileId?: string | null;
+      timetableEndMs?: number | null;
     }) => {
       const totalSec = Math.max(60, Math.round(opts.focusMin * 60));
       setTimer({
@@ -1925,6 +1976,7 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         cyclesCompleted: 0,
         startedAt: Date.now(),
         accumulatedFocusSec: 0,
+        timetableEndMs: opts.timetableEndMs ?? null,
       });
       clearScheduledFinishNotif();
       scheduleCountdownNotification('Focus Complete!', `${opts.label} finished.`, totalSec)
@@ -1942,6 +1994,10 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     },
     [hapticTap, db.settings.liveLockTimerEnabled, clearScheduledFinishNotif]
   );
+
+  useEffect(() => {
+    startFocusSessionRef.current = startFocusSession;
+  }, [startFocusSession]);
 
   const pauseFocusSession = useCallback(() => {
     clearScheduledFinishNotif();
@@ -1966,6 +2022,39 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setTimer((prev) => ({ ...prev, isPaused: false }));
     hapticTap('light');
   }, [hapticTap, clearScheduledFinishNotif]);
+
+  const extendFocusSession = useCallback(
+    (minutes: number) => {
+      const addSec = Math.max(1, Math.round(minutes * 60));
+      const cur = timerRef.current;
+      if (!cur.isRunning) return;
+      const nextRemaining = cur.remainingSec + addSec;
+      if (!cur.isPaused && nextRemaining >= 2) {
+        clearScheduledFinishNotif();
+        scheduleCountdownNotification(
+          cur.phase === 'break' ? 'Break Over' : 'Focus Complete!',
+          cur.phase === 'break' ? 'Back to focus!' : `${cur.label} finished.`,
+          nextRemaining
+        )
+          .then((id) => {
+            scheduledFinishNotifIdRef.current = id;
+          })
+          .catch(() => {});
+      }
+      setTimer((prev) =>
+        prev.isRunning
+          ? {
+              ...prev,
+              totalSec: prev.totalSec + addSec,
+              remainingSec: prev.remainingSec + addSec,
+              timetableEndMs: prev.timetableEndMs ? prev.timetableEndMs + addSec * 1000 : prev.timetableEndMs,
+            }
+          : prev
+      );
+      hapticTap('medium');
+    },
+    [hapticTap, clearScheduledFinishNotif]
+  );
 
   const completeFocusSession = useCallback(() => {
     clearScheduledFinishNotif();
@@ -2195,7 +2284,8 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (elapsedBgSec > 1) {
           setTimer((prev) => {
             if (!prev.isRunning || prev.isPaused) return prev;
-            if (prev.remainingSec > elapsedBgSec) {
+            const ttExpired = !!prev.timetableEndMs && now >= prev.timetableEndMs;
+            if (prev.remainingSec > elapsedBgSec && !ttExpired) {
               return {
                 ...prev,
                 remainingSec: prev.remainingSec - elapsedBgSec,
@@ -2565,7 +2655,9 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // Real-time Walk Guard step detector (paused in background to save battery)
   useEffect(() => {
     if (!db.settings.walkGuardEnabled || !appActive || Platform.OS === 'web') {
-      setEnv((prev) => (prev.isWalking ? { ...prev, isWalking: false } : prev));
+      queueMicrotask(() => {
+        setEnv((prev) => (prev.isWalking ? { ...prev, isWalking: false } : prev));
+      });
       return;
     }
     let sub: { remove: () => void } | null = null;
@@ -2596,7 +2688,9 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   useEffect(() => {
     const needLight = db.settings.bedGuardEnabled || db.settings.sunriseGateEnabled;
     if (!needLight || !appActive || Platform.OS === 'web') {
-      setEnv((prev) => (prev.ambientLux !== null ? { ...prev, ambientLux: null } : prev));
+      queueMicrotask(() => {
+        setEnv((prev) => (prev.ambientLux !== null ? { ...prev, ambientLux: null } : prev));
+      });
       return;
     }
     let sub: { remove: () => void } | null = null;
@@ -3064,6 +3158,7 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       resumeFocusSession,
       completeFocusSession,
       cancelFocusSession,
+      extendFocusSession,
       addTask,
       toggleTask,
       deleteTask,
@@ -3179,6 +3274,7 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       resumeFocusSession,
       completeFocusSession,
       cancelFocusSession,
+      extendFocusSession,
       addTask,
       toggleTask,
       deleteTask,

@@ -82,6 +82,17 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = React.memo(
       inputRef.current?.focus();
     };
 
+    const navigateToRoute = React.useCallback(
+      (target: string) => {
+        if (target.startsWith('/(tabs)')) {
+          router.navigate(target as never);
+        } else {
+          router.push(target as never);
+        }
+      },
+      [router]
+    );
+
     useEffect(() => {
       if (!visible) {
         setListReady(false);
@@ -109,7 +120,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = React.memo(
           Icon: Play,
           action: () => {
             startFocusSession({ label: '25M POMO', mode: 'pomodoro', focusMin: 25, breakMin: 5, cyclesTarget: 4 });
-            router.push('/(tabs)/focus');
+            navigateToRoute('/(tabs)/focus');
           },
         },
         {
@@ -130,7 +141,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = React.memo(
           Icon: Timer,
           action: () => {
             startFocusSession({ label: '45M DEEP', mode: 'custom', focusMin: 45, breakMin: 5, cyclesTarget: 1 });
-            router.push('/(tabs)/focus');
+            navigateToRoute('/(tabs)/focus');
           },
         },
         {
@@ -158,7 +169,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = React.memo(
           category: 'block',
           keywords: 'website url domain keyword chrome browser block',
           Icon: ShieldBan,
-          route: '/(tabs)/block?tab=websites',
+          route: '/(tabs)/block?tab=web',
         },
         {
           id: 'blk_notif',
@@ -167,7 +178,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = React.memo(
           category: 'block',
           keywords: 'notifications held vault silent alerts',
           Icon: ShieldBan,
-          route: '/(tabs)/block?tab=notifications',
+          route: '/(tabs)/block?tab=vault',
         },
         {
           id: 'pro_encrypted_vault',
@@ -287,7 +298,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = React.memo(
           route: '/onboarding',
         },
       ],
-      [router, startFocusSession, startQuickBlock]
+      [navigateToRoute, startFocusSession, startQuickBlock]
     );
 
     const filtered = useMemo(() => {
@@ -370,7 +381,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = React.memo(
                 cyclesTarget: 1,
                 taskId: t.id,
               });
-              router.push('/(tabs)/focus');
+              navigateToRoute('/(tabs)/focus');
             },
           });
         }
@@ -412,15 +423,18 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = React.memo(
       updateBlockedItem,
       updateAutomationRule,
       startFocusSession,
-      router,
+      navigateToRoute,
     ]);
 
     const handleSelect = (entry: SearchEntry) => {
       hapticTap('medium');
+      inputRef.current?.blur();
       setQuery('');
       onClose();
-      if (entry.action) entry.action();
-      else if (entry.route) router.push(entry.route as never);
+      setTimeout(() => {
+        if (entry.action) entry.action();
+        else if (entry.route) navigateToRoute(entry.route);
+      }, 90);
     };
 
     const handleClose = () => {

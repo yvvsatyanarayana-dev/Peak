@@ -55,6 +55,27 @@ export function isTimeWithinWindow(startHHMM: string, endHHMM: string, now: Date
   return cur >= start || cur < end;
 }
 
+export function doTimeRangesOverlap(
+  aStartHHMM: string,
+  aEndHHMM: string,
+  bStartHHMM: string,
+  bEndHHMM: string
+): boolean {
+  const aS = parseHHMM(aStartHHMM);
+  const aE = parseHHMM(aEndHHMM);
+  const bS = parseHHMM(bStartHHMM);
+  const bE = parseHHMM(bEndHHMM);
+  if (aS === aE || bS === bE) return false;
+  const split = (s: number, e: number): [number, number][] =>
+    s < e ? [[s, e]] : [[s, 1440], [0, e]];
+  for (const [as1, ae1] of split(aS, aE)) {
+    for (const [bs1, be1] of split(bS, bE)) {
+      if (as1 < be1 && bs1 < ae1) return true;
+    }
+  }
+  return false;
+}
+
 export function daysUntilDate(isoDate: string | null): number | null {
   if (!isoDate) return null;
   const [y, m, d] = isoDate.split('-').map(Number);

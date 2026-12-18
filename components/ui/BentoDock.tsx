@@ -10,10 +10,12 @@ import {
   ShieldBan,
   Square,
   Timer,
+  X,
   Zap,
 } from 'lucide-react-native';
 import { useFocusLock } from '@/context/FocusLockContext';
 import { QuickSearchModal } from '@/components/ui/QuickSearchModal';
+import { parseHHMM } from '@/utils/time';
 
 interface BentoTabRoute {
   key: string;
@@ -52,9 +54,10 @@ const NAV_PAD = 5;
 export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock({ state }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { theme, db, timer, nowMs, startQuickBlock, stopQuickBlock, hapticTap } = useFocusLock();
+  const { theme, db, timer, nowMs, startFocusSession, startQuickBlock, stopQuickBlock, hapticTap } = useFocusLock();
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchMounted, setSearchMounted] = useState(false);
+  const [quickWheelOpen, setQuickWheelOpen] = useState(false);
   const [navWidth, setNavWidth] = useState(0);
   const [pillX] = useState(() => new Animated.Value(0));
 
@@ -87,6 +90,36 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
   const isLockdown =
     db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
 
+  const nextTimetableBlock = useMemo(() => {
+    const now = new Date(nowMs);
+    const day = now.getDay();
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const todays = db.timetableBlocks
+      .filter((b) => b.day === day)
+      .map((b) => ({
+        b,
+        s: parseHHMM(b.startTime),
+        e: parseHHMM(b.endTime),
+      }))
+      .filter(({ s, e }) => e > s && e > nowMin)
+      .sort((a, b) => a.s - b.s);
+    return todays[0] ?? null;
+  }, [db.timetableBlocks, nowMs]);
+
+  const launchQuickPreset = (label: string, focusMin: number, mode: 'custom' | 'pomodoro', timetableEndMs?: number | null) => {
+    startFocusSession({
+      label,
+      mode,
+      focusMin,
+      breakMin: 5,
+      cyclesTarget: mode === 'pomodoro' ? 4 : 1,
+      timetableEndMs: timetableEndMs ?? null,
+    });
+    setQuickWheelOpen(false);
+    hapticTap('success');
+    router.navigate('/(tabs)/focus');
+  };
+
   const bottomOffset = Math.max(insets.bottom, Platform.OS === 'ios' ? 14 : 12);
   const shellBg = theme.isDark ? '#0B0B0E' : '#FFFFFF';
   const borderCol = theme.isDark ? '#23232B' : '#E4E4E7';
@@ -95,6 +128,69 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
 
   return (
     <View pointerEvents="box-none" style={[styles.outerWrap, { bottom: bottomOffset }]}>
+      {quickWheelOpen && (
+        <View
+          style={[
+            styles.quickWheel,
+            styles.floatShadow,
+            {
+              backgroundColor: shellBg,
+              borderColor: theme.borderStrong,
+            },
+          ]}
+        >
+          <View style={styles.quickWheelHead}>
+            <Text style={[styles.quickWheelTitle, { color: theme.textMuted }]}>
+              QUICK FOCUS LAUNCH
+            </Text>
+            <Pressable onPress={() => setQuickWheelOpen(false)} hitSlop={8}>
+              <X size={13} color={theme.textMuted} />
+            </Pressable>
+          </View>
+          <View style={styles.quickWheelRow}>
+            {[
+              { label: '15m Sprint', min: 15, mode: 'custom' as const },
+              { label: '25m Pomo', min: 25, mode: 'pomodoro' as const },
+              { label: '50m Deep', min: 50, mode: 'custom' as const },
+            ].map((p) => (
+              <Pressable
+                key={p.label}
+                onPress={() => launchQuickPreset(p.label, p.min, p.mode)}
+                style={[
+                  styles.quickChip,
+                  { backgroundColor: theme.surfaceAlt, borderColor: theme.border },
+                ]}
+              >
+                <Text style={[styles.quickChipTxt, { color: theme.text }]}>{p.label}</Text>
+              </Pressable>
+            ))}
+            {nextTimetableBlock ? (
+              <Pressable
+                onPress={() => {
+                  const now = new Date(nowMs);
+                  const nowMin = now.getHours() * 60 + now.getMinutes();
+                  const remMin = Math.max(5, nextTimetableBlock.e - Math.max(nowMin, nextTimetableBlock.s));
+                  const endD = new Date(nowMs);
+                  endD.setHours(Math.floor(nextTimetableBlock.e / 60), nextTimetableBlock.e % 60, 0, 0);
+                  launchQuickPreset(nextTimetableBlock.b.title, remMin, 'custom', endD.getTime());
+                }}
+                style={[styles.quickChip, { backgroundColor: theme.primary, borderColor: theme.primary }]}
+              >
+                <Text style={[styles.quickChipTxt, { color: theme.primaryText }]} numberOfLines={1}>
+                  {nextTimetableBlock.b.title}
+                </Text>
+              </Pressable>
+            ) : (
+              <Pressable
+                onPress={() => launchQuickPreset('90m Flow', 90, 'custom')}
+                style={[styles.quickChip, { backgroundColor: theme.primary, borderColor: theme.primary }]}
+              >
+                <Text style={[styles.quickChipTxt, { color: theme.primaryText }]}>90m Flow</Text>
+              </Pressable>
+            )}
+          </View>
+        </View>
+      )}
       <View style={styles.row}>
         {/* Left Navigation Island with Gliding Spring Pill (zero SVG for locked 60fps) */}
         <View
@@ -133,11 +229,19 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
                 key={route.key}
                 accessibilityLabel={label}
                 onPress={() => {
+                  if (quickWheelOpen) setQuickWheelOpen(false);
                   if (!focused) {
                     router.replace(href);
                     hapticTap('light');
                   }
                 }}
+                onLongPress={() => {
+                  if (route.name === 'focus') {
+                    hapticTap('medium');
+                    setQuickWheelOpen((v) => !v);
+                  }
+                }}
+                delayLongPress={260}
                 style={({ pressed }) => [
                   styles.tabBtn,
                   pressed && !focused && { opacity: 0.65, transform: [{ scale: 0.94 }] },
@@ -333,5 +437,44 @@ const styles = StyleSheet.create({
     width: 1,
     height: 18,
     marginHorizontal: 1,
+  },
+  quickWheel: {
+    width: '100%',
+    maxWidth: 440,
+    borderRadius: 18,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 8,
+    gap: 8,
+  },
+  quickWheelHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  quickWheelTitle: {
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 1.2,
+  },
+  quickWheelRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  quickChip: {
+    flexGrow: 1,
+    minWidth: 72,
+    height: 32,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quickChipTxt: {
+    fontSize: 11,
+    fontWeight: '800',
   },
 });

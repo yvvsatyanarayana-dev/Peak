@@ -51,7 +51,7 @@ import { Radius, Spacing } from '@/constants/theme';
 import { pickTimetableFile } from '@/services/exportService';
 import { computeRoutineAdherence } from '@/utils/timetableAnalytics';
 import { parseTimetableInput, TimetableParseResult } from '@/utils/timetableParser';
-import { addDaysKey, daysUntilDate, isTimeWithinWindow, parseHHMM, todayKey } from '@/utils/time';
+import { addDaysKey, daysUntilDate, doTimeRangesOverlap, isTimeWithinWindow, parseHHMM, todayKey } from '@/utils/time';
 
 type PlannerTab = 'today' | 'timetable' | 'tasks' | 'research' | 'progress';
 
@@ -1092,18 +1092,60 @@ export default function PlannerScreen() {
                 icon={<Plus size={14} color={theme.primaryText} />}
                 onPress={() => {
                   if (!ttTitle.trim()) return;
-                  addTimetableBlock({
+                  const sTime = ttStart.trim() || '09:00';
+                  const eTime = ttEnd.trim() || '10:00';
+                  const payload = {
                     title: ttTitle.trim(),
                     day: selectedDay,
-                    startTime: ttStart.trim() || '09:00',
-                    endTime: ttEnd.trim() || '10:00',
+                    startTime: sTime,
+                    endTime: eTime,
                     category: ttCategory,
                     autoBlock: ttAutoBlock,
                     prepMinutes: ttPrepMin > 0 ? ttPrepMin : null,
                     profileId: ttProfileId,
                     enableDnd: ttDnd,
                     soundPreset: ttSound,
-                  });
+                  };
+                  const ttConflicts = db.timetableBlocks.filter(
+                    (b) => b.day === selectedDay && doTimeRangesOverlap(sTime, eTime, b.startTime, b.endTime)
+                  );
+                  const isTodaySelected = selectedDay === new Date(nowMs).getDay();
+                  const plannerConflicts = isTodaySelected
+                    ? db.timeBlocks.filter(
+                        (b) => b.date === todayKey() && !b.done && doTimeRangesOverlap(sTime, eTime, b.startTime, b.endTime)
+                      )
+                    : [];
+                  if (ttConflicts.length > 0 || plannerConflicts.length > 0) {
+                    const first = ttConflicts[0] ?? plannerConflicts[0];
+                    const buttons: { text: string; style?: 'cancel' | 'destructive' | 'default'; onPress?: () => void }[] = [
+                      { text: 'Cancel', style: 'cancel' },
+                      {
+                        text: 'Keep Both',
+                        onPress: () => {
+                          addTimetableBlock(payload);
+                          setTtTitle('');
+                        },
+                      },
+                    ];
+                    if (ttConflicts.length > 0) {
+                      buttons.push({
+                        text: 'Replace Existing',
+                        style: 'destructive',
+                        onPress: () => {
+                          ttConflicts.forEach((c) => deleteTimetableBlock(c.id));
+                          addTimetableBlock(payload);
+                          setTtTitle('');
+                        },
+                      });
+                    }
+                    Alert.alert(
+                      'Time Overlap Detected',
+                      `"${payload.title}" (${sTime}–${eTime}) overlaps with "${first.title}" (${first.startTime}–${first.endTime}).`,
+                      buttons
+                    );
+                    return;
+                  }
+                  addTimetableBlock(payload);
                   setTtTitle('');
                 }}
                 style={{ marginTop: 10 }}

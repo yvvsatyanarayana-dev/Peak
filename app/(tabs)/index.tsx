@@ -104,9 +104,34 @@ export default function HomeScreen() {
     () => db.blockedItems.filter((i) => i.isEnabled && !i.isWhitelisted).length,
     [db.blockedItems]
   );
-  const activeHero = isQuickActive || timer.isRunning;
+  const activeTimetableInfo = useMemo(() => {
+    const now = new Date(nowMs);
+    const dow = now.getDay();
+    const curMin = now.getHours() * 60 + now.getMinutes();
+    const toMin = (hhmm: string) => {
+      const [h, m] = hhmm.split(':').map(Number);
+      return (h || 0) * 60 + (m || 0);
+    };
+    const found = db.timetableBlocks.find((b) => {
+      if (!b.autoBlock || b.day !== dow) return false;
+      const s = toMin(b.startTime);
+      const e = toMin(b.endTime);
+      return s <= e ? curMin >= s && curMin < e : curMin >= s || curMin < e;
+    });
+    if (!found) return null;
+    const eMin = toMin(found.endTime);
+    const remMin = Math.max(1, (eMin - curMin + 1440) % 1440);
+    return {
+      block: found,
+      endMs: nowMs + remMin * 60_000 - now.getSeconds() * 1000,
+    };
+  }, [db.timetableBlocks, nowMs]);
+  const activeHero = isQuickActive || timer.isRunning || !!activeTimetableInfo;
   const nextTask = useMemo(() => db.tasks.find((t) => !t.done) ?? null, [db.tasks]);
   const isMinimalHome = !!db.settings.minimalHomeMode;
+  const cardDensity = db.settings.cardDensity ?? 'standard';
+  const densityPadH = cardDensity === 'compact' ? 12 : cardDensity === 'spacious' ? 20 : Spacing.md;
+  const densityGap = cardDensity === 'compact' ? 8 : cardDensity === 'spacious' ? 16 : 12;
   const [headerTrayOpen, setHeaderTrayOpen] = React.useState(false);
 
   const orderedHomeSections = useMemo(() => {
@@ -143,7 +168,10 @@ export default function HomeScreen() {
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
       <GlassAmbientBackdrop />
       <ScrollView
-        contentContainerStyle={styles.scroll}
+        contentContainerStyle={[
+          styles.scroll,
+          { paddingHorizontal: densityPadH, gap: densityGap },
+        ]}
         showsVerticalScrollIndicator={false}
         removeClippedSubviews={Platform.OS === 'android'}
       >
@@ -239,17 +267,23 @@ export default function HomeScreen() {
             onOpenVault={() => {
               hapticTap('light');
               setHeaderTrayOpen(false);
-              router.push({ pathname: '/(tabs)/block', params: { tab: 'vault' } });
+              setTimeout(() => {
+                router.navigate({ pathname: '/(tabs)/block', params: { tab: 'vault' } });
+              }, 90);
             }}
             onOpenGuide={() => {
               hapticTap('light');
               setHeaderTrayOpen(false);
-              router.push('/guide' as never);
+              setTimeout(() => {
+                router.push('/guide' as never);
+              }, 90);
             }}
             onOpenSettings={() => {
               hapticTap('light');
               setHeaderTrayOpen(false);
-              router.push('/settings');
+              setTimeout(() => {
+                router.push('/settings');
+              }, 90);
             }}
           />
         )}
@@ -286,6 +320,8 @@ export default function HomeScreen() {
                 : 'BREAK'
               : isQuickActive
               ? 'QUICK BLOCK'
+              : activeTimetableInfo
+              ? 'TIMETABLE'
               : 'SHIELD'
           }
           clockText={
@@ -295,6 +331,8 @@ export default function HomeScreen() {
               ? formatClock(timer.remainingSec)
               : isQuickActive
               ? formatRemainingMs(db.settings.quickBlockUntil, nowMs)
+              : activeTimetableInfo
+              ? formatRemainingMs(activeTimetableInfo.endMs, nowMs)
               : formatMinutesCompact(stats.todayFocusMin)
           }
           subText={
@@ -302,6 +340,8 @@ export default function HomeScreen() {
               ? 'Rules locked until expiry'
               : timer.isRunning
               ? timer.label
+              : activeTimetableInfo
+              ? activeTimetableInfo.block.title
               : `${stats.todayDeflected} blocked today`
           }
           progress={timerProgress}
@@ -322,16 +362,59 @@ export default function HomeScreen() {
 
         {/* BENTO ROW 2: Asymmetric Bento Pair — Next Up Live Slot (1.32) + Top 1 Win (1.00) */}
         <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, alignItems: 'stretch' }}>
-          {/* Left: Live Next Up (Active/Upcoming Timetable Block or Next Task) */}
+          {/* Left: Live Next Up (Active/Upcoming Timetable + Planner Blocks or Next Task) */}
           {(() => {
             const now = new Date(nowMs);
             const curDay = now.getDay();
+            const curDateKey = todayKey(now);
             const curHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-            const todaysBlocks = db.timetableBlocks
+            type UnifiedSlot = {
+              id: string;
+              title: string;
+              startTime: string;
+              endTime: string;
+              subtitle: string;
+              autoBlock: boolean;
+              autoPomodoro: boolean;
+              isPlanner: boolean;
+            };
+            const ttSlots: UnifiedSlot[] = db.timetableBlocks
               .filter((b) => b.day === curDay && b.endTime > curHHMM)
-              .sort((a, b) => a.startTime.localeCompare(b.startTime));
-            const liveBlock = todaysBlocks.find((b) => b.startTime <= curHHMM && b.endTime > curHHMM) ?? null;
-            const nextBlock = liveBlock ?? todaysBlocks[0] ?? null;
+              .map((b) => ({
+                id: b.id,
+                title: b.title,
+                startTime: b.startTime,
+                endTime: b.endTime,
+                subtitle: b.location || b.category.toUpperCase(),
+                autoBlock: !!b.autoBlock,
+                autoPomodoro: !!b.autoPomodoro,
+                isPlanner: false,
+              }));
+            const plannerSlots: UnifiedSlot[] = db.timeBlocks
+              .filter((b) => b.date === curDateKey && !b.done && b.endTime > curHHMM)
+              .map((b) => ({
+                id: b.id,
+                title: b.title,
+                startTime: b.startTime,
+                endTime: b.endTime,
+                subtitle: 'PLANNER',
+                autoBlock: true,
+                autoPomodoro: false,
+                isPlanner: true,
+              }));
+            const allUpcoming = [...ttSlots, ...plannerSlots].sort((a, b) =>
+              a.startTime.localeCompare(b.startTime)
+            );
+            const liveMatches = allUpcoming
+              .filter((b) => b.startTime <= curHHMM && b.endTime > curHHMM)
+              .sort((a, b) => {
+                const aScore = (a.autoBlock || a.autoPomodoro ? 2 : 0) + (a.isPlanner ? 1 : 0);
+                const bScore = (b.autoBlock || b.autoPomodoro ? 2 : 0) + (b.isPlanner ? 1 : 0);
+                return bScore - aScore;
+              });
+            const liveBlock = liveMatches[0] ?? null;
+            const nextBlock = liveBlock ?? allUpcoming[0] ?? null;
+            const extraOverlapCount = liveMatches.length > 1 ? liveMatches.length - 1 : 0;
             return (
               <Card
                 flush
@@ -342,7 +425,20 @@ export default function HomeScreen() {
                 }}
               >
                 <View style={[styles.rowBetween, { marginBottom: 6 }]}>
-                  <IndexLabel index="00" label={isQuickActive ? 'QUICK BLOCK' : liveBlock ? 'NOW · CLASS' : 'NEXT UP'} />
+                  <IndexLabel
+                    index="00"
+                    label={
+                      isQuickActive
+                        ? 'QUICK BLOCK'
+                        : liveBlock
+                          ? !liveBlock.autoBlock && !liveBlock.autoPomodoro
+                            ? 'NOW · BREAK'
+                            : liveBlock.isPlanner
+                              ? 'NOW · PLAN'
+                              : 'NOW · CLASS'
+                          : 'NEXT UP'
+                    }
+                  />
                   <Text style={{ fontSize: 9.5, fontWeight: '800', color: theme.textMuted, fontVariant: ['tabular-nums'] }}>
                     {nextBlock
                       ? `${nextBlock.startTime}–${nextBlock.endTime}`
@@ -372,45 +468,97 @@ export default function HomeScreen() {
                       {isLockdown ? 'LOCKED · VIEW' : 'STOP BLOCK'}
                     </Text>
                   </Pressable>
-                ) : nextBlock ? (
-                  <View style={{ gap: 8 }}>
-                    <View>
-                      <Text numberOfLines={1} style={{ fontSize: 15, fontWeight: '900', color: theme.text }}>
-                        {nextBlock.title}
-                      </Text>
-                      <Text numberOfLines={1} style={{ fontSize: 10.5, color: theme.textMuted, marginTop: 2 }}>
-                        {nextBlock.location || nextBlock.category.toUpperCase()}
-                      </Text>
+                ) : nextBlock ? (() => {
+                  const toMin = (hhmm: string) => {
+                    const [h, m] = hhmm.split(':').map(Number);
+                    return (h || 0) * 60 + (m || 0);
+                  };
+                  const nowMin = now.getHours() * 60 + now.getMinutes();
+                  const sMin = toMin(nextBlock.startTime);
+                  const eMin = toMin(nextBlock.endTime);
+                  const remBlockMin = liveBlock
+                    ? Math.max(1, (eMin - nowMin + 1440) % 1440 || 1)
+                    : Math.max(5, (eMin - sMin + 1440) % 1440 || 25);
+                  const btnMin = remBlockMin;
+                  const isThisRunning = timer.isRunning && timer.label === nextBlock.title;
+                  const isBreakNow = !!liveBlock && !liveBlock.autoBlock && !liveBlock.autoPomodoro;
+                  return (
+                    <View style={{ gap: 8 }}>
+                      <View>
+                        <Text numberOfLines={1} style={{ fontSize: 15, fontWeight: '900', color: theme.text }}>
+                          {nextBlock.title}
+                        </Text>
+                        <Text numberOfLines={1} style={{ fontSize: 10.5, color: theme.textMuted, marginTop: 2 }}>
+                          {extraOverlapCount > 0
+                            ? `${nextBlock.subtitle} · +${extraOverlapCount} ALSO NOW`
+                            : nextBlock.subtitle}
+                        </Text>
+                      </View>
+                      {isBreakNow ? (
+                        <View
+                          style={{
+                            height: 30,
+                            borderRadius: 8,
+                            backgroundColor: theme.surfaceAlt,
+                            borderWidth: 1,
+                            borderColor: theme.border,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <Text style={{ fontSize: 10, fontWeight: '800', letterSpacing: 0.6, color: theme.textSecondary }}>
+                            BREAK · {remBlockMin}M LEFT
+                          </Text>
+                        </View>
+                      ) : (
+                      <Pressable
+                        onPress={() => {
+                          if (isThisRunning) {
+                            hapticTap('light');
+                            router.push('/(tabs)/focus');
+                            return;
+                          }
+                          hapticTap('medium');
+                          startFocusSession({
+                            label: nextBlock.title,
+                            mode: 'custom',
+                            focusMin: btnMin,
+                            breakMin: 5,
+                            cyclesTarget: 1,
+                            timetableEndMs: liveBlock
+                              ? nowMs + remBlockMin * 60_000 - now.getSeconds() * 1000
+                              : null,
+                          });
+                          router.push('/(tabs)/focus');
+                        }}
+                        style={{
+                          height: 30,
+                          borderRadius: 8,
+                          backgroundColor: isThisRunning ? theme.surfaceAlt : theme.primary,
+                          borderWidth: isThisRunning ? 1 : 0,
+                          borderColor: theme.borderStrong,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 5,
+                        }}
+                      >
+                        {!isThisRunning && <Play size={10} color={theme.primaryText} />}
+                        <Text
+                          style={{
+                            fontSize: 10,
+                            fontWeight: '900',
+                            letterSpacing: 0.6,
+                            color: isThisRunning ? theme.text : theme.primaryText,
+                          }}
+                        >
+                          {isThisRunning ? `ACTIVE · ${formatClock(timer.remainingSec)}` : `START ${btnMin}M`}
+                        </Text>
+                      </Pressable>
+                      )}
                     </View>
-                    <Pressable
-                      onPress={() => {
-                        hapticTap('medium');
-                        startFocusSession({
-                          label: nextBlock.title.slice(0, 18).toUpperCase(),
-                          mode: 'pomodoro',
-                          focusMin: 25,
-                          breakMin: 5,
-                          cyclesTarget: 2,
-                        });
-                        router.push('/(tabs)/focus');
-                      }}
-                      style={{
-                        height: 30,
-                        borderRadius: 8,
-                        backgroundColor: theme.primary,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 5,
-                      }}
-                    >
-                      <Play size={10} color={theme.primaryText} />
-                      <Text style={{ fontSize: 10, fontWeight: '900', letterSpacing: 0.6, color: theme.primaryText }}>
-                        START 25M
-                      </Text>
-                    </Pressable>
-                  </View>
-                ) : nextTask ? (
+                  );
+                })() : nextTask ? (
                   <View style={{ gap: 8 }}>
                     <Text numberOfLines={2} style={{ fontSize: 14, fontWeight: '800', color: theme.text, lineHeight: 18 }}>
                       {nextTask.title}
@@ -683,8 +831,10 @@ export default function HomeScreen() {
         )}
 
         {(() => {
-          const sections: Record<string, React.ReactNode> = {
-            summary: (
+          const renderSection = (id: string): React.ReactNode => {
+            switch (id) {
+              case 'summary':
+                return (
               <MotionView key="summary" delay={40} distance={8}>
         <Card
           flush
@@ -714,8 +864,9 @@ export default function HomeScreen() {
           </View>
         </Card>
         </MotionView>
-            ),
-            wallet: (
+                );
+              case 'wallet':
+                return (
               <View key="wallet">
               <MotionView delay={65} distance={8}>
         {(() => {
@@ -864,8 +1015,9 @@ export default function HomeScreen() {
           </Card>
         )}
               </View>
-            ),
-            trend: (
+                );
+              case 'trend':
+                return (
               <View key="trend" style={[styles.bentoRow, { marginTop: 8 }]}>
           <Card
             style={{ flex: 1.38, justifyContent: 'space-between', minHeight: 112, padding: 15 }}
@@ -906,8 +1058,9 @@ export default function HomeScreen() {
             </View>
           </Card>
         </View>
-            ),
-            actions: (
+                );
+              case 'actions':
+                return (
               <Card key="actions" flush style={{ marginTop: 8, flexDirection: 'row', alignItems: 'stretch' }}>
           <Pressable
             onPress={() => router.push('/(tabs)/focus')}
@@ -979,10 +1132,13 @@ export default function HomeScreen() {
             </View>
           </Pressable>
         </Card>
-            ),
-            time: <TimeLeftCard key="time" />,
-            matrix: <LiveRuleMatrix key="matrix" />,
-            hubs: (
+                );
+              case 'time':
+                return <TimeLeftCard key="time" />;
+              case 'matrix':
+                return <LiveRuleMatrix key="matrix" />;
+              case 'hubs':
+                return (
               <MotionView key="hubs" delay={115} distance={8}>
         <View style={[styles.bentoRow, { marginTop: 8 }]}>
           <Card
@@ -1050,8 +1206,9 @@ export default function HomeScreen() {
         </Card>
         {captureOpen && <QuickCaptureModal visible={captureOpen} onClose={() => setCaptureOpen(false)} />}
         </MotionView>
-            ),
-            feed: (
+                );
+              case 'feed':
+                return (
               <View key="feed">
         {examCountdown && (
           <Card
@@ -1089,13 +1246,16 @@ export default function HomeScreen() {
           <FocusDuelTicket />
         </View>
               </View>
-            ),
+                );
+              default:
+                return null;
+            }
           };
 
           if (isMinimalHome) {
             return (
               <View style={{ gap: 8, marginTop: 2 }}>
-                {sections.actions}
+                {renderSection('actions')}
                 <Card
                   style={{ justifyContent: 'space-between', minHeight: 96, padding: 15, marginTop: 2 }}
                   onPress={() => {
@@ -1141,7 +1301,7 @@ export default function HomeScreen() {
 
           return orderedHomeSections
             .filter((id) => !hiddenHomeSet.has(id))
-            .map((id) => sections[id]);
+            .map((id) => renderSection(id));
         })()}
 
         {/* BENTO ROW 7: Telemetry Strip */}

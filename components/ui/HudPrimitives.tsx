@@ -107,22 +107,59 @@ export const IndexLabel: React.FC<IndexLabelProps> = React.memo(function IndexLa
  * Architectural monochrome dot-matrix backdrop for hero Bento modules.
  * Lightweight vector pattern (zero blur, zero images).
  */
-export const DotGridBackdrop: React.FC<{ inverted?: boolean; spacing?: number; opacity?: number }> = React.memo(function DotGridBackdrop({
+export const DotGridBackdrop: React.FC<{
+  inverted?: boolean;
+  spacing?: number;
+  opacity?: number;
+  breathing?: boolean;
+}> = React.memo(function DotGridBackdrop({
   inverted = false,
   spacing = 14,
   opacity = 1,
+  breathing = false,
 }) {
   const { theme } = useFocusLock();
+  const [pulse] = useState(() => new Animated.Value(1));
+
+  useEffect(() => {
+    if (!breathing) {
+      pulse.setValue(1);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, {
+          toValue: 0.48,
+          duration: 1800,
+          useNativeDriver: Platform.OS !== 'web',
+        }),
+        Animated.timing(pulse, {
+          toValue: 1,
+          duration: 1800,
+          useNativeDriver: Platform.OS !== 'web',
+        }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [breathing, pulse]);
+
   const dotColor = inverted
     ? theme.isDark
       ? 'rgba(0,0,0,0.09)'
-      : 'rgba(255,255,255,0.10)'
+      : 'rgba(255,255,255,0.12)'
     : theme.isDark
     ? 'rgba(255,255,255,0.065)'
     : 'rgba(9,9,11,0.065)';
 
   return (
-    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity }]}>
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        StyleSheet.absoluteFill,
+        { opacity: breathing ? Animated.multiply(pulse, opacity) : opacity },
+      ]}
+    >
       <Svg width="100%" height="100%">
         <Defs>
           <Pattern
@@ -140,7 +177,7 @@ export const DotGridBackdrop: React.FC<{ inverted?: boolean; spacing?: number; o
           fill={`url(#${inverted ? 'dotInv' : 'dotBase'})`}
         />
       </Svg>
-    </View>
+    </Animated.View>
   );
 });
 

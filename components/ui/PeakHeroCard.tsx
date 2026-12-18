@@ -65,7 +65,12 @@ export const PeakHeroCard: React.FC<PeakHeroCardProps> = React.memo(function Pea
         borderColor={isLockdown ? theme.danger : undefined}
         onPress={onPressGoal}
       >
-      <DotGridBackdrop inverted={inv} spacing={14} opacity={0.85} />
+      <DotGridBackdrop
+        inverted={inv}
+        spacing={14}
+        opacity={activeHero ? 0.95 : 0.85}
+        breathing={activeHero && !isLockdown}
+      />
       <SpecularSweep inverted={inv} />
 
       {/* Main Content */}

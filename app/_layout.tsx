@@ -6,6 +6,10 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { FocusLockProvider, useFocusLock } from '@/context/FocusLockContext';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { SessionCelebrationBanner } from '@/components/ui/SessionCelebrationBanner';
+import { PeakDialogHost } from '@/components/ui/PeakDialogHost';
+import { installThemedAlertOverride } from '@/utils/peakAlert';
+
+installThemedAlertOverride();
 
 const RootNavigator: React.FC = () => {
   const { hydrated, theme, db, celebration } = useFocusLock();
@@ -57,6 +61,7 @@ const RootNavigator: React.FC = () => {
         <Stack.Screen name="settings" options={{ presentation: 'modal' }} />
       </Stack>
       {celebration && <SessionCelebrationBanner />}
+      <PeakDialogHost />
     </>
   );
 };

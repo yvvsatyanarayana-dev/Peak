@@ -41,7 +41,7 @@ import { BentoSegmentedTabs } from '@/components/ui/BentoSegmentedTabs';
 import { predictOptimalSession } from '@/utils/flowIntelligence';
 import { FOCUS_SOUND_OPTIONS, soundEngine } from '@/services/soundEngine';
 import { Radius, Spacing } from '@/constants/theme';
-import { formatClock, todayKey } from '@/utils/time';
+import { doTimeRangesOverlap, formatClock, todayKey } from '@/utils/time';
 
 type FocusSubTab = 'timer' | 'tasks' | 'planner';
 
@@ -1113,15 +1113,39 @@ export default function FocusTabScreen() {
                   compact
                   onPress={() => {
                     if (!blockTitle.trim()) return;
-                    addTimeBlock({
-                      date: today,
-                      startTime: blockStart || '09:00',
-                      endTime: blockEnd || '10:00',
-                      title: blockTitle.trim(),
-                      profileId: null,
-                      color: theme.primary,
-                    });
-                    setBlockTitle('');
+                    const sTime = blockStart.trim() || '09:00';
+                    const eTime = blockEnd.trim() || '10:00';
+                    const commitPlan = () => {
+                      addTimeBlock({
+                        date: today,
+                        startTime: sTime,
+                        endTime: eTime,
+                        title: blockTitle.trim(),
+                        profileId: null,
+                        color: theme.primary,
+                      });
+                      setBlockTitle('');
+                    };
+                    const plannerHit = todayBlocks.find(
+                      (b) => !b.done && doTimeRangesOverlap(sTime, eTime, b.startTime, b.endTime)
+                    );
+                    const curDow = new Date().getDay();
+                    const ttHit = db.timetableBlocks.find(
+                      (b) => b.day === curDow && doTimeRangesOverlap(sTime, eTime, b.startTime, b.endTime)
+                    );
+                    const hit = plannerHit ?? ttHit;
+                    if (hit) {
+                      Alert.alert(
+                        'Time Overlap Detected',
+                        `"${blockTitle.trim()}" (${sTime}–${eTime}) overlaps with "${hit.title}" (${hit.startTime}–${hit.endTime}).`,
+                        [
+                          { text: 'Cancel', style: 'cancel' },
+                          { text: 'Add Anyway', onPress: commitPlan },
+                        ]
+                      );
+                      return;
+                    }
+                    commitPlan();
                   }}
                 />
               </View>
