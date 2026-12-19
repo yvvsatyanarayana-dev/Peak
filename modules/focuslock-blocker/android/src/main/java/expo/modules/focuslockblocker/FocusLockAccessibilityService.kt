@@ -71,11 +71,6 @@ class FocusLockAccessibilityService : AccessibilityService() {
     limitWatchdogHandler.postDelayed(task, delayMs)
   }
 
-  override fun onDestroy() {
-    cancelLimitWatchdog()
-    super.onDestroy()
-  }
-
   private val browserUrlBarMap = mapOf(
     "com.android.chrome" to "com.android.chrome:id/url_bar",
     "org.mozilla.firefox" to "org.mozilla.firefox:id/mozac_browser_toolbar_url_view",
@@ -526,6 +521,7 @@ class FocusLockAccessibilityService : AccessibilityService() {
   }
 
   override fun onDestroy() {
+    cancelLimitWatchdog()
     FocusLockOverlayManager.hide(this)
     FocusLockOverlayManager.hideTempCountdown(this)
     FocusLockOverlayManager.setDimVeil(this, 0f)
