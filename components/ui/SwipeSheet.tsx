@@ -24,7 +24,8 @@ interface SwipeSheetProps {
 }
 
 function createSheetResponder(
-  captureOnStart: boolean,
+  captureMove: boolean,
+  minDy: number,
   translateY: { value: number },
   onCloseRef: React.MutableRefObject<() => void>
 ) {
@@ -32,18 +33,18 @@ function createSheetResponder(
     onCloseRef.current();
   };
   return PanResponder.create({
-    onStartShouldSetPanResponder: () => captureOnStart,
-    onStartShouldSetPanResponderCapture: () => captureOnStart,
+    onStartShouldSetPanResponder: () => false,
+    onStartShouldSetPanResponderCapture: () => false,
     onMoveShouldSetPanResponder: (_, g) =>
-      g.dy > 3 && Math.abs(g.dy) > Math.abs(g.dx) * 1.15,
+      g.dy > minDy && Math.abs(g.dy) > Math.abs(g.dx) * 1.2,
     onMoveShouldSetPanResponderCapture: (_, g) =>
-      g.dy > 3 && Math.abs(g.dy) > Math.abs(g.dx) * 1.15,
+      captureMove && g.dy > minDy && Math.abs(g.dy) > Math.abs(g.dx) * 1.2,
     onPanResponderTerminationRequest: () => false,
     onPanResponderMove: (_, g) => {
       translateY.value = g.dy > 0 ? g.dy : 0;
     },
     onPanResponderRelease: (_, g) => {
-      if (g.dy > 72 || g.vy > 0.55) {
+      if (g.dy > 68 || g.vy > 0.5) {
         translateY.value = withTiming(420, { duration: 150 }, (finished) => {
           if (finished) runOnJS(finishClose)();
         });
@@ -80,31 +81,47 @@ export const SwipeSheet: React.FC<SwipeSheetProps> = React.memo(function SwipeSh
     opacity: interpolate(translateY.value, [0, 320], [1, 0.35], 'clamp'),
   }));
 
-  const handlePan = useMemo(() => createSheetResponder(true, translateY, onCloseRef), [translateY]);
-  const bodyPan = useMemo(() => createSheetResponder(false, translateY, onCloseRef), [translateY]);
+  // Top header/handle zone captures downward swipes even over ScrollViews or header text,
+  // while leaving taps (e.g. close 'X' button) completely untouched.
+  const handlePan = useMemo(
+    () => createSheetResponder(true, 4, translateY, onCloseRef),
+    [translateY]
+  );
+  // Body zone only handles downward swipes not claimed by inner ScrollView/FlatList.
+  const bodyPan = useMemo(
+    () => createSheetResponder(false, 8, translateY, onCloseRef),
+    [translateY]
+  );
 
   return (
-    <Animated.View
-      renderToHardwareTextureAndroid
-      style={[sheetAnimStyle, style]}
-      {...bodyPan.panHandlers}
-    >
-      {showHandle && (
-        <View style={styles.handleWrap} {...handlePan.panHandlers}>
+    <Animated.View renderToHardwareTextureAndroid style={[sheetAnimStyle, style]}>
+      <View style={styles.innerWrap} {...bodyPan.panHandlers}>
+        {showHandle ? (
+          <View style={styles.handleWrap} {...handlePan.panHandlers}>
+            <View
+              style={[
+                styles.handle,
+                { backgroundColor: theme.borderStrong },
+              ]}
+            />
+          </View>
+        ) : (
           <View
-            style={[
-              styles.handle,
-              { backgroundColor: theme.borderStrong },
-            ]}
+            pointerEvents="box-none"
+            style={styles.hiddenHeaderDragZone}
+            {...handlePan.panHandlers}
           />
-        </View>
-      )}
-      {children}
+        )}
+        {children}
+      </View>
     </Animated.View>
   );
 });
 
 const styles = StyleSheet.create({
+  innerWrap: {
+    position: 'relative',
+  },
   handleWrap: {
     alignItems: 'center',
     paddingTop: 10,
@@ -114,5 +131,13 @@ const styles = StyleSheet.create({
     width: 42,
     height: 4.5,
     borderRadius: 3,
+  },
+  hiddenHeaderDragZone: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 52,
+    zIndex: 20,
   },
 });

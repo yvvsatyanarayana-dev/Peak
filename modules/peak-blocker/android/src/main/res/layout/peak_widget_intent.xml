@@ -60,12 +60,13 @@
     android:ellipsize="end"
     android:layout_marginTop="7dp" />
 
-  <View
+  <ImageView
     android:layout_width="match_parent"
     android:layout_height="1dp"
     android:layout_marginTop="8dp"
     android:layout_marginBottom="6dp"
-    android:background="#1E1E26" />
+    android:background="#1E1E26"
+    android:contentDescription="@null" />
 
   <TextView
     android:id="@+id/intent_meta"

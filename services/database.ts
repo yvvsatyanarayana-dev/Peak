@@ -165,6 +165,7 @@ export function createDefaultSettings(): SettingsRecord {
     dailyIntentDate: null,
     streakRecoveryActive: false,
     streakRecoveryBest: 0,
+    minimalHomeMode: true,
   };
 }
 

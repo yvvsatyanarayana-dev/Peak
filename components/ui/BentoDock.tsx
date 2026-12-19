@@ -4,19 +4,21 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
   BarChart3,
-  BellOff,
   CalendarClock,
   Home,
   Lock,
+  Moon,
   Search,
   ShieldBan,
-  ShieldCheck,
+  Sparkles,
   Square,
   Timer,
+  Volume2,
   X,
   Zap,
 } from 'lucide-react-native';
 import { usePeak } from '@/context/PeakContext';
+import { PeakNative } from '@/modules/peak-blocker/src';
 import { QuickSearchModal } from '@/components/ui/QuickSearchModal';
 import { FocusProofModal } from '@/components/ui/FocusProofModal';
 import { parseHHMM } from '@/utils/time';
@@ -58,7 +60,7 @@ const NAV_PAD = 5;
 export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock({ state }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { theme, db, timer, nowMs, startFocusSession, startQuickBlock, stopQuickBlock, hapticTap } = usePeak();
+  const { theme, db, timer, nowMs, soundPreset, setSoundPreset, updateSettings, startFocusSession, startQuickBlock, stopQuickBlock, hapticTap } = usePeak();
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchMounted, setSearchMounted] = useState(false);
   const [quickWheelOpen, setQuickWheelOpen] = useState(false);
@@ -155,16 +157,23 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
             {[
               {
                 id: 'focus',
-                label: '25m Focus',
+                label: timer.isRunning ? `${Math.max(1, Math.ceil(timer.remainingSec / 60))}m Live` : '25m Focus',
                 Icon: Timer,
                 primary: true,
-                onPress: () => launchQuickPreset('25m Focus', 25, 'pomodoro'),
+                onPress: () => {
+                  if (timer.isRunning) {
+                    setArcOpen(false);
+                    router.navigate('/(tabs)/focus');
+                    return;
+                  }
+                  launchQuickPreset('25m Focus', 25, 'pomodoro');
+                },
               },
               {
                 id: 'lock',
                 label: isQuickActive ? 'Stop Shield' : 'Lock 30m',
                 Icon: Lock,
-                primary: false,
+                primary: isQuickActive,
                 onPress: () => {
                   setArcOpen(false);
                   if (isLockdown) {
@@ -177,19 +186,31 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
                 },
               },
               {
-                id: 'proof',
-                label: 'Proof QR',
-                Icon: ShieldCheck,
-                primary: false,
+                id: 'lofi',
+                label: soundPreset !== 'off' ? 'Lo-Fi ON' : 'Lo-Fi Audio',
+                Icon: Volume2,
+                primary: soundPreset !== 'off',
                 onPress: () => {
-                  setArcOpen(false);
+                  const next = soundPreset === 'off' ? 'lofi' : 'off';
+                  setSoundPreset(next);
                   hapticTap('light');
-                  setProofOpen(true);
+                },
+              },
+              {
+                id: 'dnd',
+                label: db.settings.autoDndEnabled ? 'DND ON' : 'Auto DND',
+                Icon: Moon,
+                primary: !!db.settings.autoDndEnabled,
+                onPress: () => {
+                  const next = !db.settings.autoDndEnabled;
+                  updateSettings({ autoDndEnabled: next });
+                  PeakNative.setDndEnabled(next);
+                  hapticTap('light');
                 },
               },
               {
                 id: 'planner',
-                label: 'Planner',
+                label: 'Study Hub',
                 Icon: CalendarClock,
                 primary: false,
                 onPress: () => {
@@ -199,25 +220,14 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
                 },
               },
               {
-                id: 'rules',
-                label: 'Rules',
-                Icon: ShieldBan,
+                id: 'pro',
+                label: 'Pro Suite',
+                Icon: Sparkles,
                 primary: false,
                 onPress: () => {
                   setArcOpen(false);
                   hapticTap('light');
-                  router.navigate('/(tabs)/rules');
-                },
-              },
-              {
-                id: 'vault',
-                label: 'Vault',
-                Icon: BellOff,
-                primary: false,
-                onPress: () => {
-                  setArcOpen(false);
-                  hapticTap('light');
-                  router.navigate({ pathname: '/(tabs)/block', params: { tab: 'vault' } });
+                  router.push('/pro-hub');
                 },
               },
             ].map((node, i) => {
