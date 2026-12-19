@@ -802,6 +802,16 @@ export default function SettingsScreen() {
               <Text style={{ fontSize: 11.5, color: theme.textSecondary, lineHeight: 16 }}>
                 Add the Peak Focus tile to your Android Quick Settings shade or pin live Bento widgets to your home screen.
               </Text>
+              <ToggleRow
+                title="Floating Study Pill (Over Apps)"
+                subtitle="Show live timer pill on top of allowed study apps on Android"
+                value={db.settings.floatingStudyPillEnabled !== false}
+                onToggle={(v) => {
+                  updateSettings({ floatingStudyPillEnabled: v });
+                  if (!v) PeakNative.hideStudyPill();
+                  hapticTap('light');
+                }}
+              />
               <Button
                 title="Immortal Shield Forensic Monitor"
                 variant="secondary"

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { PanResponder, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AppState, PanResponder, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { Moon, Sprout, Trees } from 'lucide-react-native';
 import { usePeak, useFocusStats } from '@/context/PeakContext';
@@ -19,15 +19,17 @@ export const OneiricJournalCard: React.FC = React.memo(function OneiricJournalCa
   const [seedDraft, setSeedDraft] = useState(seed?.title || '');
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
 
-  // Gyro/Accelerometer 2.5D parallax on native (10Hz, auto-cleaned on unmount)
+  // Gyro/Accelerometer 2.5D parallax on native (foreground-only for battery savings)
   useEffect(() => {
     if (Platform.OS === 'web') return;
     let sub: { remove: () => void } | null = null;
-    (async () => {
+    let mounted = true;
+    const attach = async () => {
+      if (sub || !mounted) return;
       try {
         const Sensors = await import('expo-sensors');
         const avail = await Sensors.Accelerometer.isAvailableAsync();
-        if (!avail) return;
+        if (!avail || !mounted || sub) return;
         Sensors.Accelerometer.setUpdateInterval(120);
         sub = Sensors.Accelerometer.addListener(({ x, y }) => {
           setTilt({
@@ -38,9 +40,20 @@ export const OneiricJournalCard: React.FC = React.memo(function OneiricJournalCa
       } catch {
         // sensor unavailable
       }
-    })();
-    return () => {
+    };
+    const detach = () => {
       sub?.remove();
+      sub = null;
+    };
+    if (AppState.currentState === 'active') attach();
+    const appSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') attach();
+      else detach();
+    });
+    return () => {
+      mounted = false;
+      appSub.remove();
+      detach();
     };
   }, []);
 
@@ -111,7 +124,7 @@ export const OneiricJournalCard: React.FC = React.memo(function OneiricJournalCa
   return (
     <Card flush style={{ padding: 14, gap: 10 }}>
       <View style={styles.topRow}>
-        <IndexLabel index="DREAM" label="ONEIRIC FOCUS JOURNAL" />
+        <IndexLabel index="JOURNAL" label="SLEEP & FOCUS JOURNAL" />
         <Text style={[styles.badgeTxt, { color: stormy ? theme.amber : theme.emerald }]}>
           {stormy ? 'WINDY · HIGH URGES' : 'CLEAR · CALM'}
         </Text>

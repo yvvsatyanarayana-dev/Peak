@@ -68,7 +68,10 @@ class PeakBlockerModule : Module() {
           Uri.parse("package:${ctx.packageName}")
         )
         "notificationListener" -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-        "battery" -> Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        "battery" -> Intent(
+          Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+          Uri.parse("package:${ctx.packageName}")
+        )
         "dnd" -> Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
         "deviceAdmin" -> Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
           putExtra(
@@ -345,10 +348,10 @@ class PeakBlockerModule : Module() {
           val sbm = ctx.getSystemService(StatusBarManager::class.java)
           if (sbm != null) {
             val comp = ComponentName(ctx, PeakQuickTileService::class.java)
-            val icon = Icon.createWithResource(ctx, ctx.applicationInfo.icon)
+            val icon = Icon.createWithResource(ctx, R.drawable.peak_qs_tile_icon)
             sbm.requestAddTileService(
               comp,
-              "Peak Focus",
+              "Peak",
               icon,
               ctx.mainExecutor
             ) {}

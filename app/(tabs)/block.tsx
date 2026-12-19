@@ -149,6 +149,7 @@ export default function BlockScreen() {
   const [searchQuery, setSearchQuery] = useState('');
   const [appFilter, setAppFilter] = useState<'all' | 'active' | 'limited' | 'full'>('all');
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const addScrollTopRef = React.useRef(true);
   const [appName, setAppName] = useState('');
   const [appPackage, setAppPackage] = useState('');
   const [dailyLimit, setDailyLimit] = useState('30');
@@ -1441,14 +1442,21 @@ export default function BlockScreen() {
       <Modal visible animationType="slide" transparent onRequestClose={() => setAddModalOpen(false)}>
         <View style={styles.modalBackdrop}>
           <Pressable style={StyleSheet.absoluteFill} onPress={() => setAddModalOpen(false)} />
-          <SwipeSheet onClose={() => setAddModalOpen(false)} showHandle={false}>
+          <SwipeSheet onClose={() => setAddModalOpen(false)} showHandle={false} isScrolledToTopRef={addScrollTopRef}>
           <View style={[styles.modalSheet, { backgroundColor: theme.bgElevated, borderColor: theme.border, paddingTop: 10 }]}>
             <View style={{ alignItems: 'center', marginBottom: 10 }}>
               <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: theme.borderStrong }} />
             </View>
             <Text style={[styles.modalTitle, { color: theme.text }]}>Add App to Block List</Text>
 
-            <ScrollView style={{ maxHeight: 460 }} showsVerticalScrollIndicator={false}>
+            <ScrollView
+              style={{ maxHeight: 460 }}
+              showsVerticalScrollIndicator={false}
+              scrollEventThrottle={16}
+              onScroll={(e) => {
+                addScrollTopRef.current = e.nativeEvent.contentOffset.y <= 2;
+              }}
+            >
               <Text style={[styles.inputLabel, { color: theme.textSecondary, marginTop: 12 }]}>
                 Quick-pick Android package template
               </Text>

@@ -111,10 +111,10 @@ export const CircadianChronosphere: React.FC<CircadianChronosphereProps> = React
       <Card flush style={{ padding: 14, gap: 10 }}>
         <DotGridBackdrop spacing={14} opacity={0.35} />
         <View style={styles.topRow}>
-          <IndexLabel index="24H" label="CIRCADIAN CHRONOSPHERE" />
+          <IndexLabel index="24H" label="DAILY ENERGY CLOCK" />
           <View style={[styles.peakPill, { backgroundColor: theme.primarySoft, borderColor: theme.primary }]}>
             <Text style={[styles.peakBadge, { color: theme.primary }]}>
-              PEAK {fmtHourShort(profile.peakStartHour)}–{fmtHourShort(profile.peakEndHour)}
+              BEST {fmtHourShort(profile.peakStartHour)}–{fmtHourShort(profile.peakEndHour)}
             </Text>
           </View>
         </View>
@@ -244,7 +244,7 @@ export const CircadianChronosphere: React.FC<CircadianChronosphereProps> = React
               {dayBlocks.length} BLK
             </Text>
             <Text style={[styles.centerSub, { color: theme.primary }]}>
-              {pickedBlock ? pickedBlock.startTime : `${fmtHourShort(profile.peakStartHour)} PEAK`}
+              {pickedBlock ? pickedBlock.startTime : `${fmtHourShort(profile.peakStartHour)} BEST`}
             </Text>
           </View>
         </View>

@@ -21,31 +21,37 @@ interface SwipeSheetProps {
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   showHandle?: boolean;
+  isScrolledToTopRef?: React.MutableRefObject<boolean>;
 }
 
 function createSheetResponder(
-  captureMove: boolean,
+  captureOnStart: boolean,
   minDy: number,
   translateY: { value: number },
-  onCloseRef: React.MutableRefObject<() => void>
+  onCloseRef: React.MutableRefObject<() => void>,
+  canCaptureRef?: React.MutableRefObject<boolean>
 ) {
   const finishClose = () => {
     onCloseRef.current();
   };
   return PanResponder.create({
-    onStartShouldSetPanResponder: () => false,
-    onStartShouldSetPanResponderCapture: () => false,
+    onStartShouldSetPanResponder: () => captureOnStart,
+    onStartShouldSetPanResponderCapture: () => captureOnStart,
     onMoveShouldSetPanResponder: (_, g) =>
-      g.dy > minDy && Math.abs(g.dy) > Math.abs(g.dx) * 1.2,
+      (canCaptureRef ? canCaptureRef.current : true) &&
+      g.dy > minDy &&
+      Math.abs(g.dy) > Math.abs(g.dx) * 1.2,
     onMoveShouldSetPanResponderCapture: (_, g) =>
-      captureMove && g.dy > minDy && Math.abs(g.dy) > Math.abs(g.dx) * 1.2,
+      (canCaptureRef ? canCaptureRef.current : true) &&
+      g.dy > minDy &&
+      Math.abs(g.dy) > Math.abs(g.dx) * 1.2,
     onPanResponderTerminationRequest: () => false,
     onPanResponderMove: (_, g) => {
       translateY.value = g.dy > 0 ? g.dy : 0;
     },
     onPanResponderRelease: (_, g) => {
-      if (g.dy > 68 || g.vy > 0.5) {
-        translateY.value = withTiming(420, { duration: 150 }, (finished) => {
+      if (g.dy > 64 || g.vy > 0.48) {
+        translateY.value = withTiming(440, { duration: 150 }, (finished) => {
           if (finished) runOnJS(finishClose)();
         });
       } else {
@@ -63,10 +69,13 @@ export const SwipeSheet: React.FC<SwipeSheetProps> = React.memo(function SwipeSh
   children,
   style,
   showHandle = true,
+  isScrolledToTopRef,
 }) {
   const { theme } = usePeak();
   const translateY = useSharedValue(0);
   const onCloseRef = useRef(onClose);
+  const defaultTopRef = useRef(true);
+  const activeTopRef = isScrolledToTopRef ?? defaultTopRef;
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -81,16 +90,15 @@ export const SwipeSheet: React.FC<SwipeSheetProps> = React.memo(function SwipeSh
     opacity: interpolate(translateY.value, [0, 320], [1, 0.35], 'clamp'),
   }));
 
-  // Top header/handle zone captures downward swipes even over ScrollViews or header text,
-  // while leaving taps (e.g. close 'X' button) completely untouched.
+  // Dedicated top handle responder: always claims touch on the handle strip
   const handlePan = useMemo(
-    () => createSheetResponder(true, 4, translateY, onCloseRef),
+    () => createSheetResponder(true, 3, translateY, onCloseRef),
     [translateY]
   );
-  // Body zone only handles downward swipes not claimed by inner ScrollView/FlatList.
+  // Body responder: captures downward swipes when there's no ScrollView or ScrollView is at top (y <= 2)
   const bodyPan = useMemo(
-    () => createSheetResponder(false, 8, translateY, onCloseRef),
-    [translateY]
+    () => createSheetResponder(false, 6, translateY, onCloseRef, activeTopRef),
+    [translateY, activeTopRef]
   );
 
   return (
@@ -107,7 +115,6 @@ export const SwipeSheet: React.FC<SwipeSheetProps> = React.memo(function SwipeSh
           </View>
         ) : (
           <View
-            pointerEvents="box-none"
             style={styles.hiddenHeaderDragZone}
             {...handlePan.panHandlers}
           />
@@ -135,9 +142,9 @@ const styles = StyleSheet.create({
   hiddenHeaderDragZone: {
     position: 'absolute',
     top: 0,
-    left: 0,
-    right: 0,
-    height: 52,
+    left: 24,
+    right: 52,
+    height: 36,
     zIndex: 20,
   },
 });

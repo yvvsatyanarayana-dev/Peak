@@ -101,9 +101,9 @@ export const HolographicReplayCard: React.FC = React.memo(function HolographicRe
   if (!archive || !frame) {
     return (
       <Card flush style={{ padding: 14, gap: 8 }}>
-        <IndexLabel index="4D" label="HOLOGRAPHIC FOCUS REPLAY" />
+        <IndexLabel index="REPLAY" label="SESSION REPLAY" />
         <Text style={{ fontSize: 12, color: theme.textMuted }}>
-          Complete a focus session to record your first 4D holographic spacetime replay.
+          Complete a focus session to view your interactive session replay.
         </Text>
       </Card>
     );
@@ -126,11 +126,11 @@ export const HolographicReplayCard: React.FC = React.memo(function HolographicRe
       <View style={styles.topRow}>
         <View style={styles.left}>
           <Sparkles size={13} color={holoColor} />
-          <IndexLabel index="4D" label="HOLOGRAPHIC REPLAY" />
+          <IndexLabel index="REPLAY" label="SESSION REPLAY" />
         </View>
         <View style={[styles.scorePill, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
           <Text style={[styles.scoreTxt, { color: holoColor }]}>
-            {counterfactual ? archive.counterfactual.projectedScore : archive.flowScore}% FLOW · {(archive.compressedSizeBytes / 1024).toFixed(1)}KB
+            {counterfactual ? archive.counterfactual.projectedScore : archive.flowScore}% FOCUS
           </Text>
         </View>
       </View>
@@ -237,10 +237,10 @@ export const HolographicReplayCard: React.FC = React.memo(function HolographicRe
             {frame.eventKind.toUpperCase()} · {Math.round(effectiveFlow * 100)}%
           </Text>
           <Text style={[styles.holoLabel, { color: theme.text }]} numberOfLines={1}>
-            {counterfactual && frame.eventKind === 'urge' ? 'Urge Resisted (Counterfactual)' : frame.label}
+            {counterfactual && frame.eventKind === 'urge' ? 'If You Stayed Focused' : frame.label}
           </Text>
           <Text style={[styles.holoBio, { color: theme.textMuted }]}>
-            HR {frame.hrBpm} BPM · Entropy {Math.round(effectiveEntropy * 100)}%
+            HR {frame.hrBpm} BPM · Distraction {Math.round(effectiveEntropy * 100)}%
           </Text>
         </View>
       </View>
@@ -334,8 +334,8 @@ export const HolographicReplayCard: React.FC = React.memo(function HolographicRe
             ]}
           >
             {counterfactual && archive.counterfactual.hasTrigger
-              ? `+${archive.counterfactual.gainMin}m WHAT-IF`
-              : 'WHAT-IF'}
+              ? `+${archive.counterfactual.gainMin}m IF FOCUSED`
+              : 'COMPARE'}
           </Text>
         </Pressable>
       </View>

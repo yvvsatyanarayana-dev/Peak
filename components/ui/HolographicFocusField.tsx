@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AppState,
   Modal,
   Platform,
   Pressable,
@@ -128,26 +129,39 @@ export const HolographicFocusField: React.FC = React.memo(function HolographicFo
     return theme.primary;
   }, [timer.isPaused, timer.phase, focusDepthPct, theme.danger, theme.emerald, theme.cyan, theme.primary]);
 
-  // 1. Accelerometer / Tilt Sensor Fusion at 60fps
+  // 1. Accelerometer / Tilt Sensor Fusion (foreground-only for battery savings)
   useEffect(() => {
     if (Platform.OS === 'web') return;
     let sub: { remove: () => void } | null = null;
-    let active = true;
-    import('expo-sensors')
-      .then((m) => {
-        if (!active || !m.Accelerometer) return;
-        m.Accelerometer.setUpdateInterval(33);
-        sub = m.Accelerometer.addListener((data) => {
-          const clampedX = Math.max(-1, Math.min(1, data.x));
-          const clampedY = Math.max(-1, Math.min(1, data.y));
-          tiltX.value = withSpring(clampedX, { damping: 18, stiffness: 140 });
-          tiltY.value = withSpring(clampedY, { damping: 18, stiffness: 140 });
-        });
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
+    let mounted = true;
+    const attach = () => {
+      if (sub || !mounted) return;
+      import('expo-sensors')
+        .then((m) => {
+          if (!mounted || sub || !m.Accelerometer) return;
+          m.Accelerometer.setUpdateInterval(50);
+          sub = m.Accelerometer.addListener((data) => {
+            const clampedX = Math.max(-1, Math.min(1, data.x));
+            const clampedY = Math.max(-1, Math.min(1, data.y));
+            tiltX.value = withSpring(clampedX, { damping: 18, stiffness: 140 });
+            tiltY.value = withSpring(clampedY, { damping: 18, stiffness: 140 });
+          });
+        })
+        .catch(() => {});
+    };
+    const detach = () => {
       sub?.remove();
+      sub = null;
+    };
+    if (AppState.currentState === 'active') attach();
+    const appSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') attach();
+      else detach();
+    });
+    return () => {
+      mounted = false;
+      appSub.remove();
+      detach();
     };
   }, [tiltX, tiltY]);
 
@@ -266,7 +280,7 @@ export const HolographicFocusField: React.FC = React.memo(function HolographicFo
             ]}
           >
             <Text style={[styles.coreDepth, { color: fieldColor }]}>
-              {timer.isPaused ? 'ENTROPY' : `${focusDepthPct}% FLOW`}
+              {timer.isPaused ? 'PAUSED' : `${focusDepthPct}% FOCUS`}
             </Text>
             <Text style={[styles.coreClock, { color: theme.text }]}>
               {timer.isRunning ? formatClock(timer.remainingSec) : 'READY'}
@@ -287,7 +301,7 @@ export const HolographicFocusField: React.FC = React.memo(function HolographicFo
         <View style={styles.topRow}>
           <View style={styles.left}>
             <Sparkles size={13} color={fieldColor} />
-            <IndexLabel index="3D" label="HOLOGRAPHIC FOCUS FIELD" />
+            <IndexLabel index="ZEN" label="BREATHING FOCUS ORB" />
           </View>
           <Pressable
             onPress={() => {
@@ -339,7 +353,7 @@ export const HolographicFocusField: React.FC = React.memo(function HolographicFo
         <View style={[styles.fsWrap, { backgroundColor: '#040407' }]}>
           <DotGridBackdrop inverted spacing={16} opacity={0.35} />
           <View style={styles.fsTop}>
-            <IndexLabel index="BIO" label="VOLUMETRIC FOCUS FIELD" inverted />
+            <IndexLabel index="ZEN" label="BREATHING FOCUS" inverted />
             <Pressable
               onPress={() => {
                 hapticTap('light');
@@ -355,7 +369,7 @@ export const HolographicFocusField: React.FC = React.memo(function HolographicFo
           <View style={styles.fsCenter}>
             {renderFieldCanvas(true)}
             <Text style={styles.fsHint}>
-              Tilt phone for 3D field distortion · {breathCue} with the aura
+              Tilt phone gently · {breathCue} with the ring
             </Text>
           </View>
 
@@ -375,7 +389,7 @@ export const HolographicFocusField: React.FC = React.memo(function HolographicFo
                   <Pause size={15} color="#09090B" fill="#09090B" />
                 )}
                 <Text style={styles.fsActionTxt}>
-                  {timer.isPaused ? 'REASSEMBLE FIELD (RESUME)' : 'TRIGGER ENTROPY (PAUSE)'}
+                  {timer.isPaused ? 'RESUME FOCUS' : 'PAUSE FOCUS'}
                 </Text>
               </Pressable>
             )}

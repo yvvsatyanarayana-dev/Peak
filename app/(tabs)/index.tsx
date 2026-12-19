@@ -66,6 +66,7 @@ const HOME_SECTION_LABELS: Record<string, string> = {
 export default function HomeScreen() {
   const [captureOpen, setCaptureOpen] = React.useState(false);
   const [layoutModalOpen, setLayoutModalOpen] = React.useState(false);
+  const layoutScrollTopRef = React.useRef(true);
   const [intentDraft, setIntentDraft] = React.useState('');
   const [editingIntent, setEditingIntent] = React.useState(false);
   const router = useRouter();
@@ -1420,7 +1421,7 @@ export default function HomeScreen() {
       {layoutModalOpen && (
         <Modal visible={layoutModalOpen} animationType="fade" transparent onRequestClose={() => setLayoutModalOpen(false)}>
           <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'flex-end', padding: 14 }}>
-            <SwipeSheet onClose={() => setLayoutModalOpen(false)} style={{ maxHeight: '78%' }}>
+            <SwipeSheet onClose={() => setLayoutModalOpen(false)} style={{ maxHeight: '78%' }} isScrolledToTopRef={layoutScrollTopRef}>
             <Card>
               <View style={[styles.rowBetween, { marginBottom: 10 }]}>
                 <IndexLabel index="BENTO" label="HOME LAYOUT EDITOR" />
@@ -1428,7 +1429,14 @@ export default function HomeScreen() {
                   <X size={18} color={theme.textMuted} />
                 </Pressable>
               </View>
-              <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 340 }}>
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                style={{ maxHeight: 340 }}
+                scrollEventThrottle={16}
+                onScroll={(e) => {
+                  layoutScrollTopRef.current = e.nativeEvent.contentOffset.y <= 2;
+                }}
+              >
                 <View style={{ gap: 6 }}>
                   {orderedHomeSections.map((id, idx) => {
                     const isHidden = hiddenHomeSet.has(id);

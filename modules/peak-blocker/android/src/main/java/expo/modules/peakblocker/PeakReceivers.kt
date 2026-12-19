@@ -132,24 +132,39 @@ class PeakWidgetProvider : AppWidgetProvider() {
     const val ACTION_TOGGLE_LOCK = "expo.modules.peakblocker.ACTION_TOGGLE_LOCK"
     const val ACTION_LOCK_DURATION = "expo.modules.peakblocker.ACTION_LOCK_DURATION"
 
-    private fun refreshProvider(context: Context, manager: AppWidgetManager, cls: Class<*>) {
+    private fun refreshProvider(
+      context: Context,
+      manager: AppWidgetManager,
+      cls: Class<out AppWidgetProvider>,
+      provider: AppWidgetProvider
+    ) {
       val ids = manager.getAppWidgetIds(ComponentName(context, cls))
       if (ids.isEmpty()) return
-      val intent = Intent(context, cls).apply {
-        action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
-        putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+      try {
+        provider.onUpdate(context, manager, ids)
+      } catch (_: Exception) {
+        val intent = Intent(context, cls).apply {
+          action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
+          putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+        }
+        context.sendBroadcast(intent)
       }
-      context.sendBroadcast(intent)
     }
 
     fun refreshAll(context: Context) {
       try {
         val manager = AppWidgetManager.getInstance(context)
-        refreshProvider(context, manager, PeakWidgetProvider::class.java)
-        refreshProvider(context, manager, PeakQuickLockWidgetProvider::class.java)
-        refreshProvider(context, manager, PeakStreakWidgetProvider::class.java)
-        refreshProvider(context, manager, PeakStatsWidgetProvider::class.java)
-        refreshProvider(context, manager, PeakIntentWidgetProvider::class.java)
+        refreshProvider(context, manager, PeakWidgetProvider::class.java, PeakWidgetProvider())
+        refreshProvider(context, manager, PeakQuickLockWidgetProvider::class.java, PeakQuickLockWidgetProvider())
+        refreshProvider(context, manager, PeakStreakWidgetProvider::class.java, PeakStreakWidgetProvider())
+        refreshProvider(context, manager, PeakStatsWidgetProvider::class.java, PeakStatsWidgetProvider())
+        refreshProvider(context, manager, PeakIntentWidgetProvider::class.java, PeakIntentWidgetProvider())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+          TileService.requestListeningState(
+            context,
+            ComponentName(context, PeakQuickTileService::class.java)
+          )
+        }
       } catch (_: Exception) {
         // non-fatal
       }

@@ -906,21 +906,21 @@ export default function StatsScreen() {
           score={cleanGrade.score}
         />
 
-        <SectionHeader title="4D Holographic Focus Replay" />
+        <SectionHeader title="Session Replay" />
         <HolographicReplayCard />
 
-        <SectionHeader title="Spatial Mountain Environment" />
+        <SectionHeader title="Mountain Climb" />
         <SpatialMountainCard />
 
-        <SectionHeader title="Synaptic Focus Map" />
+        <SectionHeader title="Distraction Map" />
         <SynapticFocusMap />
 
-        <SectionHeader title="Oneiric Focus Journal" />
+        <SectionHeader title="Sleep & Focus Journal" />
         <OneiricJournalCard />
 
-        {/* Relapse Predictor Telemetry Card */}
+        {/* Distraction Forecast Telemetry Card */}
         <>
-          <SectionHeader title="Relapse Predictor" />
+          <SectionHeader title="Distraction Forecast" />
               <Card style={{ gap: 8 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                   <IndexLabel index="AI" label="14-DAY RISK FORECAST" />

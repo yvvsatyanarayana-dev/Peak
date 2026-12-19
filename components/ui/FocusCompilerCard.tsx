@@ -119,7 +119,7 @@ export const FocusCompilerCard: React.FC = React.memo(function FocusCompilerCard
       <View style={styles.topRow}>
         <View style={styles.left}>
           <Cpu size={13} color={theme.primary} />
-          <IndexLabel index="DSL" label="NEURAL-SYMBOLIC COMPILER" />
+          <IndexLabel index="AUTO" label="PLAIN-ENGLISH RULES" />
         </View>
         <View
           style={[
@@ -222,10 +222,10 @@ export const FocusCompilerCard: React.FC = React.memo(function FocusCompilerCard
       <View style={[styles.tabRow, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
         {(
           [
-            { id: 'ast', label: 'AST' },
-            { id: 'proofs', label: 'PROOFS' },
-            { id: 'kotlin', label: 'KOTLIN IR' },
-            { id: 'tla', label: 'TLA+' },
+            { id: 'ast', label: 'RULES' },
+            { id: 'proofs', label: 'CHECKS' },
+            { id: 'kotlin', label: 'CODE' },
+            { id: 'tla', label: 'SUMMARY' },
           ] as const
         ).map((t) => {
           const active = tab === t.id;
@@ -264,7 +264,7 @@ export const FocusCompilerCard: React.FC = React.memo(function FocusCompilerCard
         {tab === 'ast' && (
           <View style={{ gap: 6 }}>
             <Text style={[styles.astLbl, { color: theme.textMuted }]}>
-              COMPILED SYMBOLIC AST ({compiled.actions.length} ACTIONS)
+              DETECTED RULES ({compiled.actions.length} ACTIONS)
             </Text>
             <Text style={[styles.astVal, { color: theme.primary }]} selectable>
               {compiled.symbolicAst}
@@ -282,7 +282,7 @@ export const FocusCompilerCard: React.FC = React.memo(function FocusCompilerCard
         {tab === 'proofs' && (
           <View style={{ gap: 6 }}>
             <Text style={[styles.astLbl, { color: theme.textMuted }]}>
-              SMT INVARIANT VERIFICATION
+              RULE SAFETY CHECKS
             </Text>
             {compiled.proofs.map((p) => (
               <View key={p.name} style={styles.proofRow}>
@@ -326,7 +326,7 @@ export const FocusCompilerCard: React.FC = React.memo(function FocusCompilerCard
       >
         <Play size={13} color={theme.primaryText} fill={theme.primaryText} />
         <Text style={[styles.deployTxt, { color: theme.primaryText }]}>
-          Compile & Hot-Deploy to Android Engine
+          Apply Rules Now
         </Text>
       </Pressable>
     </Card>

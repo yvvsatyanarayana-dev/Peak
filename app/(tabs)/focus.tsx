@@ -44,6 +44,7 @@ import { BentoSegmentedTabs } from '@/components/ui/BentoSegmentedTabs';
 import { predictOptimalSession } from '@/utils/flowIntelligence';
 import { FOCUS_SOUND_OPTIONS, soundEngine } from '@/services/soundEngine';
 import { Radius, Spacing } from '@/constants/theme';
+import { PeakNative } from '@/modules/peak-blocker/src';
 import { doTimeRangesOverlap, formatClock, todayKey } from '@/utils/time';
 
 type FocusSubTab = 'timer' | 'tasks' | 'planner';
@@ -623,7 +624,10 @@ export default function FocusTabScreen() {
                 title="Floating Study Pill (Over Apps)"
                 subtitle="Show live timer pill on top of allowed study apps on Android"
                 value={db.settings.floatingStudyPillEnabled !== false}
-                onToggle={(v) => updateSettings({ floatingStudyPillEnabled: v })}
+                onToggle={(v) => {
+                  updateSettings({ floatingStudyPillEnabled: v });
+                  if (!v) PeakNative.hideStudyPill();
+                }}
               />
             </Card>
 

@@ -134,7 +134,7 @@ export const SynapticFocusMap: React.FC = React.memo(function SynapticFocusMap()
       <View style={styles.topRow}>
         <View style={styles.left}>
           <PulseDot size={5.5} active={timer.isRunning} color={theme.primary} />
-          <IndexLabel index="MAP" label="SYNAPTIC FOCUS TOPOLOGY" />
+          <IndexLabel index="MAP" label="DISTRACTION MAP" />
         </View>
         <Text style={[styles.swTag, { color: theme.textMuted }]}>
           {totalSwitches} SWITCHES

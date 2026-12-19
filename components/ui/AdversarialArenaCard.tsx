@@ -86,7 +86,7 @@ export const AdversarialArenaCard: React.FC = React.memo(function AdversarialAre
       <View style={styles.topRow}>
         <View style={styles.left}>
           <Swords size={13} color={theme.danger} />
-          <IndexLabel index="PEAK AI" label="COGNITIVE SPARRING" />
+          <IndexLabel index="AI" label="PEAK FOCUS TRAINER" />
         </View>
         <View style={[styles.lvlPill, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
           <Flame size={11} color={theme.amber} />
@@ -98,7 +98,7 @@ export const AdversarialArenaCard: React.FC = React.memo(function AdversarialAre
 
       {/* Peak AI Memory & Reflex Telemetry */}
       <Text style={[styles.memLine, { color: theme.textMuted }]}>
-        ON-DEVICE REINFORCE · {policy.memoryEvents} MEM · {policy.resistCount}W/{policy.succumbCount}L
+        SMART TRAINER · {policy.memoryEvents} ROUNDS · {policy.resistCount}W/{policy.succumbCount}L
         {policy.avgReactionMs > 0 ? ` · ${(policy.avgReactionMs / 1000).toFixed(1)}s AVG` : ''}
       </Text>
 
@@ -160,7 +160,7 @@ export const AdversarialArenaCard: React.FC = React.memo(function AdversarialAre
           >
             <Zap size={13} color={theme.primaryText} />
             <Text style={[styles.spawnTxt, { color: theme.primaryText }]}>
-              Spawn Peak AI Probe
+              Test My Focus
             </Text>
           </Pressable>
           <Pressable
@@ -191,8 +191,8 @@ export const AdversarialArenaCard: React.FC = React.memo(function AdversarialAre
           ]}
         >
           {lastOutcome.resisted
-            ? `✓ Resisted in ${(lastOutcome.reactionMs / 1000).toFixed(1)}s · Peak AI policy updated (+1)`
-            : `✕ Succumbed · Peak AI adapted to target this vulnerability (-1)`}
+            ? `✓ Resisted in ${(lastOutcome.reactionMs / 1000).toFixed(1)}s · Trainer updated`
+            : `✕ Distracted · Trainer learned this weak spot`}
         </Text>
       )}
     </Card>

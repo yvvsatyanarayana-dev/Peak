@@ -199,8 +199,8 @@ export const CoWorkingPresenceBar: React.FC = React.memo(function CoWorkingPrese
             color={phaseLocked ? theme.emerald : joined ? theme.primary : theme.textMuted}
           />
           <IndexLabel
-            index="MESH"
-            label={phaseLocked ? 'PHASE-LOCKED · COHERENT' : 'COLLECTIVE FOCUS FIELD'}
+            index="NEARBY"
+            label={phaseLocked ? 'SYNCED WITH PEER' : 'STUDY ROOM (OFFLINE)'}
           />
         </View>
         <Pressable
@@ -309,8 +309,8 @@ export const CoWorkingPresenceBar: React.FC = React.memo(function CoWorkingPrese
               : joined
               ? timer.isRunning
                 ? `Broadcasting · ${remMin}m left`
-                : 'Zero-Cloud BLE Mesh Active'
-              : 'Offline BLE Proximity Focus'}
+                : 'Offline Nearby Sync Active'
+              : 'Nearby Study Room (No Internet)'}
           </Text>
           <Text style={[styles.statusSub, { color: theme.textMuted }]} numberOfLines={1}>
             {joined
@@ -347,15 +347,15 @@ export const CoWorkingPresenceBar: React.FC = React.memo(function CoWorkingPrese
             <ShieldCheck size={12} color={quorumReached ? theme.emerald : theme.primary} />
             <Text style={[styles.zkTxt, { color: theme.text }]}>
               {quorumReached
-                ? 'DEEP WORK ZONE · QUORUM 3/3'
-                : `QUORUM ${quorumNodes}/3 · ${zkRangeProved ? 'ZK ≥45M PROVED' : selfCommitment ? `SHA256:${selfCommitment}` : 'COMMITTING'}`}
+                ? 'DEEP WORK GROUP · 3/3 READY'
+                : `GROUP ${quorumNodes}/3 · ${zkRangeProved ? '45M+ VERIFIED' : selfCommitment ? 'SESSION VERIFIED' : 'CONNECTING'}`}
             </Text>
           </View>
           {isStrictNow && (
             <View style={styles.zkRow}>
               <Lock size={11} color={theme.amber} />
               <Text style={[styles.zkSub, { color: theme.amber }]}>
-                BREAK-GLASS: 2-OF-3 PEER QUORUM
+                UNLOCK REQUIRES 2 OF 3 PEERS
               </Text>
             </View>
           )}

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Defs, Line, LinearGradient, Path, Polygon, Stop } from 'react-native-svg';
 import { ArrowUp, Compass, Mountain, Sparkles, ZoomIn, ZoomOut } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
@@ -32,11 +32,13 @@ export const SpatialMountainCard: React.FC = React.memo(function SpatialMountain
   useEffect(() => {
     if (Platform.OS === 'web') return;
     let sub: { remove: () => void } | null = null;
-    (async () => {
+    let mounted = true;
+    const attach = async () => {
+      if (sub || !mounted) return;
       try {
         const Sensors = await import('expo-sensors');
         const avail = await Sensors.Accelerometer.isAvailableAsync();
-        if (!avail) return;
+        if (!avail || !mounted || sub) return;
         Sensors.Accelerometer.setUpdateInterval(100);
         sub = Sensors.Accelerometer.addListener(({ x, y }) => {
           setYaw(Math.max(-24, Math.min(24, Math.round(x * 26))));
@@ -45,9 +47,20 @@ export const SpatialMountainCard: React.FC = React.memo(function SpatialMountain
       } catch {
         // sensor unavailable
       }
-    })();
-    return () => {
+    };
+    const detach = () => {
       sub?.remove();
+      sub = null;
+    };
+    if (AppState.currentState === 'active') attach();
+    const appSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') attach();
+      else detach();
+    });
+    return () => {
+      mounted = false;
+      appSub.remove();
+      detach();
     };
   }, []);
 

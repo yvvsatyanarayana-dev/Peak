@@ -53,7 +53,7 @@ export const CognitiveTwinCard: React.FC = React.memo(function CognitiveTwinCard
             active={enabled && twin.flowActive}
             color={twin.flowActive ? theme.emerald : theme.primary}
           />
-          <IndexLabel index="TWIN" label="COGNITIVE DIGITAL TWIN" />
+          <IndexLabel index="AI" label="SMART FOCUS GUARD" />
         </View>
         <Pressable
           onPress={() => {
