@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 
@@ -20,6 +21,8 @@ class FocusLockAccessibilityService : AccessibilityService() {
   private val appSwitchHistory = ArrayDeque<Pair<String, Long>>()
   private var lastSwitchedPkg: String? = null
   private var lastSwitchLoopTriggerMs: Long = 0L
+  private var lastWallClockMs: Long = 0L
+  private var lastElapsedRtMs: Long = 0L
   private val limitWatchdogHandler = Handler(Looper.getMainLooper())
   private var limitWatchdogRunnable: Runnable? = null
   private var watchdogTargetPkg: String? = null
@@ -276,6 +279,38 @@ class FocusLockAccessibilityService : AccessibilityService() {
           FocusLockOverlayManager.setDimVeil(this, minOf(0.7f, (ratio - 0.5f) * 1.4f))
         } else {
           FocusLockOverlayManager.setDimVeil(this, 0f)
+        }
+      }
+    }
+
+    // 0. Clock Guard: detect manual system clock rollback/jumps & lock Date & Time settings while shield active
+    if (rulesObj.optBoolean("clockTamperGuard", false)) {
+      val wallNow = System.currentTimeMillis()
+      val elapsedNow = SystemClock.elapsedRealtime()
+      if (lastWallClockMs > 0L && lastElapsedRtMs > 0L) {
+        val wallDelta = wallNow - lastWallClockMs
+        val elapsedDelta = elapsedNow - lastElapsedRtMs
+        if (wallDelta < -90_000L || (elapsedDelta > 0L && kotlin.math.abs(wallDelta - elapsedDelta) > 180_000L)) {
+          FocusLockRuleEngine.setQuickBlockUntil(this, wallNow + 15L * 60_000L)
+        }
+      }
+      lastWallClockMs = wallNow
+      lastElapsedRtMs = elapsedNow
+
+      if (isWindowChange && pkg == "com.android.settings" &&
+        (FocusLockRuleEngine.isLockdownActiveNow(this) || FocusLockRuleEngine.isQuickBlockActive(this))
+      ) {
+        val rootText = collectNodeText(rootInActiveWindow, 0, 20).lowercase()
+        if (rootText.contains("date & time") || rootText.contains("set time") || rootText.contains("time zone")) {
+          performGlobalAction(GLOBAL_ACTION_BACK)
+          FocusLockOverlayManager.show(
+            this,
+            pkg,
+            "Date & Time Locked",
+            "Clock Guard · Time changes disabled while shield is armed",
+            900L
+          )
+          return
         }
       }
     }

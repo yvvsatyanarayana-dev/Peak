@@ -28,6 +28,10 @@ class FocusLockBootReceiver : BroadcastReceiver() {
         FocusLockRuleEngine.setChargerLockActive(context, false)
       }
       Intent.ACTION_BOOT_COMPLETED -> {
+        val rules = FocusLockRuleEngine.getRulesJson(context)
+        if (!rules.optBoolean("rebootResume", true)) {
+          FocusLockRuleEngine.setQuickBlockUntil(context, 0L)
+        }
         FocusLockWidgetProvider.refreshAll(context)
       }
     }

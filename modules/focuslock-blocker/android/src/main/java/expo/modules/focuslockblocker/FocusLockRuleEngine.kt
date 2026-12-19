@@ -391,9 +391,23 @@ object FocusLockRuleEngine {
 
   fun isSettingsGuardBlocked(context: Context, packageName: String): Boolean {
     val rules = getRulesJson(context)
+    val shieldArmed = isLockdownActiveNow(context) || isQuickBlockActive(context)
     return rules.optBoolean("settingsGuard", false) &&
-      isLockdownActiveNow(context) &&
+      shieldArmed &&
       (packageName == "com.android.settings" || packageName.contains("packageinstaller", ignoreCase = true))
+  }
+
+  fun isWindDownActiveNow(context: Context): Boolean {
+    val rules = getRulesJson(context)
+    if (!rules.optBoolean("windDownEnabled", false)) return false
+    val startMin = parseHHMMToMin(rules.optString("windDownStart", "22:00")) ?: return false
+    val cal = Calendar.getInstance()
+    val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+    return if (startMin >= 360) {
+      nowMin >= startMin || nowMin < 360
+    } else {
+      nowMin in startMin until 360
+    }
   }
 
   private fun todayDateKey(): String {
@@ -541,6 +555,17 @@ object FocusLockRuleEngine {
         return RuleEvaluation(
           true,
           "Night Charger Lock active",
+          item.optString("id"),
+          item.optString("name", packageName),
+          "app",
+          3600L
+        )
+      }
+
+      if (isWindDownActiveNow(context)) {
+        return RuleEvaluation(
+          true,
+          "Bedtime Wind-Down active",
           item.optString("id"),
           item.optString("name", packageName),
           "app",
