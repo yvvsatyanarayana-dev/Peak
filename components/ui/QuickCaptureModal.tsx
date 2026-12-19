@@ -8,7 +8,7 @@ import {
   View,
 } from 'react-native';
 import { X, Zap } from 'lucide-react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { Button } from '@/components/ui/Button';
 import { IndexLabel } from '@/components/ui/HudPrimitives';
 import { PlannerPriority } from '@/types/models';
@@ -21,7 +21,7 @@ interface QuickCaptureModalProps {
 }
 
 export const QuickCaptureModal: React.FC<QuickCaptureModalProps> = ({ visible, onClose }) => {
-  const { theme, addPlannerTask, addDistractionNote, hapticTap } = useFocusLock();
+  const { theme, addPlannerTask, addDistractionNote, hapticTap } = usePeak();
   const [kind, setKind] = useState<'task' | 'note'>('task');
   const [text, setText] = useState('');
   const [priority, setPriority] = useState<PlannerPriority>('medium');

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Smartphone } from 'lucide-react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel } from '@/components/ui/HudPrimitives';
 import { Radius } from '@/constants/theme';
@@ -11,7 +11,7 @@ import { Radius } from '@/constants/theme';
  * Uses real accelerometer to detect face-down lock & warns when lifted mid-session.
  */
 export const FlipLockCard: React.FC = React.memo(function FlipLockCard() {
-  const { theme, timer, logBlockEvent, hapticTap } = useFocusLock();
+  const { theme, timer, logBlockEvent, hapticTap } = usePeak();
   const [armed, setArmed] = useState(false);
   const [faceDown, setFaceDown] = useState(false);
   const [lifts, setLifts] = useState(0);

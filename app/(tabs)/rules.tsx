@@ -25,7 +25,7 @@ import {
   Wifi,
   X,
 } from 'lucide-react-native';
-import { useFocusLock, useFocusStats } from '@/context/FocusLockContext';
+import { usePeak, useFocusStats } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -46,7 +46,7 @@ import {
   AutomationSoundPreset,
   AutomationTriggerType,
 } from '@/types/models';
-import { FocusLockNative } from '@/modules/focuslock-blocker/src';
+import { PeakNative } from '@/modules/peak-blocker/src';
 import {
   evaluateRuleConditions,
   formatConditionShort,
@@ -79,7 +79,7 @@ export default function RulesScreen() {
     deleteAutomationRule,
     cancelDelayedChange,
     hapticTap,
-  } = useFocusLock();
+  } = usePeak();
   const stats = useFocusStats();
 
   // Schedule form
@@ -375,7 +375,7 @@ export default function RulesScreen() {
 
   const nowMinBucket = Math.floor(nowMs / 60_000);
   const liveEvalCtx = useMemo(() => {
-    const wifiSsid = env.nativeBridgeAvailable ? FocusLockNative.getCurrentWifiSsid() : null;
+    const wifiSsid = env.nativeBridgeAvailable ? PeakNative.getCurrentWifiSsid() : null;
     return {
       nowDate: new Date(nowMinBucket * 60_000),
       isCharging: env.isCharging,
@@ -668,6 +668,13 @@ export default function RulesScreen() {
                 <Pressable
                   key={tile.idx}
                   onPress={() => {
+                    if (tile.active && isShieldProtected) {
+                      Alert.alert(
+                        'Protection Locked',
+                        `${tile.title} cannot be turned off while Lockdown, Quick Block, or a focus session is active.`
+                      );
+                      return;
+                    }
                     hapticTap('light');
                     tile.toggle();
                   }}

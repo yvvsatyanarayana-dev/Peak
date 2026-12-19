@@ -16,7 +16,7 @@ import {
   X,
   Zap,
 } from 'lucide-react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { QuickSearchModal } from '@/components/ui/QuickSearchModal';
 import { FocusProofModal } from '@/components/ui/FocusProofModal';
 import { parseHHMM } from '@/utils/time';
@@ -58,7 +58,7 @@ const NAV_PAD = 5;
 export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock({ state }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { theme, db, timer, nowMs, startFocusSession, startQuickBlock, stopQuickBlock, hapticTap } = useFocusLock();
+  const { theme, db, timer, nowMs, startFocusSession, startQuickBlock, stopQuickBlock, hapticTap } = usePeak();
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchMounted, setSearchMounted] = useState(false);
   const [quickWheelOpen, setQuickWheelOpen] = useState(false);

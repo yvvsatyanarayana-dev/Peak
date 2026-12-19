@@ -32,7 +32,7 @@ import {
   Users,
   X,
 } from 'lucide-react-native';
-import { useFocusLock, useFocusStats } from '@/context/FocusLockContext';
+import { usePeak, useFocusStats } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { QuickCaptureModal } from '@/components/ui/QuickCaptureModal';
@@ -50,7 +50,7 @@ import {
   EnergyBarChart,
   LivingMountainSvg,
 } from '@/components/ui/FuturisticVisuals';
-import { FocusLockNative } from '@/modules/focuslock-blocker/src';
+import { PeakNative } from '@/modules/peak-blocker/src';
 import { Radius, Spacing } from '@/constants/theme';
 import {
   decodeStudySyncPacket,
@@ -99,7 +99,7 @@ export default function FuturisticLabScreen() {
     resumeFocusSession,
     completeFocusSession,
     hapticTap,
-  } = useFocusLock();
+  } = usePeak();
   const stats = useFocusStats();
 
   const [tab, setTab] = useState<LabTab>('sensors');
@@ -151,11 +151,11 @@ export default function FuturisticLabScreen() {
   useEffect(() => {
     if (!bleActive) return;
     const id = setInterval(() => {
-      setBlePeers(FocusLockNative.getNearbyFocusPeers());
+      setBlePeers(PeakNative.getNearbyFocusPeers());
     }, 3000);
     return () => {
       clearInterval(id);
-      FocusLockNative.stopBleFocusRoom();
+      PeakNative.stopBleFocusRoom();
     };
   }, [bleActive]);
 
@@ -657,7 +657,7 @@ export default function FuturisticLabScreen() {
                 fullWidth
                 style={{ marginTop: 10 }}
                 onPress={() => {
-                  const tag = FocusLockNative.readLastNfcTag();
+                  const tag = PeakNative.readLastNfcTag();
                   if (!tag) {
                     Alert.alert('No NFC Tag Yet', 'Tap an NFC tag against your phone while Peak is open.');
                     return;
@@ -922,8 +922,8 @@ export default function FuturisticLabScreen() {
                 fullWidth
                 style={{ marginTop: 10 }}
                 onPress={() => {
-                  FocusLockNative.syncMountainProgress(mountainProgress);
-                  const ok = FocusLockNative.openLiveWallpaperPicker();
+                  PeakNative.syncMountainProgress(mountainProgress);
+                  const ok = PeakNative.openLiveWallpaperPicker();
                   if (!ok) {
                     Alert.alert('Android Wallpaper Picker', 'Open Peak on your Android device build to apply the Living Mountain live wallpaper.');
                   }
@@ -1254,7 +1254,7 @@ export default function FuturisticLabScreen() {
                 style={{ marginTop: 10 }}
                 onPress={async () => {
                   if (bleActive) {
-                    FocusLockNative.stopBleFocusRoom();
+                    PeakNative.stopBleFocusRoom();
                     setBleActive(false);
                     setBlePeers([]);
                     return;
@@ -1287,7 +1287,7 @@ export default function FuturisticLabScreen() {
                   }
                   const code = db.settings.focusRoomCode || `PK-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
                   if (!db.settings.focusRoomCode) updateSettings({ focusRoomCode: code });
-                  const ok = FocusLockNative.startBleFocusRoom(code);
+                  const ok = PeakNative.startBleFocusRoom(code);
                   if (!ok) {
                     Alert.alert('Bluetooth Off', 'Turn on Bluetooth in Android Quick Settings to activate Radar Room.');
                     return;

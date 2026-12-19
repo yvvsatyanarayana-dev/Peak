@@ -31,7 +31,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -40,7 +40,7 @@ import { BentoPageHero } from '@/components/ui/BentoPageHero';
 import { BentoSegmentedTabs } from '@/components/ui/BentoSegmentedTabs';
 import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel } from '@/components/ui/HudPrimitives';
 import { ImmortalShieldModal } from '@/components/ui/ImmortalShieldModal';
-import { FocusLockNative } from '@/modules/focuslock-blocker/src';
+import { PeakNative } from '@/modules/peak-blocker/src';
 import { buildBackupJson, parseBackupJson, pickTextFile, shareTextFile } from '@/services/exportService';
 import {
   applyDownloadedOtaUpdate,
@@ -67,7 +67,7 @@ export default function SettingsScreen() {
     restoreSnapshot,
     resetAllData,
     hapticTap,
-  } = useFocusLock();
+  } = usePeak();
 
   const [pinInput, setPinInput] = useState('');
   const [backupPass, setBackupPass] = useState('');
@@ -89,7 +89,7 @@ export default function SettingsScreen() {
     () => !db.settings.biometricLockEnabled
   );
   const autoPromptedRef = useRef(false);
-  const [perms, setPerms] = useState(() => FocusLockNative.getPermissionStatus());
+  const [perms, setPerms] = useState(() => PeakNative.getPermissionStatus());
 
   // Immediately pop up native Android/iOS fingerprint dialog on mount (clean blank backdrop first!)
   useEffect(() => {
@@ -115,7 +115,7 @@ export default function SettingsScreen() {
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
-        setPerms(FocusLockNative.getPermissionStatus());
+        setPerms(PeakNative.getPermissionStatus());
       }
     });
     return () => sub.remove();
@@ -123,10 +123,13 @@ export default function SettingsScreen() {
 
   const isLockdown =
     db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
+  const isQuickActive =
+    db.settings.quickBlockActive && !!db.settings.quickBlockUntil && db.settings.quickBlockUntil > nowMs;
+  const isShielded = isLockdown || isQuickActive;
 
   const handleSavePin = async () => {
-    if (isLockdown && db.settings.pinHash) {
-      Alert.alert('Lockdown Active', 'Partner PIN cannot be changed during active lockdown.');
+    if (isShielded && db.settings.pinHash) {
+      Alert.alert('Shield Active', 'Partner PIN cannot be changed while Lockdown or Quick Block is active.');
       return;
     }
     const clean = pinInput.trim();
@@ -164,8 +167,8 @@ export default function SettingsScreen() {
   };
 
   const handleRestore = async () => {
-    if (isLockdown) {
-      Alert.alert('Lockdown Active', 'Backups cannot be restored while lockdown is active.');
+    if (isShielded) {
+      Alert.alert('Shield Active', 'Backups cannot be restored while Lockdown or Quick Block is active.');
       return;
     }
     try {
@@ -180,8 +183,8 @@ export default function SettingsScreen() {
   };
 
   const handleReset = () => {
-    if (isLockdown) {
-      Alert.alert('Lockdown Active', 'Local data cannot be reset while lockdown is active.');
+    if (isShielded) {
+      Alert.alert('Shield Active', 'Local data cannot be reset while Lockdown or Quick Block is active.');
       return;
     }
     Alert.alert(
@@ -291,12 +294,12 @@ export default function SettingsScreen() {
         <BentoPageHero
           index="SYS"
           eyebrow="CONFIGURATION"
-          pillText={FocusLockNative.isAvailable() ? 'ACTIVE' : 'STANDBY'}
+          pillText={PeakNative.isAvailable() ? 'ACTIVE' : 'STANDBY'}
           headline={db.settings.theme.toUpperCase()}
           subtitle={`Goal ${db.settings.dailyGoalMinutes}m · ${db.settings.earnRatioFocusMin}:${db.settings.earnRatioRewardMin} earn ratio`}
-          inverted={FocusLockNative.isAvailable()}
+          inverted={PeakNative.isAvailable()}
           stats={[
-            { label: 'ENGINE', value: FocusLockNative.isAvailable() ? 'ON' : 'OFF' },
+            { label: 'ENGINE', value: PeakNative.isAvailable() ? 'ON' : 'OFF' },
             { label: 'PIN', value: db.settings.pinHash ? 'SET' : 'NONE' },
             { label: 'HAPTICS', value: db.settings.hapticsEnabled ? 'ON' : 'OFF' },
             { label: 'SOUNDS', value: db.settings.soundsEnabled ? 'ON' : 'OFF' },
@@ -812,7 +815,7 @@ export default function SettingsScreen() {
                 title="Add Quick Settings Tile"
                 compact
                 onPress={() => {
-                  const res = FocusLockNative.requestAddQuickTile();
+                  const res = PeakNative.requestAddQuickTile();
                   if (res === 'requested') {
                     Alert.alert('Quick Tile Prompted', 'Tap Add in the system prompt to pin Peak Focus to your notification shade.');
                   } else if (res === 'manual') {
@@ -839,7 +842,7 @@ export default function SettingsScreen() {
                     key={w.id}
                     onPress={() => {
                       hapticTap('light');
-                      const ok = FocusLockNative.requestPinWidget(w.id);
+                      const ok = PeakNative.requestPinWidget(w.id);
                       if (!ok) {
                         Alert.alert(
                           'Pin Widget',
@@ -996,14 +999,14 @@ export default function SettingsScreen() {
           <DotGridBackdrop spacing={14} opacity={0.45} />
           <View style={styles.rowBetween}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <ShieldCheck size={18} color={FocusLockNative.isAvailable() ? theme.emerald : theme.amber} />
+              <ShieldCheck size={18} color={PeakNative.isAvailable() ? theme.emerald : theme.amber} />
               <Text style={{ color: theme.text, fontWeight: '700', fontSize: 14 }}>
                 Offline Blocking Engine
               </Text>
             </View>
             <Badge
-              label={FocusLockNative.isAvailable() ? 'ACTIVE' : 'STANDBY'}
-              tone={FocusLockNative.isAvailable() ? 'emerald' : 'muted'}
+              label={PeakNative.isAvailable() ? 'ACTIVE' : 'STANDBY'}
+              tone={PeakNative.isAvailable() ? 'emerald' : 'muted'}
             />
           </View>
           <View style={{ marginTop: 12, gap: 6 }}>
@@ -1027,7 +1030,7 @@ export default function SettingsScreen() {
                   key={row.key}
                   onPress={() => {
                     hapticTap('light');
-                    FocusLockNative.openPermissionSettings(row.key);
+                    PeakNative.openPermissionSettings(row.key);
                   }}
                   style={{
                     flexDirection: 'row',
@@ -1063,7 +1066,7 @@ export default function SettingsScreen() {
                 hapticTap('light');
                 const next = !db.settings.autoDndEnabled;
                 if (next && !perms.dndAccess) {
-                  FocusLockNative.openPermissionSettings('dnd');
+                  PeakNative.openPermissionSettings('dnd');
                 }
                 updateSettings({ autoDndEnabled: next });
               }}

@@ -2,12 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Flame, Trophy, X } from 'lucide-react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 
 export const SessionCelebrationBanner: React.FC = React.memo(
   function SessionCelebrationBanner() {
     const insets = useSafeAreaInsets();
-    const { theme, celebration, dismissCelebration } = useFocusLock();
+    const { theme, celebration, dismissCelebration } = usePeak();
     const [translateY] = useState(() => new Animated.Value(-90));
     const [opacity] = useState(() => new Animated.Value(0));
 

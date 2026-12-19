@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import type { PlannerBlockCategory, TimetableBlock } from '@/types/models';
 import { parseHHMM } from '@/utils/time';
 
@@ -19,7 +19,7 @@ const COL_W = 88;
 
 export const WeekTimetableGrid: React.FC<WeekTimetableGridProps> = React.memo(
   function WeekTimetableGrid({ blocks, selectedDay, todayDay, nowMin, onSelectDay, onSelectBlock }) {
-    const { theme, hapticTap } = useFocusLock();
+    const { theme, hapticTap } = usePeak();
 
     const formatDurationLabel = (mins: number) => {
       if (mins >= 60) {

@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View, ViewStyle } from 'react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 
 type BadgeTone = 'primary' | 'emerald' | 'amber' | 'danger' | 'cyan' | 'violet' | 'muted';
 
@@ -22,7 +22,7 @@ export const Badge: React.FC<BadgeProps> = React.memo(function Badge({
   solid = false,
   style,
 }) {
-  const { theme } = useFocusLock();
+  const { theme } = usePeak();
   const isDanger = tone === 'danger';
   const isStrong = tone === 'primary' || tone === 'emerald';
 

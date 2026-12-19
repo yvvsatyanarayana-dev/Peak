@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import Svg, { Path } from 'react-native-svg';
-import { FocusLockNative } from '@/modules/focuslock-blocker/src';
+import { PeakNative } from '@/modules/peak-blocker/src';
 import {
   ArrowLeft,
   BookOpen,
@@ -16,7 +16,7 @@ import {
   QrCode,
   Wallet,
 } from 'lucide-react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { DotGridBackdrop, IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
@@ -37,7 +37,7 @@ export default function BlockInterventionScreen() {
     spendWalletSeconds,
     reviewFlashcard,
     hapticTap,
-  } = useFocusLock();
+  } = usePeak();
 
   const item = db.blockedItems.find((b) => b.id === itemId) ?? db.blockedItems[0] ?? null;
 
@@ -255,7 +255,7 @@ export default function BlockInterventionScreen() {
               style={{ marginTop: 10 }}
               onPress={() => {
                 hapticTap('medium');
-                const ok = FocusLockNative.launchApp(item.redirectPackage!);
+                const ok = PeakNative.launchApp(item.redirectPackage!);
                 if (!ok) {
                   Alert.alert('App Not Found', `${item.redirectName || 'Selected app'} is not installed on this device.`);
                 }

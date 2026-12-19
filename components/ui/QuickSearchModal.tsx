@@ -27,7 +27,7 @@ import {
   Zap,
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { Radius } from '@/constants/theme';
 
 type SearchCategory = 'all' | 'action' | 'focus' | 'block' | 'stats' | 'pro';
@@ -71,7 +71,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = React.memo(
       updateBlockedItem,
       updateAutomationRule,
       hapticTap,
-    } = useFocusLock();
+    } = usePeak();
     const isLocked =
       db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
     const isQuickActive =

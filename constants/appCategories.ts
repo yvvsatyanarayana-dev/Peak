@@ -1,6 +1,6 @@
 /**
  * Deterministic 100%-offline app category classifier for Auto-Block by Category.
- * Mirrors FocusLockRuleEngine.detectAppCategory() in Kotlin so JS & native always agree.
+ * Mirrors PeakRuleEngine.detectAppCategory() in Kotlin so JS & native always agree.
  */
 export type AppCategoryId = 'Social' | 'Video' | 'Games' | 'Shopping' | 'News';
 

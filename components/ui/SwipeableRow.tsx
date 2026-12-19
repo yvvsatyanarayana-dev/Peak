@@ -1,7 +1,7 @@
 import React, { useMemo, useRef } from 'react';
 import { Animated, PanResponder, Platform, StyleSheet, Text, View } from 'react-native';
 import { Check, Trash2 } from 'lucide-react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 
 interface SwipeableRowProps {
   children: React.ReactNode;
@@ -21,7 +21,7 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = React.memo(function Swi
   rightLabel = 'DONE',
   leftLabel = 'DELETE',
 }) {
-  const { theme } = useFocusLock();
+  const { theme } = usePeak();
   const translateX = useRef(new Animated.Value(0)).current;
   const onRightRef = useRef(onSwipeRight);
   const onLeftRef = useRef(onSwipeLeft);

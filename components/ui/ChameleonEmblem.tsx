@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import Svg, { Path, Polygon } from 'react-native-svg';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 
 export type ChameleonState = 'idle' | 'locked' | 'broken';
 
@@ -18,7 +18,7 @@ interface ChameleonEmblemProps {
  */
 export const ChameleonEmblem: React.FC<ChameleonEmblemProps> = React.memo(
   function ChameleonEmblem({ size = 34 }) {
-    const { theme, db, nowMs } = useFocusLock();
+    const { theme, db, nowMs } = usePeak();
     const isLocked =
       (db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs) ||
       (db.settings.quickBlockActive && !!db.settings.quickBlockUntil && db.settings.quickBlockUntil > nowMs);

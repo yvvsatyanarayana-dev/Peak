@@ -21,7 +21,7 @@ import {
   Wind,
   X,
 } from 'lucide-react-native';
-import { useFocusLock, useFocusStats } from '@/context/FocusLockContext';
+import { usePeak, useFocusStats } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { QuickCaptureModal } from '@/components/ui/QuickCaptureModal';
 import { PeakHeroCard } from '@/components/ui/PeakHeroCard';
@@ -80,7 +80,7 @@ export default function HomeScreen() {
     updateSettings,
     toggleTask,
     hapticTap,
-  } = useFocusLock();
+  } = usePeak();
   const stats = useFocusStats();
 
   const isQuickActive =

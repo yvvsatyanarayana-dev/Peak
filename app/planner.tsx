@@ -29,7 +29,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react-native';
-import { useFocusLock, useFocusStats } from '@/context/FocusLockContext';
+import { usePeak, useFocusStats } from '@/context/PeakContext';
 import { BentoPageHero } from '@/components/ui/BentoPageHero';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -122,7 +122,7 @@ export default function PlannerScreen() {
     logSkillMinutes,
     deleteSkillEntry,
     hapticTap,
-  } = useFocusLock();
+  } = usePeak();
   const stats = useFocusStats();
 
   const [tab, setTab] = useState<PlannerTab>('today');

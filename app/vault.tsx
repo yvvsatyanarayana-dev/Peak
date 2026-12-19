@@ -21,7 +21,7 @@ import {
   Trash2,
   Unlock,
 } from 'lucide-react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -70,7 +70,7 @@ export default function EncryptedVaultScreen() {
     upsertEncryptedVaultItem,
     deleteEncryptedVaultItem,
     resetEncryptedVault,
-  } = useFocusLock();
+  } = usePeak();
 
   const hasVault = !!db.vaultVerifierHash;
   const encryptedItems = db.encryptedVaultItems ?? [];

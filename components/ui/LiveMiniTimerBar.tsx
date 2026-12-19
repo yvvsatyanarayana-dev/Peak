@@ -23,7 +23,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import type { SoundPreset } from '@/services/soundEngine';
 import { formatClock } from '@/utils/time';
 
@@ -59,7 +59,7 @@ export const LiveMiniTimerBar: React.FC<LiveMiniTimerBarProps> = React.memo(
       resumeFocusSession,
       extendFocusSession,
       hapticTap,
-    } = useFocusLock();
+    } = usePeak();
 
     const [expanded, setExpanded] = useState(false);
 

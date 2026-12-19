@@ -1,13 +1,13 @@
 {
   "expo": {
     "name": "Peak",
-    "slug": "focuslock",
-    "version": "3.0.0",
+    "slug": "peak",
+    "version": "4.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "peak",
     "userInterfaceStyle": "automatic",
-    "runtimeVersion": "3.0.0",
+    "runtimeVersion": "4.0.0",
     "updates": {
       "url": "https://u.expo.dev/e05d1546-f73c-42e0-822a-08686dcd63d0",
       "checkAutomatically": "ON_LOAD",
@@ -25,7 +25,7 @@
       }
     },
     "android": {
-      "package": "com.focuslock.offline",
+      "package": "com.peak.offline",
       "allowBackup": false,
       "adaptiveIcon": {
         "backgroundColor": "#000000",

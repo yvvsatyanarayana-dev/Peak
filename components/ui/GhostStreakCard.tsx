@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { ShieldCheck } from 'lucide-react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { DotGridBackdrop, IndexLabel } from '@/components/ui/HudPrimitives';
 
@@ -10,7 +10,7 @@ import { DotGridBackdrop, IndexLabel } from '@/components/ui/HudPrimitives';
  * When you lose a previous streak, tracks a 3-day Comeback Sprint to earn a restored emblem.
  */
 export const GhostStreakCard: React.FC = React.memo(function GhostStreakCard() {
-  const { theme, db } = useFocusLock();
+  const { theme, db } = usePeak();
   const current = db.streak.current;
   const best = db.streak.best;
 

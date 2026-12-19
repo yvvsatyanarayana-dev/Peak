@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { Alert, Modal, Platform, Pressable, Share, Text, TextInput, View } from 'react-native';
 import { Camera, X } from 'lucide-react-native';
-import { useFocusLock, useFocusStats } from '@/context/FocusLockContext';
+import { usePeak, useFocusStats } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { DotGridBackdrop, IndexLabel } from '@/components/ui/HudPrimitives';
@@ -23,7 +23,7 @@ interface DuelBreakdown {
  * plus a built-in QR scanner (via expo-camera) and code paste fallback.
  */
 export const FocusDuelTicket: React.FC = React.memo(function FocusDuelTicket() {
-  const { theme, db } = useFocusLock();
+  const { theme, db } = usePeak();
   const stats = useFocusStats();
   const [friendCode, setFriendCode] = useState('');
   const [duel, setDuel] = useState<DuelBreakdown | null>(null);

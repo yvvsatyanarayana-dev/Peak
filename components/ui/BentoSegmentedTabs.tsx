@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, LayoutChangeEvent, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 
 export interface SegmentedTabItem<T extends string> {
   id: T;
@@ -18,7 +18,7 @@ export function BentoSegmentedTabs<T extends string>({
   value,
   onChange,
 }: BentoSegmentedTabsProps<T>) {
-  const { theme, hapticTap } = useFocusLock();
+  const { theme, hapticTap } = usePeak();
   const [containerW, setContainerW] = useState(0);
   const [slideX] = useState(() => new Animated.Value(0));
   const hasMeasuredRef = useRef(false);
@@ -118,6 +118,8 @@ const styles = StyleSheet.create({
     bottom: 4,
     left: 4,
     borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
   },
   tabBtn: {
     flex: 1,

@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChevronLeft, ChevronRight, Share2, X } from 'lucide-react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { formatHourShort } from '@/utils/urgeForecast';
 
 interface PeakWrappedModalProps {
@@ -23,7 +23,7 @@ interface PeakWrappedModalProps {
  */
 export const PeakWrappedModal: React.FC<PeakWrappedModalProps> = React.memo(
   function PeakWrappedModal({ visible, onClose }) {
-    const { db, hapticTap } = useFocusLock();
+    const { db, hapticTap } = usePeak();
     const [slide, setSlide] = useState(0);
 
     const summary = useMemo(() => {

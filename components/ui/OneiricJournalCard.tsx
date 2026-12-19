@@ -2,13 +2,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { PanResponder, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { Moon, Sprout, Trees } from 'lucide-react-native';
-import { useFocusLock, useFocusStats } from '@/context/FocusLockContext';
+import { usePeak, useFocusStats } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel } from '@/components/ui/HudPrimitives';
 import { todayKey } from '@/utils/time';
 
 export const OneiricJournalCard: React.FC = React.memo(function OneiricJournalCard() {
-  const { theme, db, updateSettings, hapticTap } = useFocusLock();
+  const { theme, db, updateSettings, hapticTap } = usePeak();
   const stats = useFocusStats();
 
   const today = todayKey();

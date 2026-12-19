@@ -64,7 +64,7 @@ export async function verifyPin(pin: string, expectedHash: string | null): Promi
   }
   const legacy = await Crypto.digestStringAsync(
     Crypto.CryptoDigestAlgorithm.SHA256,
-    `focuslock_v1:${clean}`
+    `peak_v1:${clean}`
   );
   return constantTimeEquals(legacy, expectedHash);
 }
@@ -221,7 +221,7 @@ export async function decryptBackupString(encodedCipher: string, passphrase: str
   // Legacy v1 fallback
   const keyHex = await Crypto.digestStringAsync(
     Crypto.CryptoDigestAlgorithm.SHA256,
-    `focuslock_backup_key:${passphrase}`
+    `peak_backup_key:${passphrase}`
   );
   const keyBytes = new Uint8Array(32);
   for (let i = 0; i < 32; i++) {

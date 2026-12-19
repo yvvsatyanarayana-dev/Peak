@@ -4,7 +4,7 @@ export interface SQLiteDbLike {
   getAllAsync<T>(sql: string, params?: unknown[]): Promise<T[]>;
 }
 
-const DB_NAME = 'focuslock_offline.db';
+const DB_NAME = 'peak_offline.db';
 let sqliteDb: SQLiteDbLike | null = null;
 let sqliteInitPromise: Promise<SQLiteDbLike | null> | null = null;
 
@@ -66,6 +66,27 @@ export async function getNativeSqliteDb(): Promise<SQLiteDbLike | null> {
         id INTEGER PRIMARY KEY NOT NULL,
         data TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS holographic_sessions (
+        id TEXT PRIMARY KEY NOT NULL,
+        date TEXT NOT NULL,
+        flow_score INTEGER NOT NULL,
+        trigger_type TEXT NOT NULL,
+        compressed_blob TEXT NOT NULL,
+        metadata_json TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_holo_date ON holographic_sessions(date);
+      CREATE INDEX IF NOT EXISTS idx_holo_flow ON holographic_sessions(flow_score);
+      CREATE TABLE IF NOT EXISTS arena_events (
+        id TEXT PRIMARY KEY NOT NULL,
+        timestamp INTEGER NOT NULL,
+        difficulty INTEGER NOT NULL,
+        target_app TEXT NOT NULL,
+        trigger_type TEXT NOT NULL,
+        outcome TEXT NOT NULL,
+        reward REAL NOT NULL,
+        reaction_ms INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_arena_ts ON arena_events(timestamp);
     `);
       sqliteDb = db;
       return db;

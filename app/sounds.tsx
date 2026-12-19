@@ -17,11 +17,11 @@ import {
   VolumeX,
   X,
 } from 'lucide-react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel, PulseDot, SegmentedMeter } from '@/components/ui/HudPrimitives';
-import { FocusLockNative } from '@/modules/focuslock-blocker/src';
+import { PeakNative } from '@/modules/peak-blocker/src';
 import { FOCUS_SOUND_OPTIONS, soundEngine } from '@/services/soundEngine';
 import { Radius, Spacing } from '@/constants/theme';
 import { formatClock } from '@/utils/time';
@@ -36,7 +36,7 @@ export default function SoundStudioScreen() {
     setSoundPreset,
     updateSettings,
     hapticTap,
-  } = useFocusLock();
+  } = usePeak();
   const [volume, setVolume] = useState(() => soundEngine.getVolume());
   const [activeTrackId, setActiveTrackId] = useState<string | null>(() => soundEngine.getActiveTrackId());
   const [loopTrack, setLoopTrack] = useState(true);
@@ -437,7 +437,7 @@ export default function SoundStudioScreen() {
           </Text>
         </View>
 
-        {Platform.OS !== 'web' && !FocusLockNative.isAvailable() && (
+        {Platform.OS !== 'web' && !PeakNative.isAvailable() && (
           <Card style={{ marginTop: 12 }} borderColor={theme.borderStrong}>
             <Text style={{ color: theme.textSecondary, fontSize: 11, lineHeight: 16, textAlign: 'center' }}>
               Native audio engine requires the installed Peak Android build.

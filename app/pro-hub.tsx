@@ -28,7 +28,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react-native';
-import { useFocusLock, useFocusStats } from '@/context/FocusLockContext';
+import { usePeak, useFocusStats } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -38,7 +38,7 @@ import { SectionHeader, ToggleRow } from '@/components/ui/ToggleRow';
 import { buildQrSvgString, QrMatrix } from '@/components/ui/QrMatrix';
 import { BoxBreathingModal } from '@/components/ui/BoxBreathingModal';
 import { computeCleanPhoneGrade, printHtmlOnWeb } from '@/services/pdfReportService';
-import { FocusLockNative } from '@/modules/focuslock-blocker/src';
+import { PeakNative } from '@/modules/peak-blocker/src';
 import { shareTextFile } from '@/services/exportService';
 import { promptBiometricAuth } from '@/services/authGuard';
 import { FocusTemplate } from '@/types/models';
@@ -67,7 +67,7 @@ export default function ProHubScreen() {
     deleteDistractionNote,
     saveDailyReview,
     hapticTap,
-  } = useFocusLock();
+  } = usePeak();
   const stats = useFocusStats();
 
   const [tab, setTab] = useState<ProTab>('work');
@@ -115,10 +115,10 @@ export default function ProHubScreen() {
   const [buddyMin, setBuddyMin] = useState(String(db.settings.buddyFocusMin || 0));
   const [buddyStreak, setBuddyStreak] = useState(String(db.settings.buddyStreakDays || 0));
 
-  const [perms, setPerms] = useState(() => FocusLockNative.getPermissionStatus());
+  const [perms, setPerms] = useState(() => PeakNative.getPermissionStatus());
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') setPerms(FocusLockNative.getPermissionStatus());
+      if (state === 'active') setPerms(PeakNative.getPermissionStatus());
     });
     return () => sub.remove();
   }, []);
@@ -130,7 +130,7 @@ export default function ProHubScreen() {
         db.settings.clockTamperGuard,
         db.settings.splitScreenBlock,
         db.settings.inAppBrowserBlock,
-        perms.accessibility || !FocusLockNative.isAvailable(),
+        perms.accessibility || !PeakNative.isAvailable(),
       ].filter(Boolean).length,
     [
       db.settings.rebootResume,
@@ -968,14 +968,14 @@ export default function ProHubScreen() {
                   toggle: () => {
                     const next = !db.settings.autoDndEnabled;
                     if (next) {
-                      const perms = FocusLockNative.getPermissionStatus();
+                      const perms = PeakNative.getPermissionStatus();
                       if (!perms.dndAccess) {
                         Alert.alert(
                           'Enable DND Access',
                           'Allow Do Not Disturb access so Peak can silence alerts during Focus sessions and restore your sound mode afterwards.',
                           [
                             { text: 'Later', style: 'cancel' },
-                            { text: 'Open Settings', onPress: () => FocusLockNative.openPermissionSettings('dnd') },
+                            { text: 'Open Settings', onPress: () => PeakNative.openPermissionSettings('dnd') },
                           ]
                         );
                       }
@@ -1199,7 +1199,7 @@ export default function ProHubScreen() {
                                 quickBlockActive: false,
                                 quickBlockUntil: null,
                               });
-                              FocusLockNative.setQuickBlock(0);
+                              PeakNative.setQuickBlock(0);
                               logBlockEvent({
                                 itemId: null,
                                 itemName: 'Break Glass',

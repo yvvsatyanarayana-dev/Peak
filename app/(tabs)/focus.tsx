@@ -27,7 +27,7 @@ import {
   Trash2,
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { ProgressRing } from '@/components/ui/ProgressRing';
@@ -36,6 +36,8 @@ import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel, RegistrationCorners,
 import { SectionHeader, ToggleRow } from '@/components/ui/ToggleRow';
 import { FlipLockCard } from '@/components/ui/FlipLockCard';
 import { CoWorkingPresenceBar } from '@/components/ui/CoWorkingPresenceBar';
+import { HolographicFocusField } from '@/components/ui/HolographicFocusField';
+import { AdversarialArenaCard } from '@/components/ui/AdversarialArenaCard';
 import { SwipeableRow } from '@/components/ui/SwipeableRow';
 import { ZenStandbyModal } from '@/components/ui/ZenStandbyModal';
 import { BentoSegmentedTabs } from '@/components/ui/BentoSegmentedTabs';
@@ -71,7 +73,7 @@ export default function FocusTabScreen() {
     toggleTimeBlock,
     deleteTimeBlock,
     hapticTap,
-  } = useFocusLock();
+  } = usePeak();
 
   const [subTab, setSubTab] = useState<FocusSubTab>('timer');
   const [mode, setMode] = useState<'pomodoro' | 'custom'>('pomodoro');
@@ -602,6 +604,12 @@ export default function FocusTabScreen() {
                 </Card>
               );
             })()}
+
+            {/* Holographic Focus Field (Reanimated 4 + Sensor Fusion) */}
+            {belowFoldReady && <HolographicFocusField />}
+
+            {/* Adversarial Focus Arena (Distractor AI + Online REINFORCE) */}
+            {belowFoldReady && <AdversarialArenaCard />}
 
             {/* Phone Down Flip-Lock Alarm (#1) */}
             <FlipLockCard />

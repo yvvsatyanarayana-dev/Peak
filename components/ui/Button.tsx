@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { Radius } from '@/constants/theme';
 
 type ButtonVariant = 'primary' | 'secondary' | 'emerald' | 'danger' | 'ghost';
@@ -26,7 +26,7 @@ function ButtonImpl({
   fullWidth = false,
   style,
 }: ButtonProps) {
-  const { theme, hapticTap } = useFocusLock();
+  const { theme, hapticTap } = usePeak();
 
   const handlePress = () => {
     if (disabled) return;

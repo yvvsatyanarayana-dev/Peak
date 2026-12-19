@@ -10,7 +10,7 @@ import {
   RefreshCw,
   X,
 } from 'lucide-react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -18,13 +18,13 @@ import { SectionHeader } from '@/components/ui/ToggleRow';
 import { BentoPageHero } from '@/components/ui/BentoPageHero';
 import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel, RegistrationCorners, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import { QrMatrix } from '@/components/ui/QrMatrix';
-import { FocusLockNative } from '@/modules/focuslock-blocker/src';
+import { PeakNative } from '@/modules/peak-blocker/src';
 import { generateQrSecret } from '@/utils/crypto';
 import { Radius, Spacing } from '@/constants/theme';
 
 export default function UnlockChallengeScreen() {
   const router = useRouter();
-  const { theme, db, env, updateSettings, addWalletSeconds, hapticTap } = useFocusLock();
+  const { theme, db, env, updateSettings, addWalletSeconds, hapticTap } = usePeak();
 
   const [scanningQr, setScanningQr] = useState(false);
   const [CameraComp, setCameraComp] = useState<React.ComponentType<{
@@ -130,7 +130,7 @@ export default function UnlockChallengeScreen() {
           progress={stepProgress}
           stats={[
             { label: 'QR KEY', value: db.settings.qrKeySecret ? 'SET' : 'NONE' },
-            { label: 'NFC', value: FocusLockNative.getNfcStatus().enabled ? 'ON' : 'OFF' },
+            { label: 'NFC', value: PeakNative.getNfcStatus().enabled ? 'ON' : 'OFF' },
             { label: 'CHARGER', value: db.settings.chargerLockEnabled ? 'ON' : 'OFF' },
             { label: 'REWARD', value: `+${db.settings.stepRewardMin}M` },
           ]}
@@ -243,7 +243,7 @@ export default function UnlockChallengeScreen() {
             <Text style={[styles.cardTitle, { color: theme.text, marginTop: 10 }]}>NFC Tag</Text>
             <Text style={[styles.cardSub, { color: theme.textMuted }]}>
               {(() => {
-                const nfc = FocusLockNative.getNfcStatus();
+                const nfc = PeakNative.getNfcStatus();
                 if (nfc.supported && nfc.enabled) return 'Reader ready';
                 if (nfc.supported && !nfc.enabled) return 'Enable in Settings';
                 return 'Not available';

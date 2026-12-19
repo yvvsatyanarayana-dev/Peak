@@ -8,7 +8,7 @@ import {
   ShieldCheck,
   Snowflake,
 } from 'lucide-react-native';
-import { useFocusLock, useFocusStats } from '@/context/FocusLockContext';
+import { usePeak, useFocusStats } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -40,6 +40,7 @@ import { DistractionGraphCard } from '@/components/ui/DistractionGraphCard';
 import { PeakWrappedModal } from '@/components/ui/PeakWrappedModal';
 import { FocusProofModal } from '@/components/ui/FocusProofModal';
 import { OneiricJournalCard } from '@/components/ui/OneiricJournalCard';
+import { HolographicReplayCard } from '@/components/ui/HolographicReplayCard';
 import { SpatialMountainCard } from '@/components/ui/SpatialMountainCard';
 import { SynapticFocusMap } from '@/components/ui/SynapticFocusMap';
 import { computeRelapseForecast } from '@/utils/relapsePredictor';
@@ -53,12 +54,12 @@ import {
   ReportPeriod,
 } from '@/services/pdfReportService';
 import { FocusReceiptCard } from '@/components/ui/FocusReceiptCard';
-import { FocusLockNative } from '@/modules/focuslock-blocker/src';
+import { PeakNative } from '@/modules/peak-blocker/src';
 import { Spacing } from '@/constants/theme';
 import { dayShortLabel, formatMinutesCompact, todayKey } from '@/utils/time';
 
 export default function StatsScreen() {
-  const { theme, db, timer, nowMs, addBlockedItem, updateSettings, hapticTap, useStreakFreeze: applyStreakFreeze } = useFocusLock();
+  const { theme, db, timer, nowMs, addBlockedItem, updateSettings, hapticTap, useStreakFreeze: applyStreakFreeze } = usePeak();
   const stats = useFocusStats();
   const [reportPeriod, setReportPeriod] = useState<ReportPeriod>('week');
   const [showAllCharts, setShowAllCharts] = useState(false);
@@ -77,9 +78,9 @@ export default function StatsScreen() {
       timer = setTimeout(() => {
         if (cancelled) return;
         setShowAllCharts(true);
-        const raw = FocusLockNative.getUsageStatsToday();
+        const raw = PeakNative.getUsageStatsToday();
         if (raw.length === 0) return;
-        const installed = FocusLockNative.getInstalledApps();
+        const installed = PeakNative.getInstalledApps();
         const names = new Map(installed.map((a) => [a.packageName, a.name]));
         if (cancelled) return;
         setTopUsedToday(
@@ -857,7 +858,7 @@ export default function StatsScreen() {
                 title="Open Usage Access"
                 compact
                 variant="secondary"
-                onPress={() => FocusLockNative.openPermissionSettings('usageStats')}
+                onPress={() => PeakNative.openPermissionSettings('usageStats')}
               />
             </View>
           ) : (
@@ -904,6 +905,9 @@ export default function StatsScreen() {
           grade={cleanGrade.grade}
           score={cleanGrade.score}
         />
+
+        <SectionHeader title="4D Holographic Focus Replay" />
+        <HolographicReplayCard />
 
         <SectionHeader title="Spatial Mountain Environment" />
         <SpatialMountainCard />

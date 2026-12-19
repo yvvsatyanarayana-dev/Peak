@@ -1,14 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { BrainCircuit, ShieldAlert, Zap } from 'lucide-react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel, PulseDot, SegmentedMeter } from '@/components/ui/HudPrimitives';
-import { FocusLockNative } from '@/modules/focuslock-blocker/src';
+import { PeakNative } from '@/modules/peak-blocker/src';
 
 export const CognitiveTwinCard: React.FC = React.memo(function CognitiveTwinCard() {
-  const { theme, db, timer, updateSettings, hapticTap } = useFocusLock();
-  const [twin, setTwin] = useState(() => FocusLockNative.getCognitiveTwinState());
+  const { theme, db, timer, updateSettings, hapticTap } = usePeak();
+  const [twin, setTwin] = useState(() => PeakNative.getCognitiveTwinState());
 
   const enabled = db.settings.cognitiveTwinEnabled !== false;
 
@@ -17,8 +17,8 @@ export const CognitiveTwinCard: React.FC = React.memo(function CognitiveTwinCard
     let isActive = AppState.currentState === 'active';
     const poll = () => {
       if (!isActive) return;
-      const native = FocusLockNative.getCognitiveTwinState();
-      if (FocusLockNative.isAvailable()) {
+      const native = PeakNative.getCognitiveTwinState();
+      if (PeakNative.isAvailable()) {
         setTwin(native);
       } else {
         setTwin({

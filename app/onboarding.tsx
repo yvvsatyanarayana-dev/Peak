@@ -19,12 +19,12 @@ import {
   Target,
   WifiOff,
 } from 'lucide-react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel, PulseDot, RegistrationCorners, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import { ANDROID_APP_CATALOG } from '@/constants/catalog';
-import { FocusLockNative, NativePermissionStatus } from '@/modules/focuslock-blocker/src';
+import { PeakNative, NativePermissionStatus } from '@/modules/peak-blocker/src';
 import { Radius, Spacing } from '@/constants/theme';
 
 const TOTAL_STEPS = 5;
@@ -44,18 +44,18 @@ const ONBOARDING_PROFILES: {
 
 export default function OnboardingScreen() {
   const router = useRouter();
-  const { theme, db, updateSettings, addBlockedItem, hapticTap } = useFocusLock();
+  const { theme, db, updateSettings, addBlockedItem, hapticTap } = usePeak();
   const [step, setStep] = useState(0);
   const [goalMin, setGoalMin] = useState(db.settings.dailyGoalMinutes || 120);
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(
     db.settings.activeProfileId ?? 'prof_study'
   );
   const [selectedPkgs, setSelectedPkgs] = useState<string[]>([]);
-  const [perms, setPerms] = useState<NativePermissionStatus>(() => FocusLockNative.getPermissionStatus());
+  const [perms, setPerms] = useState<NativePermissionStatus>(() => PeakNative.getPermissionStatus());
 
   useEffect(() => {
     const id = setInterval(() => {
-      setPerms(FocusLockNative.getPermissionStatus());
+      setPerms(PeakNative.getPermissionStatus());
     }, 1500);
     return () => clearInterval(id);
   }, []);
@@ -519,7 +519,7 @@ export default function OnboardingScreen() {
               </Text>
             </View>
             <Text style={[styles.p, { color: theme.textSecondary, textAlign: 'left', marginBottom: 14 }]}>
-              {FocusLockNative.isAvailable()
+              {PeakNative.isAvailable()
                 ? 'Tap each item to grant access in Android Settings. On Android 13+, allow restricted settings in App Info first.'
                 : 'Tap each row to review the permissions Peak uses to keep distracting apps blocked offline.'}
             </Text>
@@ -531,7 +531,7 @@ export default function OnboardingScreen() {
                   key={row.key}
                   style={{ marginBottom: 8, paddingVertical: 14 }}
                   borderColor={granted ? theme.borderStrong : theme.border}
-                  onPress={() => FocusLockNative.openPermissionSettings(row.settingsType)}
+                  onPress={() => PeakNative.openPermissionSettings(row.settingsType)}
                 >
                   <View style={styles.permRow}>
                     {granted ? (
@@ -562,7 +562,7 @@ export default function OnboardingScreen() {
                 compact
                 fullWidth
                 style={{ marginTop: 10 }}
-                onPress={() => FocusLockNative.openPermissionSettings('appInfo')}
+                onPress={() => PeakNative.openPermissionSettings('appInfo')}
               />
             </Card>
 

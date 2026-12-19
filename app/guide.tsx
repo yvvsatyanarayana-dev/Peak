@@ -36,7 +36,7 @@ import {
   X,
   Zap,
 } from 'lucide-react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { BentoPageHero } from '@/components/ui/BentoPageHero';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel } from '@/components/ui/HudPrimitives';
@@ -530,7 +530,7 @@ const GUIDE_ITEMS: GuideItem[] = [
 
 export default function GuideScreen() {
   const router = useRouter();
-  const { theme, hapticTap } = useFocusLock();
+  const { theme, hapticTap } = usePeak();
   const [category, setCategory] = useState<GuideCategory>('all');
   const [query, setQuery] = useState('');
   const [expandedId, setExpandedId] = useState<string>('permissions');

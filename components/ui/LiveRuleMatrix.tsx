@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { MotionView } from '@/components/ui/MotionView';
 import { IndexLabel } from '@/components/ui/HudPrimitives';
 import { Radius } from '@/constants/theme';
@@ -10,7 +10,7 @@ import { Radius } from '@/constants/theme';
  * Single architectural housing divided by internal 1px crosshair hairlines.
  */
 export const LiveRuleMatrix: React.FC = React.memo(function LiveRuleMatrix() {
-  const { theme, db, updateSettings, hapticTap } = useFocusLock();
+  const { theme, db, updateSettings, hapticTap } = usePeak();
 
   const switches = [
     {

@@ -3,7 +3,7 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { Stack, useRootNavigationState, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { FocusLockProvider, useFocusLock } from '@/context/FocusLockContext';
+import { PeakProvider, usePeak } from '@/context/PeakContext';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { SessionCelebrationBanner } from '@/components/ui/SessionCelebrationBanner';
 import { PeakDialogHost } from '@/components/ui/PeakDialogHost';
@@ -12,7 +12,7 @@ import { installThemedAlertOverride } from '@/utils/peakAlert';
 installThemedAlertOverride();
 
 const RootNavigator: React.FC = () => {
-  const { hydrated, theme, db, celebration } = useFocusLock();
+  const { hydrated, theme, db, celebration } = usePeak();
   const router = useRouter();
   const segments = useSegments();
   const navState = useRootNavigationState();
@@ -70,9 +70,9 @@ export default function RootLayout() {
   return (
     <ErrorBoundary>
       <SafeAreaProvider>
-        <FocusLockProvider>
+        <PeakProvider>
           <RootNavigator />
-        </FocusLockProvider>
+        </PeakProvider>
       </SafeAreaProvider>
     </ErrorBoundary>
   );

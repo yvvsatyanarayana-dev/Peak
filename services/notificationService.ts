@@ -59,7 +59,7 @@ export function setActiveNotificationSound(id: NotificationSoundId): void {
   activeSoundId = id;
 }
 
-// FocusLock is 100% offline (local notifications only).
+// Peak is 100% offline (local notifications only).
 // In Expo Go (StoreClient), importing expo-notifications triggers an SDK warning about remote push.
 function canUseLocalNotifications(): boolean {
   if (Platform.OS === 'web') return false;

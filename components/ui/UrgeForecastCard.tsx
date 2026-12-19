@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Flame, ShieldAlert, TrendingUp } from 'lucide-react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { DotGridBackdrop, IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import { GridCrosshair, MicroRuler } from '@/components/ui/TelemetryCrosshair';
@@ -9,7 +9,7 @@ import { computeUrgeForecast, formatHourShort, getStreakMultiplier } from '@/uti
 import { Radius } from '@/constants/theme';
 
 export const UrgeForecastCard: React.FC = React.memo(function UrgeForecastCard() {
-  const { theme, db } = useFocusLock();
+  const { theme, db } = usePeak();
 
   const forecast = useMemo(
     () => computeUrgeForecast(db.blockEvents),

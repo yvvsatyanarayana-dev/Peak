@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { Radius, Spacing } from '@/constants/theme';
 
 interface ToggleRowProps {
@@ -22,7 +22,7 @@ export const ToggleRow: React.FC<ToggleRowProps> = React.memo(function ToggleRow
   iconBg,
   disabled = false,
 }) {
-  const { theme, hapticTap } = useFocusLock();
+  const { theme, hapticTap } = usePeak();
 
   const handlePress = () => {
     if (disabled) return;
@@ -84,7 +84,7 @@ export const SectionHeader: React.FC<SectionHeaderProps> = React.memo(function S
   actionLabel,
   onAction,
 }) {
-  const { theme } = useFocusLock();
+  const { theme } = usePeak();
   return (
     <View style={styles.secRow}>
       <Text style={[styles.secTitle, { color: theme.textMuted }]}>{title.toUpperCase()}</Text>

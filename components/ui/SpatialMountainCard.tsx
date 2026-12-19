@@ -3,15 +3,15 @@ import { PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react
 import Svg, { Circle, Defs, Line, LinearGradient, Path, Polygon, Stop } from 'react-native-svg';
 import { ArrowUp, Compass, Mountain, Sparkles, ZoomIn, ZoomOut } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
-import { useFocusLock, useFocusStats } from '@/context/FocusLockContext';
+import { usePeak, useFocusStats } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel, PulseDot } from '@/components/ui/HudPrimitives';
-import { FocusLockNative } from '@/modules/focuslock-blocker/src';
+import { PeakNative } from '@/modules/peak-blocker/src';
 import { formatClock, isTimeWithinWindow, parseHHMM, todayKey } from '@/utils/time';
 
 export const SpatialMountainCard: React.FC = React.memo(function SpatialMountainCard() {
   const router = useRouter();
-  const { theme, db, timer, nowMs, startFocusSession, hapticTap } = useFocusLock();
+  const { theme, db, timer, nowMs, startFocusSession, hapticTap } = usePeak();
   const stats = useFocusStats();
 
   const [yaw, setYaw] = useState(0);
@@ -25,7 +25,7 @@ export const SpatialMountainCard: React.FC = React.memo(function SpatialMountain
     stats.todayFocusMin / Math.max(30, db.settings.dailyGoalMinutes)
   );
   useEffect(() => {
-    FocusLockNative.syncMountainProgress(climbProgress);
+    PeakNative.syncMountainProgress(climbProgress);
   }, [climbProgress]);
 
   // Gyro / Accelerometer tilt-to-look on native Android/iOS
@@ -301,7 +301,7 @@ export const SpatialMountainCard: React.FC = React.memo(function SpatialMountain
           <Pressable
             onPress={() => {
               hapticTap('light');
-              FocusLockNative.openLiveWallpaperPicker();
+              PeakNative.openLiveWallpaperPicker();
             }}
             style={[styles.secBtn, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}
           >

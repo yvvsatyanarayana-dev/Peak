@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Modal, Platform, Pressable, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { Headphones, Pause, Play, X } from 'lucide-react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { formatClock, isTimeWithinWindow } from '@/utils/time';
 
 interface ZenStandbyModalProps {
@@ -20,7 +20,7 @@ export const ZenStandbyModal: React.FC<ZenStandbyModalProps> = React.memo(
       pauseFocusSession,
       resumeFocusSession,
       hapticTap,
-    } = useFocusLock();
+    } = usePeak();
 
     const [shiftOffset, setShiftOffset] = useState({ x: 0, y: 0 });
     const nowMinBucket = Math.floor(nowMs / 60_000);

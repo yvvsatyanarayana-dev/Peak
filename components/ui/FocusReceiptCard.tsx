@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { Alert, Platform, StyleSheet, Text, View } from 'react-native';
 import { Printer } from 'lucide-react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { Button } from '@/components/ui/Button';
 import { buildQrSvgString, QrMatrix } from '@/components/ui/QrMatrix';
 import { printHtmlOnWeb } from '@/services/pdfReportService';
@@ -32,7 +32,7 @@ export const FocusReceiptCard: React.FC<FocusReceiptCardProps> = React.memo(func
   grade,
   score,
 }) {
-  const { theme } = useFocusLock();
+  const { theme } = usePeak();
   const date = todayKey();
 
   const receiptCode = useMemo(

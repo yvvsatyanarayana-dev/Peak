@@ -10,7 +10,7 @@ import {
   Smartphone,
   Sun,
 } from 'lucide-react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel, PulseDot } from '@/components/ui/HudPrimitives';
 import { SwipeSheet } from '@/components/ui/SwipeSheet';
@@ -43,7 +43,7 @@ export const ControlCenterModal: React.FC<ControlCenterModalProps> = React.memo(
     onOpenGuide,
     onOpenSettings,
   }) {
-    const { theme, db, updateSettings, hapticTap } = useFocusLock();
+    const { theme, db, updateSettings, hapticTap } = usePeak();
     const insets = useSafeAreaInsets();
     const currentTheme = db.settings.theme ?? 'system';
     const currentAccent = db.settings.accentPreset ?? 'white';
@@ -53,6 +53,7 @@ export const ControlCenterModal: React.FC<ControlCenterModalProps> = React.memo(
       <Modal
         visible
         transparent
+        hardwareAccelerated
         animationType="fade"
         statusBarTranslucent
         onRequestClose={onClose}

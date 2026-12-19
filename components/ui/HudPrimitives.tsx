@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Animated, Platform, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import Svg, { Circle, Defs, Pattern, Rect } from 'react-native-svg';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 
 interface SegmentedMeterProps {
   value: number; // 0..1
@@ -21,7 +21,7 @@ export const SegmentedMeter: React.FC<SegmentedMeterProps> = React.memo(function
   inverted = false,
   style,
 }) {
-  const { theme } = useFocusLock();
+  const { theme } = usePeak();
   const clamped = Math.max(0, Math.min(1, value));
   const filledCount = Math.round(clamped * segments);
 
@@ -77,7 +77,7 @@ interface IndexLabelProps {
  * Swiss technical cell label e.g. "01 / FOCUS"
  */
 export const IndexLabel: React.FC<IndexLabelProps> = React.memo(function IndexLabel({ index, label, inverted = false }) {
-  const { theme } = useFocusLock();
+  const { theme } = usePeak();
   const dimNum = inverted
     ? theme.isDark
       ? 'rgba(0,0,0,0.48)'
@@ -118,7 +118,7 @@ export const DotGridBackdrop: React.FC<{
   opacity = 1,
   breathing = false,
 }) {
-  const { theme } = useFocusLock();
+  const { theme } = usePeak();
   const [pulse] = useState(() => new Animated.Value(1));
 
   useEffect(() => {
@@ -195,7 +195,7 @@ export const PulseDot: React.FC<{ color?: string; size?: number; active?: boolea
   size = 6,
   active = true,
 }) => {
-  const { theme } = useFocusLock();
+  const { theme } = usePeak();
   const [opacity] = useState(() => new Animated.Value(1));
 
   useEffect(() => {

@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Radio } from 'lucide-react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel } from '@/components/ui/HudPrimitives';
 import { GridCrosshair, MicroRuler } from '@/components/ui/TelemetryCrosshair';
@@ -13,7 +13,7 @@ const SEGMENTS = 40;
  * Plots the exact flow timeline of your latest focus session against real blocked urges.
  */
 export const BlackBoxCard: React.FC = React.memo(function BlackBoxCard() {
-  const { theme, db } = useFocusLock();
+  const { theme, db } = usePeak();
 
   const rec = useMemo(() => {
     const latest = db.sessions[0] ?? null;

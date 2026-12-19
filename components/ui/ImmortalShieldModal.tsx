@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppState, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { RefreshCw, ShieldAlert, ShieldCheck, Wrench, X } from 'lucide-react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { DotGridBackdrop, IndexLabel, PulseDot, SegmentedMeter } from '@/components/ui/HudPrimitives';
-import { FocusLockNative, type NativePermissionStatus } from '@/modules/focuslock-blocker/src';
+import { PeakNative, type NativePermissionStatus } from '@/modules/peak-blocker/src';
 
 interface ImmortalShieldModalProps {
   visible: boolean;
@@ -34,24 +34,24 @@ const SUBSYSTEMS: {
 
 export const ImmortalShieldModal: React.FC<ImmortalShieldModalProps> = React.memo(
   function ImmortalShieldModal({ visible, onClose }) {
-    const { theme, hapticTap } = useFocusLock();
+    const { theme, hapticTap } = usePeak();
     const [status, setStatus] = useState<NativePermissionStatus>(() =>
-      FocusLockNative.getPermissionStatus()
+      PeakNative.getPermissionStatus()
     );
 
     const refresh = useCallback(() => {
       hapticTap('light');
-      setStatus(FocusLockNative.getPermissionStatus());
+      setStatus(PeakNative.getPermissionStatus());
     }, [hapticTap]);
 
     useEffect(() => {
       if (!visible) return;
       queueMicrotask(() => {
-        setStatus(FocusLockNative.getPermissionStatus());
+        setStatus(PeakNative.getPermissionStatus());
       });
       const sub = AppState.addEventListener('change', (state) => {
         if (state === 'active') {
-          setStatus(FocusLockNative.getPermissionStatus());
+          setStatus(PeakNative.getPermissionStatus());
         }
       });
       return () => sub.remove();
@@ -59,7 +59,7 @@ export const ImmortalShieldModal: React.FC<ImmortalShieldModalProps> = React.mem
 
     if (!visible) return null;
 
-    const available = FocusLockNative.isAvailable();
+    const available = PeakNative.isAvailable();
     const armedCount = SUBSYSTEMS.filter((s) => !!status[s.key]).length;
     const integrityPct = Math.round((armedCount / SUBSYSTEMS.length) * 100);
     const healthy = integrityPct >= 70;
@@ -160,7 +160,7 @@ export const ImmortalShieldModal: React.FC<ImmortalShieldModalProps> = React.mem
                           <Pressable
                             onPress={() => {
                               hapticTap('medium');
-                              FocusLockNative.openPermissionSettings(sub.permType);
+                              PeakNative.openPermissionSettings(sub.permType);
                             }}
                             style={[styles.repairBtn, { backgroundColor: theme.primary }]}
                           >

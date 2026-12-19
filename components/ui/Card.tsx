@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Animated, Platform, Pressable, StyleSheet, View, ViewStyle } from 'react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { Radius, Spacing } from '@/constants/theme';
 
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
@@ -67,7 +67,7 @@ export const Card: React.FC<CardProps> = React.memo(function Card({
   borderColor,
   flush = false,
 }) {
-  const { theme, db } = useFocusLock();
+  const { theme, db } = usePeak();
   const [pressScale] = useState(() => new Animated.Value(1));
   const { outer, inner } = useMemo(
     () => (onPress ? splitCardStyle(style) : { outer: {}, inner: {} }),
@@ -152,7 +152,7 @@ export const Card: React.FC<CardProps> = React.memo(function Card({
 });
 
 export const Divider: React.FC<{ style?: ViewStyle }> = React.memo(function Divider({ style }) {
-  const { theme } = useFocusLock();
+  const { theme } = usePeak();
   return <View style={[styles.divider, { backgroundColor: theme.border }, style]} />;
 });
 

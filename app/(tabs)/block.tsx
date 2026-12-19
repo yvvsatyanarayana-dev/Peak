@@ -27,7 +27,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react-native';
-import { useFocusLock, useFocusStats } from '@/context/FocusLockContext';
+import { usePeak, useFocusStats } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -39,7 +39,7 @@ import { MotionView } from '@/components/ui/MotionView';
 import { GlassAmbientBackdrop, IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import { ProgressRing } from '@/components/ui/ProgressRing';
 import { ANDROID_APP_CATALOG } from '@/constants/catalog';
-import { FocusLockNative, InstalledAppInfo } from '@/modules/focuslock-blocker/src';
+import { PeakNative, InstalledAppInfo } from '@/modules/peak-blocker/src';
 import { APP_CATEGORIES, AppCategoryId, detectAppCategory } from '@/constants/appCategories';
 import { Radius, Spacing } from '@/constants/theme';
 import { formatRemainingMs, isTimeWithinWindow, isValidDomainOrKeyword } from '@/utils/time';
@@ -133,7 +133,7 @@ export default function BlockScreen() {
     releaseVaultNotifications,
     clearVaultNotifications,
     hapticTap,
-  } = useFocusLock();
+  } = usePeak();
   const stats = useFocusStats();
 
   const [tab, setTab] = useState<BlockTab>(
@@ -258,6 +258,16 @@ export default function BlockScreen() {
   const isLocked =
     db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
 
+  const nowMinBucket = Math.floor(nowMs / 60_000);
+  const activeTtTitle = useMemo(() => {
+    const dt = new Date(nowMinBucket * 60_000);
+    const curDay = dt.getDay();
+    const activeTt = db.timetableBlocks.find(
+      (b) => b.autoBlock && b.day === curDay && isTimeWithinWindow(b.startTime, b.endTime, dt)
+    );
+    return activeTt?.title ?? null;
+  }, [db.timetableBlocks, nowMinBucket]);
+
   const activeBlockReason = (() => {
     if (isLocked) return 'Lockdown is active';
     if (
@@ -270,12 +280,7 @@ export default function BlockScreen() {
     if (timer.isRunning && timer.phase === 'focus') {
       return 'Focus session is running';
     }
-    const dt = new Date(nowMs);
-    const curDay = dt.getDay();
-    const activeTt = db.timetableBlocks.find(
-      (b) => b.autoBlock && b.day === curDay && isTimeWithinWindow(b.startTime, b.endTime, dt)
-    );
-    if (activeTt) return `Timetable block "${activeTt.title}" is active`;
+    if (activeTtTitle) return `Timetable block "${activeTtTitle}" is active`;
     if (env.activeScheduleId) return 'A scheduled block is active';
     return null;
   })();
@@ -349,7 +354,7 @@ export default function BlockScreen() {
   };
 
   const handleScanDeviceApps = () => {
-    const list = FocusLockNative.getInstalledApps();
+    const list = PeakNative.getInstalledApps();
     if (list.length === 0) {
       Alert.alert(
         'Native Android Required',
@@ -400,8 +405,8 @@ export default function BlockScreen() {
     const cur = db.settings.autoBlockCategories ?? [];
     const exists = cur.includes(cat);
     const next = exists ? cur.filter((c) => c !== cat) : [...cur, cat];
-    if (isLocked && exists) {
-      Alert.alert('Lockdown Active', 'You cannot disable category blocking during lockdown.');
+    if (activeBlockReason && exists) {
+      Alert.alert('Rule Protected', `${activeBlockReason}. You cannot disable ${cat} category blocking until it ends.`);
       return;
     }
     updateSettings({ autoBlockCategories: next });
@@ -563,7 +568,10 @@ export default function BlockScreen() {
               <View style={styles.ruledRow}>
                 <Pressable
                   onPress={() => {
-                    if (isLocked && db.settings.allowOnlyMode) return;
+                    if (activeBlockReason && db.settings.allowOnlyMode) {
+                      Alert.alert('Rule Protected', `${activeBlockReason}. Allow-Only mode cannot be turned off until it ends.`);
+                      return;
+                    }
                     hapticTap('light');
                     updateSettings({ allowOnlyMode: !db.settings.allowOnlyMode });
                   }}
@@ -586,6 +594,10 @@ export default function BlockScreen() {
 
                 <Pressable
                   onPress={() => {
+                    if (activeBlockReason && db.settings.newAppAutoBlock) {
+                      Alert.alert('Rule Protected', `${activeBlockReason}. 24h Auto-Block cannot be turned off until it ends.`);
+                      return;
+                    }
                     hapticTap('light');
                     updateSettings({ newAppAutoBlock: !db.settings.newAppAutoBlock });
                   }}
@@ -966,8 +978,22 @@ export default function BlockScreen() {
                       <View style={styles.ruledRow}>
                         <Pressable
                           onPress={() => {
-                            hapticTap('light');
                             const nextWhitelist = !item.isWhitelisted;
+                            if (nextWhitelist && item.isEnabled && activeBlockReason) {
+                              Alert.alert(
+                                'Rule Protected',
+                                `${activeBlockReason}. "${item.name}" cannot be whitelisted until the block ends.`
+                              );
+                              return;
+                            }
+                            if (nextWhitelist && isItemQuotaLocked(item)) {
+                              Alert.alert(
+                                'Limit Reached',
+                                `"${item.name}" has already hit its daily limit today and cannot be whitelisted until reset.`
+                              );
+                              return;
+                            }
+                            hapticTap('light');
                             updateBlockedItem(
                               item.id,
                               nextWhitelist

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View, type AlertButton } from 'react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { DotGridBackdrop, IndexLabel, PulseDot } from '@/components/ui/HudPrimitives';
 import {
   registerPeakDialogListener,
@@ -8,7 +8,7 @@ import {
 } from '@/utils/peakAlert';
 
 export const PeakDialogHost: React.FC = React.memo(function PeakDialogHost() {
-  const { theme, hapticTap } = useFocusLock();
+  const { theme, hapticTap } = usePeak();
   const [queue, setQueue] = useState<PeakDialogRequest[]>([]);
 
   useEffect(() => {

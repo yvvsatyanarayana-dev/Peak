@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Line, Polygon, Polyline } from 'react-native-svg';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 
 /**
  * Living Mountain: geometric monochrome peak showing real-time climb progress
@@ -12,7 +12,7 @@ export const LivingMountainSvg: React.FC<{
   elevationLabel: string;
   camps?: number;
 }> = React.memo(function LivingMountainSvg({ progress, elevationLabel, camps = 4 }) {
-  const { theme } = useFocusLock();
+  const { theme } = usePeak();
   const clamped = Math.max(0, Math.min(1, progress));
   const W = 280;
   const H = 132;
@@ -122,7 +122,7 @@ export const DayOrbitRing: React.FC<{
   blockHours: boolean[];
   size?: number;
 }> = React.memo(function DayOrbitRing({ focusHours, blockHours, size = 148 }) {
-  const { theme } = useFocusLock();
+  const { theme } = usePeak();
   const cx = size / 2;
   const cy = size / 2;
   const rOuter = size * 0.42;
@@ -182,7 +182,7 @@ export const DayOrbitRing: React.FC<{
 export const EnergyBarChart: React.FC<{
   data: { hour: number; avg: number; count: number }[];
 }> = React.memo(function EnergyBarChart({ data }) {
-  const { theme } = useFocusLock();
+  const { theme } = usePeak();
   const logged = data.filter((d) => d.count > 0);
   if (logged.length === 0) {
     return (

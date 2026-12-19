@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { AlertTriangle, Share2 } from 'lucide-react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { DotGridBackdrop, IndexLabel } from '@/components/ui/HudPrimitives';
 import { GridCrosshair } from '@/components/ui/TelemetryCrosshair';
@@ -9,7 +9,7 @@ import { computeUrgeForecast } from '@/utils/urgeForecast';
 import { Radius } from '@/constants/theme';
 
 export const TimeThiefCard: React.FC = React.memo(function TimeThiefCard() {
-  const { theme, db, hapticTap } = useFocusLock();
+  const { theme, db, hapticTap } = usePeak();
 
   const autopsy = useMemo(() => {
     const apps = db.blockedItems

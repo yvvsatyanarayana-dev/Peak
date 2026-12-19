@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
 import { Sparkles } from 'lucide-react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { DotGridBackdrop, IndexLabel } from '@/components/ui/HudPrimitives';
 import type { TimetableBlock } from '@/types/models';
@@ -53,7 +53,7 @@ export const CircadianChronosphere: React.FC<CircadianChronosphereProps> = React
     onSelectBlock,
     onOptimizeBlock,
   }) {
-    const { theme, db, hapticTap } = useFocusLock();
+    const { theme, db, hapticTap } = usePeak();
     const [pickedId, setPickedId] = useState<string | null>(null);
 
     const dayBlocks = useMemo(

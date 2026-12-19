@@ -1,10 +1,10 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Lock, Shield, ShieldCheck } from 'lucide-react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { MotionView, SpecularSweep } from '@/components/ui/MotionView';
-import { DotGridBackdrop, IndexLabel, PulseDot, SegmentedMeter } from '@/components/ui/HudPrimitives';
+import { DotGridBackdrop, IndexLabel, PulseDot, RegistrationCorners, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import { ProgressRing } from '@/components/ui/ProgressRing';
 
 interface PeakHeroCardProps {
@@ -39,7 +39,7 @@ export const PeakHeroCard: React.FC<PeakHeroCardProps> = React.memo(function Pea
   level,
   onPressGoal,
 }) {
-  const { theme } = useFocusLock();
+  const { theme } = usePeak();
   const inv = activeHero && !isLockdown;
   const fg = isLockdown ? theme.text : inv ? theme.primaryText : theme.text;
   const fgMuted = isLockdown
@@ -71,6 +71,7 @@ export const PeakHeroCard: React.FC<PeakHeroCardProps> = React.memo(function Pea
         opacity={activeHero ? 0.95 : 0.85}
         breathing={activeHero && !isLockdown}
       />
+      <RegistrationCorners size={10} inset={11} color={ruleColor} />
       <SpecularSweep inverted={inv} />
 
       {/* Main Content */}

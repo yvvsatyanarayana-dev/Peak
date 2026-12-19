@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { MotionView } from '@/components/ui/MotionView';
 import { IndexLabel, PulseDot } from '@/components/ui/HudPrimitives';
@@ -15,7 +15,7 @@ interface FeedRow {
 }
 
 export const ActivityFeed: React.FC<{ limit?: number }> = React.memo(function ActivityFeed({ limit = 4 }) {
-  const { theme, db } = useFocusLock();
+  const { theme, db } = usePeak();
 
   const rows: FeedRow[] = useMemo(() => {
     const cap = limit * 2;

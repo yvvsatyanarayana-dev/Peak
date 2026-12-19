@@ -8,7 +8,7 @@ import { ExpoConfig, ConfigContext } from 'expo/config';
 export default ({ config }: ConfigContext): ExpoConfig => {
   const isStrictOfflineRelease =
     process.env.EAS_BUILD_PROFILE === 'production' ||
-    process.env.FOCUSLOCK_OFFLINE_RELEASE === '1';
+    process.env.peak_OFFLINE_RELEASE === '1';
 
   const existingBlocked = config.android?.blockedPermissions ?? [];
   const blockedPermissions = isStrictOfflineRelease
@@ -18,7 +18,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   return {
     ...config,
     name: config.name ?? 'Peak',
-    slug: config.slug ?? 'focuslock',
+    slug: config.slug ?? 'peak',
     android: {
       ...config.android,
       blockedPermissions,

@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { Alert, Modal, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { ShieldAlert, ShieldCheck, Share2, X } from 'lucide-react-native';
-import { useFocusLock, useFocusStats } from '@/context/FocusLockContext';
+import { usePeak, useFocusStats } from '@/context/PeakContext';
 import { DotGridBackdrop, IndexLabel, PulseDot } from '@/components/ui/HudPrimitives';
 import { QrMatrix } from '@/components/ui/QrMatrix';
 import { buildFocusProofCertificate } from '@/utils/focusProof';
@@ -14,7 +14,7 @@ interface FocusProofModalProps {
 
 export const FocusProofModal: React.FC<FocusProofModalProps> = React.memo(
   function FocusProofModal({ visible, onClose }) {
-    const { theme, db, nowMs, hapticTap } = useFocusLock();
+    const { theme, db, nowMs, hapticTap } = usePeak();
     const stats = useFocusStats();
 
     const today = todayKey();

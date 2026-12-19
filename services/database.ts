@@ -224,7 +224,7 @@ export function createInitialSnapshot(): FocusDatabaseSnapshot {
   };
 }
 
-const WEB_STORAGE_KEY = 'focuslock_sqlite_snapshot_v1';
+const WEB_STORAGE_KEY = 'peak_sqlite_snapshot_v1';
 
 const getSqliteDb = getNativeSqliteDb;
 

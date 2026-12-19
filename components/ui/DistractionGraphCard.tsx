@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Line, Text as SvgText } from 'react-native-svg';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel } from '@/components/ui/HudPrimitives';
 import { buildDistractionGraph } from '@/utils/distractionGraph';
@@ -12,7 +12,7 @@ const CY = SIZE / 2;
 const ORBIT_R = 84;
 
 export const DistractionGraphCard: React.FC = React.memo(function DistractionGraphCard() {
-  const { theme, db, hapticTap } = useFocusLock();
+  const { theme, db, hapticTap } = usePeak();
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
 
   const graph = useMemo(

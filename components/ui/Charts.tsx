@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Line, Path, Polyline, Polygon, Rect, Text as SvgText } from 'react-native-svg';
-import { useFocusLock } from '@/context/FocusLockContext';
+import { usePeak } from '@/context/PeakContext';
 import { dayShortLabel } from '@/utils/time';
 
 interface WeeklyBarChartProps {
@@ -10,7 +10,7 @@ interface WeeklyBarChartProps {
 }
 
 export const WeeklyBarChart: React.FC<WeeklyBarChartProps> = React.memo(function WeeklyBarChart({ data, goalMin }) {
-  const { theme, hapticTap } = useFocusLock();
+  const { theme, hapticTap } = usePeak();
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
   const maxVal = Math.max(goalMin, ...data.map((d) => d.focusMin), 30);
   const width = 320;
@@ -131,7 +131,7 @@ const DAY_LABELS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const DAY_FULL = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export const DistractionHeatmap: React.FC<DistractionHeatmapProps> = React.memo(function DistractionHeatmap({ matrix, maxValue }) {
-  const { theme, hapticTap } = useFocusLock();
+  const { theme, hapticTap } = usePeak();
   const [selectedCell, setSelectedCell] = useState<{ r: number; c: number; val: number } | null>(null);
   const safeMax = Math.max(1, maxValue);
 
@@ -222,7 +222,7 @@ interface FocusTrendAreaChartProps {
 }
 
 export const FocusTrendAreaChart: React.FC<FocusTrendAreaChartProps> = React.memo(function FocusTrendAreaChart({ data, goalMin }) {
-  const { theme } = useFocusLock();
+  const { theme } = usePeak();
   const width = 320;
   const height = 132;
   const padX = 16;
@@ -275,7 +275,7 @@ interface DeflectionDonutChartProps {
 }
 
 export const DeflectionDonutChart: React.FC<DeflectionDonutChartProps> = React.memo(function DeflectionDonutChart({ deflected, unlocked }) {
-  const { theme } = useFocusLock();
+  const { theme } = usePeak();
   const total = Math.max(0, deflected + unlocked);
   const rate = total === 0 ? 1 : deflected / total;
   const size = 96;
@@ -334,7 +334,7 @@ interface HourlyProfileChartProps {
 }
 
 export const HourlyProfileChart: React.FC<HourlyProfileChartProps> = React.memo(function HourlyProfileChart({ matrix }) {
-  const { theme } = useFocusLock();
+  const { theme } = usePeak();
   const hourly = Array.from({ length: 24 }, (_, h) => matrix.reduce((acc, row) => acc + (row[h] ?? 0), 0));
   const maxVal = Math.max(1, ...hourly);
   const peakVal = Math.max(...hourly);
@@ -375,7 +375,7 @@ interface ProjectBreakdownChartProps {
 }
 
 export const ProjectBreakdownChart: React.FC<ProjectBreakdownChartProps> = React.memo(function ProjectBreakdownChart({ projects }) {
-  const { theme } = useFocusLock();
+  const { theme } = usePeak();
   const sorted = [...projects].sort((a, b) => b.totalFocusSec - a.totalFocusSec).slice(0, 5);
   const maxSec = Math.max(60, ...sorted.map((p) => p.totalFocusSec));
 
@@ -430,7 +430,7 @@ interface CleanScoreGaugeChartProps {
  */
 export const CleanScoreGaugeChart: React.FC<CleanScoreGaugeChartProps> = React.memo(
   function CleanScoreGaugeChart({ score, grade, label }) {
-    const { theme } = useFocusLock();
+    const { theme } = usePeak();
     const clamped = Math.max(0, Math.min(100, score));
     const r = 68;
     const cx = 90;
@@ -496,7 +496,7 @@ interface CumulativeFocusChartProps {
  */
 export const CumulativeFocusChart: React.FC<CumulativeFocusChartProps> = React.memo(
   function CumulativeFocusChart({ data }) {
-    const { theme } = useFocusLock();
+    const { theme } = usePeak();
     const width = 320;
     const height = 116;
     const padX = 24;
@@ -559,7 +559,7 @@ interface DisciplineRadarChartProps {
  */
 export const DisciplineRadarChart: React.FC<DisciplineRadarChartProps> = React.memo(
   function DisciplineRadarChart({ axes }) {
-    const { theme } = useFocusLock();
+    const { theme } = usePeak();
     const size = 216;
     const cx = size / 2;
     const cy = size / 2;
@@ -653,7 +653,7 @@ interface FocusVelocityMatrixProps {
  */
 export const FocusVelocityMatrix: React.FC<FocusVelocityMatrixProps> = React.memo(
   function FocusVelocityMatrix({ sessions, goalMin }) {
-    const { theme } = useFocusLock();
+    const { theme } = usePeak();
     const goal = Math.max(15, goalMin);
     const now = new Date();
     const dayTotals: Record<string, number> = {};
@@ -730,7 +730,7 @@ const MONTH_SHORT = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D']
  */
 export const MonthlyBarChart: React.FC<MonthlyBarChartProps> = React.memo(
   function MonthlyBarChart({ monthlyMinutes }) {
-    const { theme } = useFocusLock();
+    const { theme } = usePeak();
     const maxVal = Math.max(60, ...monthlyMinutes);
     const totalMin = monthlyMinutes.reduce((a, b) => a + b, 0);
     const curMonth = new Date().getMonth();
@@ -801,7 +801,7 @@ export interface TaskAnalyticsChartProps {
  */
 export const TaskAnalyticsChart: React.FC<TaskAnalyticsChartProps> = React.memo(
   function TaskAnalyticsChart({ tasks, today }) {
-    const { theme } = useFocusLock();
+    const { theme } = usePeak();
     const { total, statusCounts, areaStats, overdue, top3Done, top3Total, completionPct } =
       React.useMemo(() => {
         const sc = { todo: 0, doing: 0, waiting: 0, done: 0 };
@@ -966,7 +966,7 @@ export interface YearHeatmapChartProps {
  */
 export const YearHeatmapChart: React.FC<YearHeatmapChartProps> = React.memo(
   function YearHeatmapChart({ sessions, blockEvents, tasks, goalMin }) {
-    const { theme } = useFocusLock();
+    const { theme } = usePeak();
     const [selectedKey, setSelectedKey] = React.useState<string | null>(null);
 
     const { weeks, dayDataMap, activeDays, totalYearMin } = React.useMemo(() => {

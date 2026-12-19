@@ -1,5 +1,5 @@
 import { Platform } from 'react-native';
-import { FocusLockNative } from '@/modules/focuslock-blocker/src';
+import { PeakNative } from '@/modules/peak-blocker/src';
 
 export type SoundPreset =
   | 'off'
@@ -102,7 +102,7 @@ class FocusSoundEngine {
   setVolume(vol: number) {
     this.volume = Math.max(0, Math.min(1, vol));
     if (Platform.OS !== 'web') {
-      FocusLockNative.setFocusSoundVolume(this.volume);
+      PeakNative.setFocusSoundVolume(this.volume);
       return;
     }
     if (this.webAudioEl) {
@@ -118,8 +118,8 @@ class FocusSoundEngine {
     this.activeTrackId = trackId;
     this.currentPreset = 'off';
     if (Platform.OS !== 'web') {
-      FocusLockNative.setFocusSoundVolume(this.volume);
-      return FocusLockNative.playAudioFile(uri, loop);
+      PeakNative.setFocusSoundVolume(this.volume);
+      return PeakNative.playAudioFile(uri, loop);
     }
     try {
       const audio = new Audio(uri);
@@ -140,8 +140,8 @@ class FocusSoundEngine {
     this.currentPreset = preset;
     if (preset === 'off') return;
     if (Platform.OS !== 'web') {
-      FocusLockNative.setFocusSoundVolume(this.volume);
-      FocusLockNative.playFocusSound(preset);
+      PeakNative.setFocusSoundVolume(this.volume);
+      PeakNative.playFocusSound(preset);
       return;
     }
 
@@ -213,7 +213,7 @@ class FocusSoundEngine {
       this.chordTimer = null;
     }
     if (Platform.OS !== 'web') {
-      FocusLockNative.stopFocusSound();
+      PeakNative.stopFocusSound();
       return;
     }
     try {
