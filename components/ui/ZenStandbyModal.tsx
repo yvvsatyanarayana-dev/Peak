@@ -23,11 +23,12 @@ export const ZenStandbyModal: React.FC<ZenStandbyModalProps> = React.memo(
     } = useFocusLock();
 
     const [shiftOffset, setShiftOffset] = useState({ x: 0, y: 0 });
+    const nowMinBucket = Math.floor(nowMs / 60_000);
 
     // Subtle OLED pixel-shift every 60s to prevent burn-in
     useEffect(() => {
       if (!visible) return;
-      const idx = Math.floor(nowMs / 60_000) % 4;
+      const idx = nowMinBucket % 4;
       const offsets = [
         { x: 0, y: 0 },
         { x: 3, y: 2 },
@@ -35,7 +36,7 @@ export const ZenStandbyModal: React.FC<ZenStandbyModalProps> = React.memo(
         { x: -3, y: -2 },
       ];
       setShiftOffset(offsets[idx]);
-    }, [visible, nowMs]);
+    }, [visible, nowMinBucket]);
 
     // Keep screen awake & hide status bar while Zen Standby desk clock is open
     useEffect(() => {
@@ -57,7 +58,7 @@ export const ZenStandbyModal: React.FC<ZenStandbyModalProps> = React.memo(
     }, [visible]);
 
     const clockInfo = useMemo(() => {
-      const dt = new Date(nowMs);
+      const dt = new Date(nowMinBucket * 60_000);
       const timeStr = dt.toLocaleTimeString([], {
         hour: '2-digit',
         minute: '2-digit',
@@ -73,7 +74,7 @@ export const ZenStandbyModal: React.FC<ZenStandbyModalProps> = React.memo(
         (b) => b.day === dow && isTimeWithinWindow(b.startTime, b.endTime, dt)
       );
       return { timeStr, dateStr, activeBlock };
-    }, [nowMs, db.timetableBlocks]);
+    }, [nowMinBucket, db.timetableBlocks]);
 
     return (
       <Modal

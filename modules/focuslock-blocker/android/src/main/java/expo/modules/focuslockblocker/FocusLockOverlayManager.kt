@@ -10,9 +10,11 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
@@ -159,10 +161,12 @@ object FocusLockOverlayManager {
 
       val accentCol = resolveAccentColor(isDark, accentPreset)
       val bgCol = if (isDark) Color.argb(244, 11, 11, 14) else Color.argb(248, 255, 255, 255)
+      val borderCol = if (isDark) Color.rgb(38, 38, 46) else Color.rgb(224, 224, 230)
       val textCol = if (isDark) Color.WHITE else Color.rgb(9, 9, 11)
       val mutedCol = if (isDark) Color.rgb(161, 161, 170) else Color.rgb(113, 113, 122)
       val trackCol = if (isDark) Color.rgb(39, 39, 42) else Color.rgb(228, 228, 231)
       val chipBg = if (isDark) Color.rgb(24, 24, 27) else Color.rgb(244, 244, 245)
+      val accentSoftBg = Color.argb(28, Color.red(accentCol), Color.green(accentCol), Color.blue(accentCol))
 
       var pill = studyPill
       if (pill == null) {
@@ -188,8 +192,8 @@ object FocusLockOverlayManager {
         }
 
         val dot = View(context).apply {
-          layoutParams = LinearLayout.LayoutParams(dp(7), dp(7)).apply {
-            marginEnd = dp(7)
+          layoutParams = LinearLayout.LayoutParams(dp(6), dp(6)).apply {
+            marginEnd = dp(6)
           }
           background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
@@ -197,19 +201,35 @@ object FocusLockOverlayManager {
           }
         }
         val lblView = TextView(context).apply {
-          textSize = 11f
+          textSize = 10.5f
           typeface = Typeface.DEFAULT_BOLD
           maxLines = 1
+          ellipsize = TextUtils.TruncateAt.END
+          maxWidth = dp(86)
           setTextColor(mutedCol)
           layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
-          ).apply { marginEnd = dp(8) }
+          ).apply { marginEnd = dp(6) }
         }
         val clkView = TextView(context).apply {
-          textSize = 12.5f
+          textSize = 12f
           typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
           setTextColor(textCol)
+          layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+          ).apply { marginEnd = dp(6) }
+        }
+        val pctView = TextView(context).apply {
+          textSize = 9f
+          typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+          setTextColor(accentCol)
+          setPadding(dp(5), dp(2), dp(5), dp(2))
+          background = GradientDrawable().apply {
+            setColor(accentSoftBg)
+            cornerRadius = dp(6).toFloat()
+          }
         }
         val topRow = LinearLayout(context).apply {
           orientation = LinearLayout.HORIZONTAL
@@ -217,36 +237,30 @@ object FocusLockOverlayManager {
           addView(dot)
           addView(lblView)
           addView(clkView)
+          addView(pctView)
         }
 
         val progFill = View(context).apply {
-          layoutParams = LinearLayout.LayoutParams(dp(40), dp(3))
+          layoutParams = LinearLayout.LayoutParams(dp(24), dp(2))
           background = GradientDrawable().apply {
             setColor(accentCol)
-            cornerRadius = dp(2).toFloat()
+            cornerRadius = dp(1).toFloat()
           }
         }
         val progTrack = LinearLayout(context).apply {
           orientation = LinearLayout.HORIZONTAL
           layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
-            dp(3)
-          ).apply { topMargin = dp(5) }
+            dp(2)
+          ).apply { topMargin = dp(4) }
           background = GradientDrawable().apply {
             setColor(trackCol)
-            cornerRadius = dp(2).toFloat()
+            cornerRadius = dp(1).toFloat()
+          }
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            clipToOutline = true
           }
           addView(progFill)
-        }
-
-        val pctView = TextView(context).apply {
-          textSize = 9.5f
-          typeface = Typeface.DEFAULT_BOLD
-          setTextColor(mutedCol)
-          layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-          ).apply { marginEnd = dp(8) }
         }
         val openBtn = TextView(context).apply {
           text = "OPEN"
@@ -295,20 +309,23 @@ object FocusLockOverlayManager {
           layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
-          ).apply { topMargin = dp(7) }
-          addView(pctView)
+          ).apply { topMargin = dp(6) }
           addView(openBtn)
           addView(hideBtn)
         }
 
         val container = LinearLayout(context).apply {
           orientation = LinearLayout.VERTICAL
-          setPadding(dp(12), dp(7), dp(12), dp(7))
+          setPadding(dp(10), dp(6), dp(10), dp(6))
           elevation = dp(10).toFloat()
           background = GradientDrawable().apply {
             setColor(bgCol)
-            cornerRadius = dp(18).toFloat()
-            setStroke(dp(1).coerceAtLeast(2), accentCol)
+            cornerRadius = dp(14).toFloat()
+            setStroke(dp(1).coerceAtLeast(1), borderCol)
+          }
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            outlineProvider = ViewOutlineProvider.BACKGROUND
+            clipToOutline = true
           }
           addView(topRow)
           addView(progTrack)
@@ -374,8 +391,8 @@ object FocusLockOverlayManager {
       } else {
         pill.background = GradientDrawable().apply {
           setColor(bgCol)
-          cornerRadius = dp(18).toFloat()
-          setStroke(dp(1).coerceAtLeast(2), accentCol)
+          cornerRadius = dp(14).toFloat()
+          setStroke(dp(1).coerceAtLeast(1), borderCol)
         }
         studyPillDotView?.background = GradientDrawable().apply {
           shape = GradientDrawable.OVAL
@@ -383,13 +400,22 @@ object FocusLockOverlayManager {
         }
         studyPillLabelView?.setTextColor(mutedCol)
         studyPillClockView?.setTextColor(textCol)
+        studyPillPctView?.setTextColor(accentCol)
+        studyPillPctView?.background = GradientDrawable().apply {
+          setColor(accentSoftBg)
+          cornerRadius = dp(6).toFloat()
+        }
+        studyPillProgressTrack?.background = GradientDrawable().apply {
+          setColor(trackCol)
+          cornerRadius = dp(1).toFloat()
+        }
         studyPillProgressFill?.background = GradientDrawable().apply {
           setColor(accentCol)
-          cornerRadius = dp(2).toFloat()
+          cornerRadius = dp(1).toFloat()
         }
       }
 
-      val cleanLabel = label.trim().ifEmpty { "FOCUS" }.take(14)
+      val cleanLabel = label.trim().ifEmpty { "FOCUS" }
       studyPillLabelView?.text = cleanLabel
 
       val safeTotalMs = totalMs.coerceAtLeast(60_000L)
@@ -418,12 +444,12 @@ object FocusLockOverlayManager {
             String.format("%02d:%02d", mins, secs)
           }
           val progress = (1f - (leftMs.toFloat() / safeTotalMs.toFloat())).coerceIn(0.05f, 1f)
-          studyPillPctView?.text = "${(progress * 100).toInt()}% DONE"
+          studyPillPctView?.text = "${(progress * 100).toInt()}%"
           val trackW = studyPillProgressTrack?.width ?: 0
           if (trackW > 0) {
             studyPillProgressFill?.layoutParams = LinearLayout.LayoutParams(
-              (trackW * progress).toInt().coerceAtLeast(dp(6)),
-              dp(3)
+              (trackW * progress).toInt().coerceAtLeast(dp(4)),
+              dp(2)
             )
           }
           handler.postDelayed(this, 1000L)

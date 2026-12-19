@@ -230,6 +230,12 @@ export default function StatsScreen() {
     [db.blockEvents]
   );
 
+  const nowMinBucket = Math.floor(nowMs / 60_000);
+  const forecast = useMemo(
+    () => computeRelapseForecast(db.blockEvents, db.sessions, nowMinBucket * 60_000),
+    [db.blockEvents, db.sessions, nowMinBucket]
+  );
+
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
       <GlassAmbientBackdrop />
@@ -909,11 +915,8 @@ export default function StatsScreen() {
         <OneiricJournalCard />
 
         {/* Relapse Predictor Telemetry Card */}
-        {(() => {
-          const forecast = computeRelapseForecast(db.blockEvents, db.sessions, nowMs);
-          return (
-            <>
-              <SectionHeader title="Relapse Predictor" />
+        <>
+          <SectionHeader title="Relapse Predictor" />
               <Card style={{ gap: 8 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                   <IndexLabel index="AI" label="14-DAY RISK FORECAST" />
@@ -932,8 +935,6 @@ export default function StatsScreen() {
                 </Text>
               </Card>
             </>
-          );
-        })()}
 
         {/* Export PDF / CSV inside Recessed Instrument Well */}
         <SectionHeader title="Export Reports" />

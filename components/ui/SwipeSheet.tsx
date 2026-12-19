@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   PanResponder,
@@ -9,6 +9,8 @@ import {
   ViewStyle,
 } from 'react-native';
 import { useFocusLock } from '@/context/FocusLockContext';
+
+const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 
 interface SwipeSheetProps {
   onClose: () => void;
@@ -25,55 +27,81 @@ export const SwipeSheet: React.FC<SwipeSheetProps> = React.memo(function SwipeSh
 }) {
   const { theme } = useFocusLock();
   const [translateY] = useState(() => new Animated.Value(0));
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     translateY.setValue(0);
   }, [translateY]);
 
+  const clampedTranslateY = useMemo(
+    () =>
+      translateY.interpolate({
+        inputRange: [-40, 0, 520],
+        outputRange: [-6, 0, 520],
+        extrapolate: 'clamp',
+      }),
+    [translateY]
+  );
+
+  const sheetOpacity = useMemo(
+    () =>
+      translateY.interpolate({
+        inputRange: [0, 320],
+        outputRange: [1, 0.35],
+        extrapolate: 'clamp',
+      }),
+    [translateY]
+  );
+
   const panResponder = useMemo(
     () =>
       PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
+        onStartShouldSetPanResponder: () => false,
         onMoveShouldSetPanResponder: (_, g) =>
           g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx) * 1.2,
         onMoveShouldSetPanResponderCapture: (_, g) =>
           g.dy > 8 && Math.abs(g.dy) > Math.abs(g.dx) * 1.25,
         onPanResponderTerminationRequest: () => false,
-        onPanResponderMove: (_, g) => {
-          if (g.dy > 0) {
-            translateY.setValue(g.dy);
-          }
-        },
+        onPanResponderMove: Animated.event([null, { dy: translateY }], {
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
         onPanResponderRelease: (_, g) => {
-          if (g.dy > 90 || g.vy > 0.75) {
+          if (g.dy > 85 || g.vy > 0.65) {
             Animated.timing(translateY, {
-              toValue: 320,
-              duration: 150,
-              useNativeDriver: Platform.OS !== 'web',
+              toValue: 360,
+              duration: 140,
+              useNativeDriver: USE_NATIVE_DRIVER,
             }).start(() => {
-              onClose();
+              onCloseRef.current();
             });
           } else {
             Animated.spring(translateY, {
               toValue: 0,
-              useNativeDriver: Platform.OS !== 'web',
-              bounciness: 5,
+              useNativeDriver: USE_NATIVE_DRIVER,
+              stiffness: 380,
+              damping: 28,
+              mass: 0.6,
             }).start();
           }
         },
         onPanResponderTerminate: () => {
           Animated.spring(translateY, {
             toValue: 0,
-            useNativeDriver: Platform.OS !== 'web',
+            useNativeDriver: USE_NATIVE_DRIVER,
+            stiffness: 380,
+            damping: 28,
+            mass: 0.6,
           }).start();
         },
       }),
-    [translateY, onClose]
+    [translateY]
   );
 
   return (
     <Animated.View
-      style={[{ transform: [{ translateY }] }, style]}
+      renderToHardwareTextureAndroid
+      style={[{ transform: [{ translateY: clampedTranslateY }], opacity: sheetOpacity }, style]}
       {...panResponder.panHandlers}
     >
       {showHandle && (

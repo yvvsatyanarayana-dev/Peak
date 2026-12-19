@@ -17,7 +17,7 @@ interface CircadianChronosphereProps {
   onOptimizeBlock?: (block: TimetableBlock, targetStartHour: number) => void;
 }
 
-const SIZE = 216;
+const SIZE = 224;
 const CX = SIZE / 2;
 const CY = SIZE / 2;
 const R_RING = 78;
@@ -79,11 +79,14 @@ export const CircadianChronosphere: React.FC<CircadianChronosphereProps> = React
       [dayBlocks, pickedId]
     );
 
-    const nowPos = polarToXY(CX, CY, R_RING, (nowMin / 1440) * 360);
+    const nowAngle = (nowMin / 1440) * 360;
+    const nowInner = polarToXY(CX, CY, R_RING - 11, nowAngle);
+    const nowOuter = polarToXY(CX, CY, R_RING + 11, nowAngle);
+    const nowPos = polarToXY(CX, CY, R_RING, nowAngle);
     const peakArcPath = describeArc(
       CX,
       CY,
-      R_RING + 12,
+      R_RING + 17,
       profile.peakStartHour * 60,
       profile.peakEndHour * 60
     );
@@ -109,13 +112,34 @@ export const CircadianChronosphere: React.FC<CircadianChronosphereProps> = React
         <DotGridBackdrop spacing={14} opacity={0.35} />
         <View style={styles.topRow}>
           <IndexLabel index="24H" label="CIRCADIAN CHRONOSPHERE" />
-          <Text style={[styles.peakBadge, { color: theme.emerald }]}>
-            PEAK {fmtHourShort(profile.peakStartHour)}–{fmtHourShort(profile.peakEndHour)}
-          </Text>
+          <View style={[styles.peakPill, { backgroundColor: theme.primarySoft, borderColor: theme.primary }]}>
+            <Text style={[styles.peakBadge, { color: theme.primary }]}>
+              PEAK {fmtHourShort(profile.peakStartHour)}–{fmtHourShort(profile.peakEndHour)}
+            </Text>
+          </View>
         </View>
 
         <View style={styles.dialWrap}>
           <Svg width={SIZE} height={SIZE}>
+            {/* 24-Hour Precision Bezel Ticks */}
+            {Array.from({ length: 24 }).map((_, h) => {
+              const a = (h / 24) * 360;
+              const isMajor = h % 6 === 0;
+              const p1 = polarToXY(CX, CY, R_RING + 10, a);
+              const p2 = polarToXY(CX, CY, R_RING + (isMajor ? 15 : 13), a);
+              return (
+                <Line
+                  key={h}
+                  x1={p1.x}
+                  y1={p1.y}
+                  x2={p2.x}
+                  y2={p2.y}
+                  stroke={isMajor ? theme.borderStrong : theme.border}
+                  strokeWidth={isMajor ? 1.5 : 1}
+                />
+              );
+            })}
+
             {/* Base 24h Ring */}
             <Circle
               cx={CX}
@@ -126,14 +150,14 @@ export const CircadianChronosphere: React.FC<CircadianChronosphereProps> = React
               fill="none"
             />
 
-            {/* Prime-Time Halo Arc */}
+            {/* Prime-Time Halo Arc (Theme Primary) */}
             <Path
               d={peakArcPath}
-              stroke={theme.emerald}
+              stroke={theme.primary}
               strokeWidth={3}
               strokeLinecap="round"
               fill="none"
-              opacity={0.75}
+              opacity={0.85}
             />
 
             {/* Timetable Block Arcs */}
@@ -154,12 +178,22 @@ export const CircadianChronosphere: React.FC<CircadianChronosphereProps> = React
                   fill="none"
                   onPress={() => {
                     hapticTap('light');
-                    setPickedId(b.id);
+                    setPickedId((prev) => (prev === b.id ? null : b.id));
                     onSelectBlock?.(b);
                   }}
                 />
               );
             })}
+
+            {/* Inner Architectural Hub (keeps center text 100% clear) */}
+            <Circle
+              cx={CX}
+              cy={CY}
+              r={42}
+              fill={theme.surfaceAlt}
+              stroke={theme.border}
+              strokeWidth={1}
+            />
 
             {/* Cardinal Hour Labels */}
             {[
@@ -168,7 +202,7 @@ export const CircadianChronosphere: React.FC<CircadianChronosphereProps> = React
               { h: 12, label: '12' },
               { h: 18, label: '18' },
             ].map((m) => {
-              const p = polarToXY(CX, CY, R_RING - 24, (m.h / 24) * 360);
+              const p = polarToXY(CX, CY, R_RING - 22, (m.h / 24) * 360);
               return (
                 <SvgText
                   key={m.label}
@@ -184,17 +218,24 @@ export const CircadianChronosphere: React.FC<CircadianChronosphereProps> = React
               );
             })}
 
-            {/* Live Time Needle */}
+            {/* Live Time Rim Cursor (does not cross center text) */}
             <Line
-              x1={CX}
-              y1={CY}
-              x2={nowPos.x}
-              y2={nowPos.y}
-              stroke={theme.danger}
-              strokeWidth={1.6}
+              x1={nowInner.x}
+              y1={nowInner.y}
+              x2={nowOuter.x}
+              y2={nowOuter.y}
+              stroke={theme.text}
+              strokeWidth={2}
+              strokeLinecap="round"
             />
-            <Circle cx={nowPos.x} cy={nowPos.y} r={4} fill={theme.danger} />
-            <Circle cx={CX} cy={CY} r={3.5} fill={theme.text} />
+            <Circle
+              cx={nowPos.x}
+              cy={nowPos.y}
+              r={4}
+              fill={theme.primary}
+              stroke={theme.surface}
+              strokeWidth={1.5}
+            />
           </Svg>
 
           {/* Center Readout */}
@@ -202,7 +243,7 @@ export const CircadianChronosphere: React.FC<CircadianChronosphereProps> = React
             <Text style={[styles.centerBig, { color: theme.text }]}>
               {dayBlocks.length} BLK
             </Text>
-            <Text style={[styles.centerSub, { color: theme.textMuted }]}>
+            <Text style={[styles.centerSub, { color: theme.primary }]}>
               {pickedBlock ? pickedBlock.startTime : `${fmtHourShort(profile.peakStartHour)} PEAK`}
             </Text>
           </View>
@@ -247,10 +288,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  peakPill: {
+    borderRadius: 8,
+    borderWidth: 1,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
   peakBadge: {
-    fontSize: 9.5,
+    fontSize: 9,
     fontWeight: '900',
     letterSpacing: 0.8,
+    fontVariant: ['tabular-nums'],
   },
   dialWrap: {
     alignItems: 'center',

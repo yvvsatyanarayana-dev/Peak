@@ -328,6 +328,11 @@ object FocusLockRuleEngine {
     return getQuickBlockUntil(context) > System.currentTimeMillis()
   }
 
+  fun getQuickBlockRemainingMin(context: Context): Int {
+    val diff = getQuickBlockUntil(context) - System.currentTimeMillis()
+    return if (diff > 0L) ((diff + 59_999L) / 60_000L).toInt().coerceAtLeast(1) else 0
+  }
+
   fun setChargerLockActive(context: Context, active: Boolean) {
     cachedChargerActive = active
     prefs(context).edit().putBoolean(KEY_CHARGER_LOCK_ACTIVE, active).apply()
