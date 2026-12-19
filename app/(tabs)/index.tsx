@@ -18,6 +18,7 @@ import {
   Settings,
   SlidersHorizontal,
   Square,
+  Wind,
   X,
 } from 'lucide-react-native';
 import { useFocusLock, useFocusStats } from '@/context/FocusLockContext';
@@ -27,6 +28,8 @@ import { PeakHeroCard } from '@/components/ui/PeakHeroCard';
 import { WeeklyStreakStrip } from '@/components/ui/WeeklyStreakStrip';
 import { SwipeSheet } from '@/components/ui/SwipeSheet';
 import { ControlCenterModal } from '@/components/ui/ControlCenterModal';
+import { FlipTelemetryCard } from '@/components/ui/FlipTelemetryCard';
+import { BoxBreathingModal } from '@/components/ui/BoxBreathingModal';
 import { MotionView } from '@/components/ui/MotionView';
 import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel, PulseDot, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import { ActivityFeed } from '@/components/ui/ActivityFeed';
@@ -104,8 +107,9 @@ export default function HomeScreen() {
     () => db.blockedItems.filter((i) => i.isEnabled && !i.isWhitelisted).length,
     [db.blockedItems]
   );
+  const nowMinBucket = Math.floor(nowMs / 60_000);
   const activeTimetableInfo = useMemo(() => {
-    const now = new Date(nowMs);
+    const now = new Date(nowMinBucket * 60_000);
     const dow = now.getDay();
     const curMin = now.getHours() * 60 + now.getMinutes();
     const toMin = (hhmm: string) => {
@@ -123,9 +127,74 @@ export default function HomeScreen() {
     const remMin = Math.max(1, (eMin - curMin + 1440) % 1440);
     return {
       block: found,
-      endMs: nowMs + remMin * 60_000 - now.getSeconds() * 1000,
+      endMs: nowMinBucket * 60_000 + remMin * 60_000,
     };
-  }, [db.timetableBlocks, nowMs]);
+  }, [db.timetableBlocks, nowMinBucket]);
+  const nextUpBentoInfo = useMemo(() => {
+    const now = new Date(nowMinBucket * 60_000);
+    const curDay = now.getDay();
+    const curDateKey = todayKey(now);
+    const curHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    type UnifiedSlot = {
+      id: string;
+      title: string;
+      startTime: string;
+      endTime: string;
+      subtitle: string;
+      autoBlock: boolean;
+      autoPomodoro: boolean;
+      isPlanner: boolean;
+    };
+    const ttSlots: UnifiedSlot[] = db.timetableBlocks
+      .filter((b) => b.day === curDay && b.endTime > curHHMM)
+      .map((b) => ({
+        id: b.id,
+        title: b.title,
+        startTime: b.startTime,
+        endTime: b.endTime,
+        subtitle: b.location || b.category.toUpperCase(),
+        autoBlock: !!b.autoBlock,
+        autoPomodoro: !!b.autoPomodoro,
+        isPlanner: false,
+      }));
+    const plannerSlots: UnifiedSlot[] = db.timeBlocks
+      .filter((b) => b.date === curDateKey && !b.done && b.endTime > curHHMM)
+      .map((b) => ({
+        id: b.id,
+        title: b.title,
+        startTime: b.startTime,
+        endTime: b.endTime,
+        subtitle: 'PLANNER',
+        autoBlock: true,
+        autoPomodoro: false,
+        isPlanner: true,
+      }));
+    const allUpcoming = [...ttSlots, ...plannerSlots].sort((a, b) =>
+      a.startTime.localeCompare(b.startTime)
+    );
+    const liveMatches = allUpcoming
+      .filter((b) => b.startTime <= curHHMM && b.endTime > curHHMM)
+      .sort((a, b) => {
+        const aScore = (a.autoBlock || a.autoPomodoro ? 2 : 0) + (a.isPlanner ? 1 : 0);
+        const bScore = (b.autoBlock || b.autoPomodoro ? 2 : 0) + (b.isPlanner ? 1 : 0);
+        return bScore - aScore;
+      });
+    const liveBlock = liveMatches[0] ?? null;
+    const nextBlock = liveBlock ?? allUpcoming[0] ?? null;
+    const extraOverlapCount = liveMatches.length > 1 ? liveMatches.length - 1 : 0;
+    const toMin = (hhmm: string) => {
+      const [h, m] = hhmm.split(':').map(Number);
+      return (h || 0) * 60 + (m || 0);
+    };
+    const upNextTt =
+      nextBlock && !!liveBlock && !liveBlock.autoBlock && !liveBlock.autoPomodoro
+        ? db.timetableBlocks
+            .filter((b) => b.day === curDay && toMin(b.startTime) >= toMin(nextBlock.endTime))
+            .sort((a, b) => toMin(a.startTime) - toMin(b.startTime))[0] ?? null
+        : null;
+    return { liveBlock, nextBlock, extraOverlapCount, nowMin, upNextTt };
+  }, [db.timetableBlocks, db.timeBlocks, nowMinBucket]);
   const activeHero = isQuickActive || timer.isRunning || !!activeTimetableInfo;
   const nextTask = useMemo(() => db.tasks.find((t) => !t.done) ?? null, [db.tasks]);
   const isMinimalHome = !!db.settings.minimalHomeMode;
@@ -133,6 +202,13 @@ export default function HomeScreen() {
   const densityPadH = cardDensity === 'compact' ? 12 : cardDensity === 'spacious' ? 20 : Spacing.md;
   const densityGap = cardDensity === 'compact' ? 8 : cardDensity === 'spacious' ? 16 : 12;
   const [headerTrayOpen, setHeaderTrayOpen] = React.useState(false);
+  const [breathOpen, setBreathOpen] = React.useState(false);
+  const [belowFoldReady, setBelowFoldReady] = React.useState(false);
+
+  React.useEffect(() => {
+    const raf = requestAnimationFrame(() => setBelowFoldReady(true));
+    return () => cancelAnimationFrame(raf);
+  }, []);
 
   const orderedHomeSections = useMemo(() => {
     const saved = db.settings.homeTileOrder ?? [];
@@ -364,57 +440,7 @@ export default function HomeScreen() {
         <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, alignItems: 'stretch' }}>
           {/* Left: Live Next Up (Active/Upcoming Timetable + Planner Blocks or Next Task) */}
           {(() => {
-            const now = new Date(nowMs);
-            const curDay = now.getDay();
-            const curDateKey = todayKey(now);
-            const curHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-            type UnifiedSlot = {
-              id: string;
-              title: string;
-              startTime: string;
-              endTime: string;
-              subtitle: string;
-              autoBlock: boolean;
-              autoPomodoro: boolean;
-              isPlanner: boolean;
-            };
-            const ttSlots: UnifiedSlot[] = db.timetableBlocks
-              .filter((b) => b.day === curDay && b.endTime > curHHMM)
-              .map((b) => ({
-                id: b.id,
-                title: b.title,
-                startTime: b.startTime,
-                endTime: b.endTime,
-                subtitle: b.location || b.category.toUpperCase(),
-                autoBlock: !!b.autoBlock,
-                autoPomodoro: !!b.autoPomodoro,
-                isPlanner: false,
-              }));
-            const plannerSlots: UnifiedSlot[] = db.timeBlocks
-              .filter((b) => b.date === curDateKey && !b.done && b.endTime > curHHMM)
-              .map((b) => ({
-                id: b.id,
-                title: b.title,
-                startTime: b.startTime,
-                endTime: b.endTime,
-                subtitle: 'PLANNER',
-                autoBlock: true,
-                autoPomodoro: false,
-                isPlanner: true,
-              }));
-            const allUpcoming = [...ttSlots, ...plannerSlots].sort((a, b) =>
-              a.startTime.localeCompare(b.startTime)
-            );
-            const liveMatches = allUpcoming
-              .filter((b) => b.startTime <= curHHMM && b.endTime > curHHMM)
-              .sort((a, b) => {
-                const aScore = (a.autoBlock || a.autoPomodoro ? 2 : 0) + (a.isPlanner ? 1 : 0);
-                const bScore = (b.autoBlock || b.autoPomodoro ? 2 : 0) + (b.isPlanner ? 1 : 0);
-                return bScore - aScore;
-              });
-            const liveBlock = liveMatches[0] ?? null;
-            const nextBlock = liveBlock ?? allUpcoming[0] ?? null;
-            const extraOverlapCount = liveMatches.length > 1 ? liveMatches.length - 1 : 0;
+            const { liveBlock, nextBlock, extraOverlapCount, nowMin, upNextTt } = nextUpBentoInfo;
             return (
               <Card
                 flush
@@ -473,7 +499,6 @@ export default function HomeScreen() {
                     const [h, m] = hhmm.split(':').map(Number);
                     return (h || 0) * 60 + (m || 0);
                   };
-                  const nowMin = now.getHours() * 60 + now.getMinutes();
                   const sMin = toMin(nextBlock.startTime);
                   const eMin = toMin(nextBlock.endTime);
                   const remBlockMin = liveBlock
@@ -495,21 +520,45 @@ export default function HomeScreen() {
                         </Text>
                       </View>
                       {isBreakNow ? (
-                        <View
-                          style={{
-                            height: 30,
-                            borderRadius: 8,
-                            backgroundColor: theme.surfaceAlt,
-                            borderWidth: 1,
-                            borderColor: theme.border,
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                        >
-                          <Text style={{ fontSize: 10, fontWeight: '800', letterSpacing: 0.6, color: theme.textSecondary }}>
-                            BREAK · {remBlockMin}M LEFT
-                          </Text>
-                        </View>
+                          <View style={{ gap: 6 }}>
+                            {upNextTt && (
+                              <Text
+                                numberOfLines={1}
+                                style={{ fontSize: 10, fontWeight: '800', color: theme.textMuted }}
+                              >
+                                UP NEXT · {upNextTt.title} ({upNextTt.startTime})
+                              </Text>
+                            )}
+                            <Pressable
+                              onPress={() => {
+                                hapticTap('light');
+                                setBreathOpen(true);
+                              }}
+                              style={{
+                                height: 32,
+                                borderRadius: 10,
+                                backgroundColor: theme.emeraldSoft,
+                                borderWidth: 1,
+                                borderColor: theme.emerald,
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: 5,
+                              }}
+                            >
+                              <Wind size={12} color={theme.emerald} />
+                              <Text
+                                style={{
+                                  fontSize: 10,
+                                  fontWeight: '900',
+                                  letterSpacing: 0.6,
+                                  color: theme.emerald,
+                                }}
+                              >
+                                BREATHE · {remBlockMin}M LEFT
+                              </Text>
+                            </Pressable>
+                          </View>
                       ) : (
                       <Pressable
                         onPress={() => {
@@ -526,7 +575,7 @@ export default function HomeScreen() {
                             breakMin: 5,
                             cyclesTarget: 1,
                             timetableEndMs: liveBlock
-                              ? nowMs + remBlockMin * 60_000 - now.getSeconds() * 1000
+                              ? (nowMinBucket + remBlockMin) * 60_000
                               : null,
                           });
                           router.push('/(tabs)/focus');
@@ -836,10 +885,22 @@ export default function HomeScreen() {
               case 'summary':
                 return (
               <MotionView key="summary" delay={40} distance={8}>
+        <FlipTelemetryCard
+          backIndex="PCB"
+          backTitle="FOCUS TELEMETRY"
+          style={{ marginTop: 8 }}
+          metrics={[
+            { label: 'TODAY', value: `${stats.todayFocusMin}m` },
+            { label: 'GOAL', value: `${db.settings.dailyGoalMinutes}m` },
+            { label: 'SAVED', value: `${stats.totalSavedMin}m` },
+            { label: 'LEVEL', value: `LV ${stats.level}` },
+          ]}
+          footerNote={`STREAK ${db.streak.current}D · ${stats.todayDeflected} BLOCKED TODAY`}
+        >
         <Card
           flush
           onPress={() => router.push('/(tabs)/stats')}
-          style={{ marginTop: 8, flexDirection: 'row', alignItems: 'stretch' }}
+          style={{ flexDirection: 'row', alignItems: 'stretch' }}
         >
           <View style={[styles.ruledCell, { flex: 1.2 }]}>
             <View style={styles.rowBetween}>
@@ -863,6 +924,7 @@ export default function HomeScreen() {
             </Text>
           </View>
         </Card>
+        </FlipTelemetryCard>
         </MotionView>
                 );
               case 'wallet':
@@ -1208,7 +1270,7 @@ export default function HomeScreen() {
         </MotionView>
                 );
               case 'feed':
-                return (
+                return !belowFoldReady ? null : (
               <View key="feed">
         {examCountdown && (
           <Card
@@ -1437,6 +1499,9 @@ export default function HomeScreen() {
             </SwipeSheet>
           </View>
         </Modal>
+      )}
+      {breathOpen && (
+        <BoxBreathingModal visible={breathOpen} onClose={() => setBreathOpen(false)} />
       )}
     </SafeAreaView>
   );

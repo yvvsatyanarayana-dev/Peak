@@ -5,6 +5,7 @@ import {
   Download,
   FileText,
   Flame,
+  ShieldCheck,
   Snowflake,
 } from 'lucide-react-native';
 import { useFocusLock, useFocusStats } from '@/context/FocusLockContext';
@@ -37,6 +38,11 @@ import { BlackBoxCard } from '@/components/ui/BlackBoxCard';
 import { GhostStreakCard } from '@/components/ui/GhostStreakCard';
 import { DistractionGraphCard } from '@/components/ui/DistractionGraphCard';
 import { PeakWrappedModal } from '@/components/ui/PeakWrappedModal';
+import { FocusProofModal } from '@/components/ui/FocusProofModal';
+import { OneiricJournalCard } from '@/components/ui/OneiricJournalCard';
+import { SpatialMountainCard } from '@/components/ui/SpatialMountainCard';
+import { SynapticFocusMap } from '@/components/ui/SynapticFocusMap';
+import { computeRelapseForecast } from '@/utils/relapsePredictor';
 import { computeFatigueReport } from '@/utils/flowIntelligence';
 import { BADGE_DEFINITIONS } from '@/constants/catalog';
 import { buildCsvReport, shareTextFile } from '@/services/exportService';
@@ -52,11 +58,12 @@ import { Spacing } from '@/constants/theme';
 import { dayShortLabel, formatMinutesCompact, todayKey } from '@/utils/time';
 
 export default function StatsScreen() {
-  const { theme, db, timer, addBlockedItem, updateSettings, hapticTap, useStreakFreeze: applyStreakFreeze } = useFocusLock();
+  const { theme, db, timer, nowMs, addBlockedItem, updateSettings, hapticTap, useStreakFreeze: applyStreakFreeze } = useFocusLock();
   const stats = useFocusStats();
   const [reportPeriod, setReportPeriod] = useState<ReportPeriod>('week');
   const [showAllCharts, setShowAllCharts] = useState(false);
   const [wrappedOpen, setWrappedOpen] = useState(false);
+  const [proofOpen, setProofOpen] = useState(false);
   const [topUsedToday, setTopUsedToday] = useState<
     { packageName: string; name: string; minutes: number }[]
   >([]);
@@ -892,6 +899,42 @@ export default function StatsScreen() {
           score={cleanGrade.score}
         />
 
+        <SectionHeader title="Spatial Mountain Environment" />
+        <SpatialMountainCard />
+
+        <SectionHeader title="Synaptic Focus Map" />
+        <SynapticFocusMap />
+
+        <SectionHeader title="Oneiric Focus Journal" />
+        <OneiricJournalCard />
+
+        {/* Relapse Predictor Telemetry Card */}
+        {(() => {
+          const forecast = computeRelapseForecast(db.blockEvents, db.sessions, nowMs);
+          return (
+            <>
+              <SectionHeader title="Relapse Predictor" />
+              <Card style={{ gap: 8 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <IndexLabel index="AI" label="14-DAY RISK FORECAST" />
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontWeight: '900',
+                      color: forecast.riskPct >= 65 ? theme.danger : theme.emerald,
+                    }}
+                  >
+                    {forecast.riskPct}% RISK
+                  </Text>
+                </View>
+                <Text style={{ fontSize: 12, color: theme.textSecondary, lineHeight: 17 }}>
+                  Peak distraction window: <Text style={{ fontWeight: '900', color: theme.text }}>{forecast.dangerHourLabel}</Text> · Top trigger: <Text style={{ fontWeight: '900', color: theme.text }}>{forecast.topTriggerApp}</Text>
+                </Text>
+              </Card>
+            </>
+          );
+        })()}
+
         {/* Export PDF / CSV inside Recessed Instrument Well */}
         <SectionHeader title="Export Reports" />
         <View
@@ -919,6 +962,18 @@ export default function StatsScreen() {
             style={{ flex: 1 }}
           />
         </View>
+        <View style={{ marginTop: 8 }}>
+          <Button
+            title="Tamper-Proof Focus Certificate"
+            variant="secondary"
+            icon={<ShieldCheck size={16} color={theme.emerald} />}
+            onPress={() => {
+              hapticTap('light');
+              setProofOpen(true);
+            }}
+            fullWidth
+          />
+        </View>
           </>
         )}
 
@@ -926,6 +981,9 @@ export default function StatsScreen() {
       </ScrollView>
       {wrappedOpen && (
         <PeakWrappedModal visible={wrappedOpen} onClose={() => setWrappedOpen(false)} />
+      )}
+      {proofOpen && (
+        <FocusProofModal visible={proofOpen} onClose={() => setProofOpen(false)} />
       )}
     </SafeAreaView>
   );

@@ -2,12 +2,15 @@ package expo.modules.focuslockblocker
 
 import android.app.AppOpsManager
 import android.app.NotificationManager
+import android.app.StatusBarManager
 import android.app.admin.DevicePolicyManager
 import android.app.usage.UsageStatsManager
+import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -227,6 +230,16 @@ class FocusLockBlockerModule : Module() {
       true
     }
 
+    Function("showStudyPill") { label: String, untilMs: Double, isDark: Boolean, accentPreset: String, totalMs: Double ->
+      FocusLockOverlayManager.showStudyPill(ctx, label, untilMs.toLong(), isDark, accentPreset, totalMs.toLong())
+      true
+    }
+
+    Function("hideStudyPill") {
+      FocusLockOverlayManager.hideStudyPill(ctx)
+      true
+    }
+
     Function("getCurrentWifiSsid") {
       try {
         val wm = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager
@@ -309,8 +322,8 @@ class FocusLockBlockerModule : Module() {
       FocusLockNfcReader.readTagId(appContext.currentActivity?.intent)
     }
 
-    Function("startBleFocusRoom") { roomCode: String ->
-      FocusLockBleRooms.start(ctx, roomCode)
+    Function("startBleFocusRoom") { roomCode: String, focusing: Boolean, remainingMin: Int, strict: Boolean ->
+      FocusLockBleRooms.start(ctx, roomCode, focusing, remainingMin, strict)
     }
 
     Function("stopBleFocusRoom") {
@@ -320,6 +333,54 @@ class FocusLockBlockerModule : Module() {
 
     Function("getNearbyFocusPeers") {
       FocusLockBleRooms.getPeersJson()
+    }
+
+    Function("getCognitiveTwinState") {
+      FocusLockRuleEngine.getCognitiveTwinJson()
+    }
+
+    Function("requestAddQuickTile") {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        try {
+          val sbm = ctx.getSystemService(StatusBarManager::class.java)
+          if (sbm != null) {
+            val comp = ComponentName(ctx, FocusLockQuickTileService::class.java)
+            val icon = Icon.createWithResource(ctx, ctx.applicationInfo.icon)
+            sbm.requestAddTileService(
+              comp,
+              "Peak Focus",
+              icon,
+              ctx.mainExecutor
+            ) {}
+            return@Function "requested"
+          }
+        } catch (_: Exception) {
+          return@Function "error"
+        }
+      }
+      "manual"
+    }
+
+    Function("requestPinWidget") { kind: String ->
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        try {
+          val awm = AppWidgetManager.getInstance(ctx)
+          if (awm != null && awm.isRequestPinAppWidgetSupported) {
+            val providerClass = when (kind) {
+              "quicklock" -> FocusLockQuickLockWidgetProvider::class.java
+              "streak" -> FocusLockStreakWidgetProvider::class.java
+              "stats" -> FocusLockStatsWidgetProvider::class.java
+              "intent" -> FocusLockIntentWidgetProvider::class.java
+              else -> FocusLockWidgetProvider::class.java
+            }
+            val comp = ComponentName(ctx, providerClass)
+            return@Function awm.requestPinAppWidget(comp, null, null)
+          }
+        } catch (_: Exception) {
+          return@Function false
+        }
+      }
+      false
     }
   }
 

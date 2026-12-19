@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Animated, LayoutChangeEvent, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusLock } from '@/context/FocusLockContext';
 
@@ -21,6 +21,7 @@ export function BentoSegmentedTabs<T extends string>({
   const { theme, hapticTap } = useFocusLock();
   const [containerW, setContainerW] = useState(0);
   const [slideX] = useState(() => new Animated.Value(0));
+  const hasMeasuredRef = useRef(false);
 
   const activeIndex = Math.max(0, items.findIndex((i) => i.id === value));
   const pad = 4;
@@ -28,6 +29,11 @@ export function BentoSegmentedTabs<T extends string>({
 
   useEffect(() => {
     if (tabW <= 0) return;
+    if (!hasMeasuredRef.current) {
+      hasMeasuredRef.current = true;
+      slideX.setValue(activeIndex * tabW);
+      return;
+    }
     Animated.spring(slideX, {
       toValue: activeIndex * tabW,
       useNativeDriver: Platform.OS !== 'web',
@@ -37,7 +43,10 @@ export function BentoSegmentedTabs<T extends string>({
   }, [activeIndex, tabW, slideX]);
 
   const handleLayout = (e: LayoutChangeEvent) => {
-    setContainerW(e.nativeEvent.layout.width);
+    const w = e.nativeEvent.layout.width;
+    if (Math.abs(w - containerW) > 0.5) {
+      setContainerW(w);
+    }
   };
 
   return (

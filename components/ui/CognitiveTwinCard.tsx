@@ -1,0 +1,196 @@
+import React, { useEffect, useState } from 'react';
+import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { BrainCircuit, ShieldAlert, Zap } from 'lucide-react-native';
+import { useFocusLock } from '@/context/FocusLockContext';
+import { Card } from '@/components/ui/Card';
+import { IndexLabel, PulseDot, SegmentedMeter } from '@/components/ui/HudPrimitives';
+import { FocusLockNative } from '@/modules/focuslock-blocker/src';
+
+export const CognitiveTwinCard: React.FC = React.memo(function CognitiveTwinCard() {
+  const { theme, db, timer, updateSettings, hapticTap } = useFocusLock();
+  const [twin, setTwin] = useState(() => FocusLockNative.getCognitiveTwinState());
+
+  const enabled = db.settings.cognitiveTwinEnabled !== false;
+
+  useEffect(() => {
+    if (!enabled) return;
+    let isActive = AppState.currentState === 'active';
+    const poll = () => {
+      if (!isActive) return;
+      const native = FocusLockNative.getCognitiveTwinState();
+      if (FocusLockNative.isAvailable()) {
+        setTwin(native);
+      } else {
+        setTwin({
+          cognitiveLoad: timer.isRunning ? 48 : 22,
+          distractionRisk: timer.isRunning ? 14 : 28,
+          flowProbability: timer.isRunning ? 84 : 52,
+          flowActive: timer.isRunning && timer.accumulatedFocusSec >= 180,
+          switchEntropy: 0,
+          sessionDepthSec: timer.isRunning ? timer.accumulatedFocusSec : 0,
+          preemptionsToday: 0,
+        });
+      }
+    };
+    queueMicrotask(poll);
+    const id = setInterval(poll, 3000);
+    const sub = AppState.addEventListener('change', (next) => {
+      isActive = next === 'active';
+      if (isActive) poll();
+    });
+    return () => {
+      clearInterval(id);
+      sub.remove();
+    };
+  }, [enabled, timer.isRunning, timer.accumulatedFocusSec]);
+
+  return (
+    <Card flush style={{ padding: 14, gap: 10 }}>
+      <View style={styles.topRow}>
+        <View style={styles.left}>
+          <PulseDot
+            size={5.5}
+            active={enabled && twin.flowActive}
+            color={twin.flowActive ? theme.emerald : theme.primary}
+          />
+          <IndexLabel index="TWIN" label="COGNITIVE DIGITAL TWIN" />
+        </View>
+        <Pressable
+          onPress={() => {
+            hapticTap('medium');
+            updateSettings({ cognitiveTwinEnabled: !enabled });
+          }}
+          style={[
+            styles.toggleBtn,
+            {
+              backgroundColor: enabled ? theme.primary : theme.surfaceAlt,
+              borderColor: enabled ? theme.primary : theme.border,
+            },
+          ]}
+        >
+          <BrainCircuit size={11} color={enabled ? theme.primaryText : theme.textSecondary} />
+          <Text
+            style={[
+              styles.toggleTxt,
+              { color: enabled ? theme.primaryText : theme.textSecondary },
+            ]}
+          >
+            {enabled ? 'ACTIVE' : 'OFF'}
+          </Text>
+        </Pressable>
+      </View>
+
+      {/* Live 3-Metric Neural Telemetry */}
+      <View style={styles.grid}>
+        <View style={[styles.cell, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
+          <Text style={[styles.cellLbl, { color: theme.textMuted }]}>LOAD</Text>
+          <Text style={[styles.cellVal, { color: theme.text }]}>{twin.cognitiveLoad}%</Text>
+        </View>
+        <View style={[styles.cell, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
+          <Text style={[styles.cellLbl, { color: theme.textMuted }]}>RISK</Text>
+          <Text
+            style={[
+              styles.cellVal,
+              { color: twin.distractionRisk >= 72 ? theme.danger : theme.text },
+            ]}
+          >
+            {twin.distractionRisk}%
+          </Text>
+        </View>
+        <View style={[styles.cell, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
+          <Text style={[styles.cellLbl, { color: theme.textMuted }]}>FLOW</Text>
+          <Text
+            style={[
+              styles.cellVal,
+              { color: twin.flowActive ? theme.emerald : theme.primary },
+            ]}
+          >
+            {twin.flowProbability}%
+          </Text>
+        </View>
+      </View>
+
+      <SegmentedMeter value={twin.flowProbability / 100} segments={16} height={5} />
+
+      <View style={styles.footRow}>
+        <View style={styles.footItem}>
+          <Zap size={11} color={twin.flowActive ? theme.emerald : theme.textMuted} />
+          <Text style={[styles.footTxt, { color: theme.textSecondary }]}>
+            {twin.flowActive ? 'FLOW GUARD ARMED' : `DEPTH ${Math.floor(twin.sessionDepthSec / 60)}M`}
+          </Text>
+        </View>
+        <View style={styles.footItem}>
+          <ShieldAlert size={11} color={theme.textMuted} />
+          <Text style={[styles.footTxt, { color: theme.textMuted }]}>
+            {twin.preemptionsToday} OS PRE-EMPTIONS
+          </Text>
+        </View>
+      </View>
+    </Card>
+  );
+});
+
+const styles = StyleSheet.create({
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  left: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  toggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 9,
+    borderWidth: 1,
+  },
+  toggleTxt: {
+    fontSize: 9.5,
+    fontWeight: '900',
+    letterSpacing: 0.7,
+  },
+  grid: {
+    flexDirection: 'row',
+    gap: 7,
+  },
+  cell: {
+    flex: 1,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    alignItems: 'center',
+  },
+  cellLbl: {
+    fontSize: 8.5,
+    fontWeight: '800',
+    letterSpacing: 0.9,
+  },
+  cellVal: {
+    fontSize: 18,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+    marginTop: 2,
+  },
+  footRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  footItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  footTxt: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+});

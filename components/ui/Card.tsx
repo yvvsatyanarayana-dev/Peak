@@ -69,43 +69,40 @@ export const Card: React.FC<CardProps> = React.memo(function Card({
 }) {
   const { theme, db } = useFocusLock();
   const [pressScale] = useState(() => new Animated.Value(1));
-  const { outer, inner } = useMemo(() => splitCardStyle(style), [style]);
+  const { outer, inner } = useMemo(
+    () => (onPress ? splitCardStyle(style) : { outer: {}, inner: {} }),
+    [onPress, style]
+  );
   const density = db.settings.cardDensity ?? 'standard';
   const defaultPad = density === 'compact' ? 13 : density === 'spacious' ? 22 : 18;
 
-  const base: ViewStyle = {
-    backgroundColor: inverted
-      ? theme.primary
-      : elevated
-      ? theme.surfaceAlt
-      : theme.surface,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    borderColor:
-      borderColor ??
-      (inverted
+  const base = useMemo<ViewStyle>(
+    () => ({
+      backgroundColor: inverted
         ? theme.primary
-        : theme.isDark
-        ? elevated
-          ? '#2A2A31'
-          : '#1D1D22'
-        : '#E4E4E7'),
-    padding: flush ? 0 : defaultPad,
-    overflow: 'hidden',
-  };
+        : elevated
+        ? theme.surfaceAlt
+        : theme.surface,
+      borderRadius: Radius.lg,
+      borderWidth: 1,
+      borderColor:
+        borderColor ??
+        (inverted
+          ? theme.primary
+          : theme.isDark
+          ? elevated
+            ? '#2A2A31'
+            : '#1D1D22'
+          : '#E4E4E7'),
+      padding: flush ? 0 : defaultPad,
+      overflow: 'hidden',
+    }),
+    [inverted, elevated, theme.primary, theme.surfaceAlt, theme.surface, theme.isDark, borderColor, flush, defaultPad]
+  );
 
+  const rimColor = theme.isDark ? 'rgba(255,255,255,0.055)' : 'rgba(255,255,255,0.85)';
   const rimHighlight = !inverted ? (
-    <View
-      pointerEvents="none"
-      style={[
-        styles.topRim,
-        {
-          backgroundColor: theme.isDark
-            ? 'rgba(255,255,255,0.055)'
-            : 'rgba(255,255,255,0.85)',
-        },
-      ]}
-    />
+    <View pointerEvents="none" style={[styles.topRim, { backgroundColor: rimColor }]} />
   ) : null;
 
   if (onPress) {

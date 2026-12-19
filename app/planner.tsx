@@ -36,6 +36,7 @@ import { Button } from '@/components/ui/Button';
 import { QuickCaptureModal } from '@/components/ui/QuickCaptureModal';
 import { SwipeableRow } from '@/components/ui/SwipeableRow';
 import { WeekTimetableGrid } from '@/components/ui/WeekTimetableGrid';
+import { CircadianChronosphere } from '@/components/ui/CircadianChronosphere';
 import { SectionHeader } from '@/components/ui/ToggleRow';
 import { IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import {
@@ -327,6 +328,26 @@ export default function PlannerScreen() {
     hapticTap('success');
     startFocusSession({ label, mode: 'custom', focusMin: minutes });
     router.push('/(tabs)/focus');
+  };
+
+  const isLiveProtectedBlock = (b: TimetableBlock) => {
+    const lockdown =
+      db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
+    if (lockdown && b.autoBlock) return true;
+    const isNow =
+      b.day === todayDay && isTimeWithinWindow(b.startTime, b.endTime, new Date(nowMinBucket * 60_000));
+    return isNow && b.autoBlock;
+  };
+
+  const guardTimetableBlockDelete = (b: TimetableBlock) => {
+    if (isLiveProtectedBlock(b)) {
+      Alert.alert(
+        'Live Block Protected',
+        `"${b.title}" has active Shield protection right now and cannot be deleted until it ends.`
+      );
+      return;
+    }
+    deleteTimetableBlock(b.id);
   };
 
   return (
@@ -721,6 +742,34 @@ export default function PlannerScreen() {
                 </View>
               )}
             </View>
+
+            <CircadianChronosphere
+              blocks={db.timetableBlocks}
+              selectedDay={selectedDay}
+              nowMin={nowMin}
+              onSelectBlock={(b) => setEditingGridBlockId(b.id)}
+              onOptimizeBlock={(blk, targetStartHour) => {
+                if (isLiveProtectedBlock(blk)) {
+                  Alert.alert('Live Block Protected', 'Wait until the active block finishes before moving it.');
+                  return;
+                }
+                const sM = parseHHMM(blk.startTime);
+                const eM = parseHHMM(blk.endTime);
+                const dur = Math.max(15, eM > sM ? eM - sM : 60);
+                const newStartM = targetStartHour * 60;
+                const newEndM = Math.min(23 * 60 + 55, newStartM + dur);
+                const fmt = (m: number) =>
+                  `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+                updateTimetableBlock(blk.id, {
+                  startTime: fmt(newStartM),
+                  endTime: fmt(newEndM),
+                });
+                Alert.alert(
+                  'Prime-Time Optimized',
+                  `Moved "${blk.title}" to ${fmt(newStartM)}–${fmt(newEndM)} during your peak flow window.`
+                );
+              }}
+            />
 
             {ttView === 'grid' && (
               <Card>
@@ -1165,7 +1214,7 @@ export default function PlannerScreen() {
                   }}
                   onSwipeLeft={() => {
                     hapticTap('warning');
-                    deleteTimetableBlock(b.id);
+                    guardTimetableBlockDelete(b);
                   }}
                   rightLabel={isDoneToday ? 'UNDO' : 'DONE'}
                 >
@@ -1220,6 +1269,10 @@ export default function PlannerScreen() {
                     </View>
                     <Pressable
                       onPress={() => {
+                        if (b.autoBlock && isLiveProtectedBlock(b)) {
+                          Alert.alert('Live Block Protected', 'Cannot disable Shield on a live timetable block until it ends.');
+                          return;
+                        }
                         hapticTap('light');
                         updateTimetableBlock(b.id, { autoBlock: !b.autoBlock });
                       }}
@@ -1266,7 +1319,7 @@ export default function PlannerScreen() {
                     >
                       <Bell size={10} color={b.notifyStart !== false ? theme.primaryText : theme.textMuted} />
                     </Pressable>
-                    <Pressable onPress={() => deleteTimetableBlock(b.id)} hitSlop={8}>
+                    <Pressable onPress={() => guardTimetableBlockDelete(b)} hitSlop={8}>
                       <Trash2 size={15} color={theme.textMuted} />
                     </Pressable>
                   </View>
@@ -2156,7 +2209,13 @@ export default function PlannerScreen() {
                     </Text>
                   </Pressable>
                   <Pressable
-                    onPress={() => updateTimetableBlock(blk.id, { autoBlock: !blk.autoBlock })}
+                    onPress={() => {
+                      if (blk.autoBlock && isLiveProtectedBlock(blk)) {
+                        Alert.alert('Live Block Protected', 'Cannot disable Shield on a live timetable block until it ends.');
+                        return;
+                      }
+                      updateTimetableBlock(blk.id, { autoBlock: !blk.autoBlock });
+                    }}
                     style={[
                       styles.miniChip,
                       {
@@ -2238,6 +2297,10 @@ export default function PlannerScreen() {
                     variant="danger"
                     compact
                     onPress={() => {
+                      if (isLiveProtectedBlock(blk)) {
+                        Alert.alert('Live Block Protected', `"${blk.title}" cannot be deleted while active.`);
+                        return;
+                      }
                       deleteTimetableBlock(blk.id);
                       setEditingGridBlockId(null);
                       hapticTap('warning');

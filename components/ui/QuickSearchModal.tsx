@@ -62,6 +62,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = React.memo(
     const router = useRouter();
     const {
       db,
+      timer,
       nowMs,
       theme,
       startFocusSession,
@@ -73,6 +74,9 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = React.memo(
     } = useFocusLock();
     const isLocked =
       db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
+    const isQuickActive =
+      db.settings.quickBlockActive && !!db.settings.quickBlockUntil && db.settings.quickBlockUntil > nowMs;
+    const isShieldProtected = isLocked || isQuickActive || (timer.isRunning && timer.phase === 'focus');
     const [query, setQuery] = useState('');
     const [category, setCategory] = useState<SearchCategory>('all');
     const [listReady, setListReady] = useState(false);
@@ -346,13 +350,13 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = React.memo(
           live.push({
             id: `live_blk_${b.id}`,
             title: b.name,
-            subtitle: `${b.isEnabled ? 'Blocked' : 'Paused'} · ${isLocked && b.isEnabled ? 'Locked' : `Tap to ${b.isEnabled ? 'pause' : 'enable'}`}`,
+            subtitle: `${b.isEnabled ? 'Blocked' : 'Paused'} · ${isShieldProtected && b.isEnabled ? 'Protected' : `Tap to ${b.isEnabled ? 'pause' : 'enable'}`}`,
             category: 'block',
             keywords: b.identifier.toLowerCase(),
             Icon: ShieldBan,
             action: () => {
-              if (isLocked && b.isEnabled) {
-                Alert.alert('Lockdown Active', 'Cannot pause a blocked rule during lockdown.');
+              if (isShieldProtected && b.isEnabled) {
+                Alert.alert('Rule Protected', 'Cannot pause a blocked rule while an active block or focus session is running.');
                 return;
               }
               updateBlockedItem(b.id, { isEnabled: !b.isEnabled });
@@ -414,6 +418,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = React.memo(
       query,
       category,
       isLocked,
+      isShieldProtected,
       db.profiles,
       db.settings.activeProfileId,
       db.blockedItems,

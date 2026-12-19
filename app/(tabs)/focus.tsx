@@ -33,8 +33,9 @@ import { Button } from '@/components/ui/Button';
 import { ProgressRing } from '@/components/ui/ProgressRing';
 import { MotionView } from '@/components/ui/MotionView';
 import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel, RegistrationCorners, SegmentedMeter } from '@/components/ui/HudPrimitives';
-import { SectionHeader } from '@/components/ui/ToggleRow';
+import { SectionHeader, ToggleRow } from '@/components/ui/ToggleRow';
 import { FlipLockCard } from '@/components/ui/FlipLockCard';
+import { CoWorkingPresenceBar } from '@/components/ui/CoWorkingPresenceBar';
 import { SwipeableRow } from '@/components/ui/SwipeableRow';
 import { ZenStandbyModal } from '@/components/ui/ZenStandbyModal';
 import { BentoSegmentedTabs } from '@/components/ui/BentoSegmentedTabs';
@@ -81,6 +82,12 @@ export default function FocusTabScreen() {
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [faceDownDetected, setFaceDownDetected] = useState(false);
   const [zenOpen, setZenOpen] = useState(false);
+  const [belowFoldReady, setBelowFoldReady] = useState(false);
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => setBelowFoldReady(true));
+    return () => cancelAnimationFrame(raf);
+  }, []);
 
   // Tasks & Habits & Planner state
   const [newTaskTitle, setNewTaskTitle] = useState('');
@@ -598,6 +605,19 @@ export default function FocusTabScreen() {
 
             {/* Phone Down Flip-Lock Alarm (#1) */}
             <FlipLockCard />
+
+            {/* Live Silent Co-Working Presence Bar */}
+            {belowFoldReady && <CoWorkingPresenceBar />}
+
+            {/* Always-On-Top Floating Study Pill Toggle */}
+            <Card flush style={{ paddingHorizontal: 14, paddingVertical: 4 }}>
+              <ToggleRow
+                title="Floating Study Pill (Over Apps)"
+                subtitle="Show live timer pill on top of allowed study apps on Android"
+                value={db.settings.floatingStudyPillEnabled !== false}
+                onToggle={(v) => updateSettings({ floatingStudyPillEnabled: v })}
+              />
+            </Card>
 
             {/* 2-Column Bento Telemetry: Face-Down Sensor & Sound Studio */}
             <View style={styles.bentoPair}>

@@ -26,25 +26,50 @@ object FocusLockBleRooms {
   private val SERVICE_UUID: ParcelUuid =
     ParcelUuid(UUID.fromString("0000F0C5-0000-1000-8000-00805F9B34FB"))
 
+  data class BlePeerInfo(
+    val code: String,
+    val focusing: Boolean,
+    val remainingMin: Int,
+    val strict: Boolean,
+    val lastSeenMs: Long
+  )
+
   private var advertiser: BluetoothLeAdvertiser? = null
   private var scanner: BluetoothLeScanner? = null
-  private val discoveredPeers = mutableMapOf<String, Long>()
+  private val discoveredPeers = mutableMapOf<String, BlePeerInfo>()
 
   private val advertiseCallback = object : AdvertiseCallback() {}
 
   private val scanCallback = object : ScanCallback() {
     override fun onScanResult(callbackType: Int, result: ScanResult?) {
       val data = result?.scanRecord?.getServiceData(SERVICE_UUID) ?: return
-      val label = String(data, Charset.forName("UTF-8")).trim()
-      if (label.isNotEmpty()) {
-        synchronized(discoveredPeers) {
-          discoveredPeers[label] = System.currentTimeMillis()
-        }
+      val raw = String(data, Charset.forName("UTF-8")).trim()
+      if (raw.isEmpty()) return
+      val parts = raw.split('|')
+      val code = parts.getOrNull(0)?.ifBlank { "PEAK" } ?: "PEAK"
+      val focusing = parts.getOrNull(1) == "1"
+      val remainingMin = parts.getOrNull(2)?.toIntOrNull() ?: 0
+      val strict = parts.getOrNull(3) == "1"
+      val peerKey = result.device?.address ?: "$code:$raw"
+      synchronized(discoveredPeers) {
+        discoveredPeers[peerKey] = BlePeerInfo(
+          code = code,
+          focusing = focusing,
+          remainingMin = remainingMin,
+          strict = strict,
+          lastSeenMs = System.currentTimeMillis()
+        )
       }
     }
   }
 
-  fun start(context: Context, roomCode: String): Boolean {
+  fun start(
+    context: Context,
+    roomCode: String,
+    focusing: Boolean = false,
+    remainingMin: Int = 0,
+    strict: Boolean = false
+  ): Boolean {
     return try {
       val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager ?: return false
       val adapter: BluetoothAdapter = manager.adapter ?: return false
@@ -59,7 +84,9 @@ object FocusLockBleRooms {
         .setTimeout(0)
         .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_LOW)
         .build()
-      val payload = roomCode.take(8).toByteArray(Charset.forName("UTF-8"))
+      val cleanCode = roomCode.replace("|", "").take(6).ifBlank { "PEAK" }
+      val encoded = "$cleanCode|${if (focusing) 1 else 0}|${remainingMin.coerceIn(0, 999)}|${if (strict) 1 else 0}"
+      val payload = encoded.toByteArray(Charset.forName("UTF-8"))
       val advData = AdvertiseData.Builder()
         .setIncludeDeviceName(false)
         .addServiceUuid(SERVICE_UUID)
@@ -96,12 +123,18 @@ object FocusLockBleRooms {
     val now = System.currentTimeMillis()
     val arr = JSONArray()
     synchronized(discoveredPeers) {
-      discoveredPeers.entries.removeIf { now - it.value > 60_000L }
-      discoveredPeers.forEach { (code, lastSeen) ->
+      // Keep Focus Ghost silhouettes for 30 minutes (1_800_000ms) after peer leaves
+      discoveredPeers.entries.removeIf { now - it.value.lastSeenMs > 1_800_000L }
+      discoveredPeers.values.forEach { peer ->
+        val isGhost = (now - peer.lastSeenMs) > 60_000L
         arr.put(
           JSONObject().apply {
-            put("code", code)
-            put("lastSeenMs", lastSeen)
+            put("code", peer.code)
+            put("focusing", peer.focusing && !isGhost)
+            put("remainingMin", peer.remainingMin)
+            put("strict", peer.strict)
+            put("isGhost", isGhost)
+            put("lastSeenMs", peer.lastSeenMs)
           }
         )
       }

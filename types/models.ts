@@ -112,6 +112,19 @@ export interface SettingsRecord {
   homeTileOrder?: string[];            // UI feature #1: Custom Bento section order
   hiddenHomeTiles?: string[];          // UI feature #1: Hidden Bento sections
   cardDensity?: 'compact' | 'standard' | 'spacious'; // UI density switcher
+  appSwitchLoopBreakerEnabled?: boolean; // Trigger 30s Pattern-Interrupt on rapid app-switching
+  semanticFirewallEnabled?: boolean;     // Allow study-matching YouTube/Web content, block off-topic
+  semanticSubjectKeywords?: string[];    // Custom study keywords for Semantic Content Firewall
+  relapseAutoShieldEnabled?: boolean;    // Auto-arm 25m Quick Block 5m before predicted relapse hour
+  floatingStudyPillEnabled?: boolean;    // Always-on-top study timer pill over allowed apps
+  cognitiveTwinEnabled?: boolean;        // Real-time OS-level Cognitive Digital Twin
+  lastBackupAt?: number | null;          // Timestamp of last exported .peak backup
+  oneiricSeed?: {
+    title: string;
+    plantedDate: string;
+    sleepHours: number;
+    deepSleepPct: number;
+  } | null;
 }
 
 export interface CustomAudioTrack {
@@ -171,6 +184,7 @@ export interface FocusProfile {
   isSystem: boolean;
   strict: boolean;
   itemIds: string[];
+  entangledProfileIds?: string[]; // Quantum Focus Superposition entanglement
   createdAt: number;
 }
 

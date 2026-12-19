@@ -17,6 +17,7 @@ import {
   CheckCircle2,
   Film,
   Globe,
+  Lock,
   Plus,
   Search,
   Shield,
@@ -36,11 +37,12 @@ import { BentoSegmentedTabs } from '@/components/ui/BentoSegmentedTabs';
 import { SwipeSheet } from '@/components/ui/SwipeSheet';
 import { MotionView } from '@/components/ui/MotionView';
 import { GlassAmbientBackdrop, IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
+import { ProgressRing } from '@/components/ui/ProgressRing';
 import { ANDROID_APP_CATALOG } from '@/constants/catalog';
 import { FocusLockNative, InstalledAppInfo } from '@/modules/focuslock-blocker/src';
 import { APP_CATEGORIES, AppCategoryId, detectAppCategory } from '@/constants/appCategories';
 import { Radius, Spacing } from '@/constants/theme';
-import { formatRemainingMs, isValidDomainOrKeyword } from '@/utils/time';
+import { formatRemainingMs, isTimeWithinWindow, isValidDomainOrKeyword } from '@/utils/time';
 import { evaluateUrlAgainstRules, isValidRegexPattern } from '@/utils/urlMatcher';
 
 type BlockTab = 'apps' | 'web' | 'vault';
@@ -120,6 +122,8 @@ export default function BlockScreen() {
   const {
     theme,
     db,
+    timer,
+    env,
     nowMs,
     updateSettings,
     addBlockedItem,
@@ -194,12 +198,13 @@ export default function BlockScreen() {
   );
 
   const handleBulkToggleApps = (enable: boolean) => {
-    if (isLocked && !enable) {
-      Alert.alert('Lockdown Active', 'You cannot pause app rules during lockdown.');
+    if (!enable && activeBlockReason) {
+      Alert.alert('Rule Protected', `${activeBlockReason}. You cannot pause app rules right now.`);
       return;
     }
     for (const item of allAppsOnly) {
       if (item.isWhitelisted) continue;
+      if (!enable && isItemQuotaLocked(item)) continue;
       if (item.isEnabled !== enable) {
         updateBlockedItem(item.id, { isEnabled: enable });
       }
@@ -253,9 +258,49 @@ export default function BlockScreen() {
   const isLocked =
     db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
 
+  const activeBlockReason = (() => {
+    if (isLocked) return 'Lockdown is active';
+    if (
+      db.settings.quickBlockActive &&
+      !!db.settings.quickBlockUntil &&
+      db.settings.quickBlockUntil > nowMs
+    ) {
+      return 'Quick Block is active';
+    }
+    if (timer.isRunning && timer.phase === 'focus') {
+      return 'Focus session is running';
+    }
+    const dt = new Date(nowMs);
+    const curDay = dt.getDay();
+    const activeTt = db.timetableBlocks.find(
+      (b) => b.autoBlock && b.day === curDay && isTimeWithinWindow(b.startTime, b.endTime, dt)
+    );
+    if (activeTt) return `Timetable block "${activeTt.title}" is active`;
+    if (env.activeScheduleId) return 'A scheduled block is active';
+    return null;
+  })();
+
+  const isItemQuotaLocked = (item: (typeof db.blockedItems)[number]) => {
+    if (!item.isEnabled || item.isWhitelisted) return false;
+    if (item.dailyLimitMin > 0 && item.usedTodaySec >= item.dailyLimitMin * 60) return true;
+    if (item.launchLimit > 0 && item.launchesToday >= item.launchLimit) return true;
+    return false;
+  };
+
   const handleDeleteItem = (id: string, name: string) => {
-    if (isLocked) {
-      Alert.alert('Lockdown Active', 'Rules cannot be deleted until your lockdown timer finishes.');
+    const target = db.blockedItems.find((it) => it.id === id);
+    if (activeBlockReason && (!target || target.isEnabled)) {
+      Alert.alert(
+        'Rule Protected',
+        `${activeBlockReason}. "${name}" cannot be deleted until the block ends.`
+      );
+      return;
+    }
+    if (target && isItemQuotaLocked(target)) {
+      Alert.alert(
+        'Limit Reached',
+        `"${name}" has already hit its daily limit or cooldown today and cannot be deleted until reset.`
+      );
       return;
     }
     if (db.settings.delayedChangesEnabled) {
@@ -268,12 +313,26 @@ export default function BlockScreen() {
       Alert.alert('24h Delay Queued', `Removing "${name}" will take effect after 24 hours.`);
       return;
     }
-    removeBlockedItem(id);
+    Alert.alert('Remove Rule?', `Remove "${name}" from your block list?`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Remove', style: 'destructive', onPress: () => removeBlockedItem(id) },
+    ]);
   };
 
   const handleToggleItem = (id: string, name: string, currentlyEnabled: boolean) => {
-    if (isLocked && currentlyEnabled) {
-      Alert.alert('Lockdown Active', 'You cannot disable blocking rules during lockdown.');
+    const target = db.blockedItems.find((it) => it.id === id);
+    if (currentlyEnabled && activeBlockReason) {
+      Alert.alert(
+        'Rule Protected',
+        `${activeBlockReason}. You cannot disable "${name}" until it ends.`
+      );
+      return;
+    }
+    if (currentlyEnabled && target && isItemQuotaLocked(target)) {
+      Alert.alert(
+        'Limit Reached',
+        `"${name}" has already hit its daily limit or cooldown today and stays locked until reset.`
+      );
       return;
     }
     if (db.settings.delayedChangesEnabled && currentlyEnabled) {
@@ -371,8 +430,20 @@ export default function BlockScreen() {
     const nextLaunch = Math.max(0, parseInt(editLaunchLimit, 10) || 0);
     const nextCap = Math.max(0, parseInt(editSessionCap, 10) || 0);
     const nextSwipe = Math.max(0, parseInt(editSwipeBudget, 10) || 0);
-    if (isLocked && current && nextDaily > current.dailyLimitMin && current.dailyLimitMin === 0) {
-      Alert.alert('Lockdown Active', 'You cannot loosen a Full Block rule during lockdown.');
+    if (
+      current &&
+      current.isEnabled &&
+      (activeBlockReason || isItemQuotaLocked(current)) &&
+      ((nextDaily > current.dailyLimitMin && (current.dailyLimitMin === 0 || nextDaily > 0)) ||
+        (nextLaunch > current.launchLimit) ||
+        (nextCap > current.sessionCapMin))
+    ) {
+      Alert.alert(
+        'Rule Protected',
+        activeBlockReason
+          ? `${activeBlockReason}. Limits cannot be loosened right now.`
+          : 'This app already hit its daily limit today. Limits cannot be raised until reset.'
+      );
       return;
     }
     updateBlockedItem(editingItemId, {
@@ -689,30 +760,61 @@ export default function BlockScreen() {
                 return (
                   <Card key={item.id} style={{ marginBottom: 10 }}>
                     <View style={styles.appTop}>
-                      <View
-                        style={[
-                          styles.appIcon,
-                          {
-                            backgroundColor: item.isWhitelisted ? theme.emeraldSoft : theme.surfaceAlt,
-                            borderWidth: 1,
-                            borderColor: item.isWhitelisted
-                              ? theme.emerald
-                              : item.isEnabled
-                              ? theme.borderStrong
-                              : theme.border,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={{
-                            color: item.isWhitelisted ? theme.emerald : theme.text,
-                            fontWeight: '900',
-                            fontSize: 15,
-                          }}
+                      {!item.isWhitelisted && item.dailyLimitMin > 0 ? (
+                        <ProgressRing
+                          size={44}
+                          strokeWidth={3.5}
+                          progress={limitRatio}
+                          color={
+                            limitRatio >= 1
+                              ? theme.danger
+                              : limitRatio >= 0.75
+                              ? theme.amber
+                              : theme.primary
+                          }
+                          trackColor={theme.surfaceAlt}
                         >
-                          {item.name.slice(0, 2).toUpperCase()}
-                        </Text>
-                      </View>
+                          <Text
+                            style={{
+                              color: limitRatio >= 1 ? theme.danger : theme.text,
+                              fontWeight: '900',
+                              fontSize: 10,
+                              fontVariant: ['tabular-nums'],
+                            }}
+                          >
+                            {Math.max(0, item.dailyLimitMin - usedMin)}m
+                          </Text>
+                        </ProgressRing>
+                      ) : (
+                        <View
+                          style={[
+                            styles.appIcon,
+                            {
+                              backgroundColor: item.isWhitelisted ? theme.emeraldSoft : theme.surfaceAlt,
+                              borderWidth: 1,
+                              borderColor: item.isWhitelisted
+                                ? theme.emerald
+                                : item.isEnabled
+                                ? theme.danger
+                                : theme.border,
+                            },
+                          ]}
+                        >
+                          {isFullBlock ? (
+                            <Lock size={15} color={item.isEnabled ? theme.danger : theme.textMuted} />
+                          ) : (
+                            <Text
+                              style={{
+                                color: item.isWhitelisted ? theme.emerald : theme.text,
+                                fontWeight: '900',
+                                fontSize: 15,
+                              }}
+                            >
+                              {item.name.slice(0, 2).toUpperCase()}
+                            </Text>
+                          )}
+                        </View>
+                      )}
                       <View style={{ flex: 1 }}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                           <Text style={[styles.appName, { color: theme.text }]}>{item.name}</Text>
@@ -721,6 +823,32 @@ export default function BlockScreen() {
                           {tempActive && <Badge label={formatRemainingMs(item.tempUnlockUntil, nowMs)} tone="amber" />}
                         </View>
                         <Text style={[styles.appPkg, { color: theme.textMuted }]}>{item.identifier}</Text>
+                        {item.launchLimit > 0 && !item.isWhitelisted && (
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 4 }}>
+                            {Array.from({ length: Math.min(8, item.launchLimit) }).map((_, idx) => {
+                              const remainingOpens = Math.max(0, item.launchLimit - item.launchesToday);
+                              const activePip = idx < remainingOpens;
+                              return (
+                                <View
+                                  key={idx}
+                                  style={{
+                                    width: 6,
+                                    height: 6,
+                                    borderRadius: 3,
+                                    backgroundColor: activePip
+                                      ? remainingOpens <= 1
+                                        ? theme.amber
+                                        : theme.primary
+                                      : theme.border,
+                                  }}
+                                />
+                              );
+                            })}
+                            <Text style={{ fontSize: 9, fontWeight: '700', color: theme.textMuted, marginLeft: 3 }}>
+                              {Math.max(0, item.launchLimit - item.launchesToday)} opens left
+                            </Text>
+                          </View>
+                        )}
                       </View>
                       <Pressable
                         onPress={() => {

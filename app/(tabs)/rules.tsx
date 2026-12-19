@@ -34,6 +34,9 @@ import { SleepLockModal } from '@/components/ui/SleepLockModal';
 import { SignaturePadModal } from '@/components/ui/SignaturePadModal';
 import { BentoPageHero } from '@/components/ui/BentoPageHero';
 import { SwipeSheet } from '@/components/ui/SwipeSheet';
+import { CognitiveTwinCard } from '@/components/ui/CognitiveTwinCard';
+import { QuantumSuperpositionCard } from '@/components/ui/QuantumSuperpositionCard';
+import { FocusCompilerCard } from '@/components/ui/FocusCompilerCard';
 import { MotionView } from '@/components/ui/MotionView';
 import { GlassAmbientBackdrop, IndexLabel, RegistrationCorners } from '@/components/ui/HudPrimitives';
 import { promptBiometricAuth, verifyPinWithGuard } from '@/services/authGuard';
@@ -61,6 +64,7 @@ export default function RulesScreen() {
   const {
     theme,
     db,
+    timer,
     env,
     nowMs,
     updateSettings,
@@ -80,6 +84,12 @@ export default function RulesScreen() {
 
   // Schedule form
   const [schName, setSchName] = useState('');
+  const [showAdvancedCards, setShowAdvancedCards] = useState(false);
+
+  React.useEffect(() => {
+    const raf = requestAnimationFrame(() => setShowAdvancedCards(true));
+    return () => cancelAnimationFrame(raf);
+  }, []);
   const [schStart, setSchStart] = useState('09:00');
   const [schEnd, setSchEnd] = useState('12:00');
   const [schDays, setSchDays] = useState<number[]>([1, 2, 3, 4, 5]);
@@ -163,6 +173,9 @@ export default function RulesScreen() {
 
   const isLockdown =
     db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
+  const isQuickActive =
+    db.settings.quickBlockActive && !!db.settings.quickBlockUntil && db.settings.quickBlockUntil > nowMs;
+  const isShieldProtected = isLockdown || isQuickActive || (timer.isRunning && timer.phase === 'focus');
 
   const toggleDay = (d: number) => {
     setSchDays((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d]));
@@ -528,6 +541,10 @@ export default function RulesScreen() {
                 key={p.id}
                 inverted={active}
                 onPress={() => {
+                  if (active && isShieldProtected) {
+                    Alert.alert('Rule Protected', 'Cannot disable an active profile while a block or focus session is running.');
+                    return;
+                  }
                   setSelectedProfileId(p.id);
                   updateSettings({ activeProfileId: active ? null : p.id });
                 }}
@@ -545,8 +562,8 @@ export default function RulesScreen() {
                     <Pressable
                       hitSlop={8}
                       onPress={() => {
-                        if (isLockdown) {
-                          Alert.alert('Lockdown Active', 'Cannot delete profiles during lockdown.');
+                        if (isShieldProtected) {
+                          Alert.alert('Rule Protected', 'Cannot delete profiles while a block or focus session is running.');
                           return;
                         }
                         deleteProfile(p.id);
@@ -823,8 +840,8 @@ export default function RulesScreen() {
               </Pressable>
               <Pressable
                 onPress={() => {
-                  if (isLockdown && sch.enabled) {
-                    Alert.alert('Lockdown Active', 'Cannot pause schedules during lockdown.');
+                  if (isShieldProtected && sch.enabled) {
+                    Alert.alert('Rule Protected', 'Cannot pause schedules while a block or focus session is running.');
                     return;
                   }
                   updateSchedule(sch.id, { enabled: !sch.enabled });
@@ -837,8 +854,8 @@ export default function RulesScreen() {
               </Pressable>
               <Pressable
                 onPress={() => {
-                  if (isLockdown) {
-                    Alert.alert('Lockdown Active', 'Cannot delete schedules during lockdown.');
+                  if (isShieldProtected && sch.enabled) {
+                    Alert.alert('Rule Protected', 'Cannot delete active schedules while a block or focus session is running.');
                     return;
                   }
                   deleteSchedule(sch.id);
@@ -1162,8 +1179,8 @@ export default function RulesScreen() {
                 </View>
                 <Pressable
                   onPress={() => {
-                    if (isLockdown && r.enabled) {
-                      Alert.alert('Lockdown Active', 'Cannot pause automation rules during lockdown.');
+                    if (isShieldProtected && r.enabled) {
+                      Alert.alert('Rule Protected', 'Cannot pause automation rules while a block or focus session is running.');
                       return;
                     }
                     updateAutomationRule(r.id, { enabled: !r.enabled });
@@ -1176,8 +1193,8 @@ export default function RulesScreen() {
                 </Pressable>
                 <Pressable
                   onPress={() => {
-                    if (isLockdown) {
-                      Alert.alert('Lockdown Active', 'Cannot delete automation rules during lockdown.');
+                    if (isShieldProtected && r.enabled) {
+                      Alert.alert('Rule Protected', 'Cannot delete active automation rules while a block or focus session is running.');
                       return;
                     }
                     deleteAutomationRule(r.id);
@@ -1232,7 +1249,38 @@ export default function RulesScreen() {
             value={db.settings.examStrictnessAuto}
             onToggle={(v) => updateSettings({ examStrictnessAuto: v })}
           />
+          <ToggleRow
+            title="App-Switch Loop Breaker"
+            subtitle="30s pattern-interrupt if you bounce across 4+ apps in 60s"
+            value={!!db.settings.appSwitchLoopBreakerEnabled}
+            onToggle={(v) => updateSettings({ appSwitchLoopBreakerEnabled: v })}
+          />
+          <ToggleRow
+            title="Semantic Content Firewall"
+            subtitle="Allow study-matching YouTube & web content; block off-topic Shorts/memes"
+            value={!!db.settings.semanticFirewallEnabled}
+            onToggle={(v) => updateSettings({ semanticFirewallEnabled: v })}
+          />
+          <ToggleRow
+            title="Relapse Predictor Auto-Shield"
+            subtitle="Auto-arm 25m Shield 5m before your predicted high-risk hour"
+            value={!!db.settings.relapseAutoShieldEnabled}
+            onToggle={(v) => updateSettings({ relapseAutoShieldEnabled: v })}
+          />
         </Card>
+
+        {showAdvancedCards && (
+          <>
+            <SectionHeader title="Cognitive Digital Twin" />
+            <CognitiveTwinCard />
+
+            <SectionHeader title="Quantum Superposition" />
+            <QuantumSuperpositionCard />
+
+            <SectionHeader title="Neural-Symbolic Compiler" />
+            <FocusCompilerCard />
+          </>
+        )}
 
         <View style={{ height: 116 }} />
       </ScrollView>

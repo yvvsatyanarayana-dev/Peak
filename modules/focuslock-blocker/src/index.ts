@@ -52,6 +52,8 @@ interface FocusLockBlockerNative {
   drainPendingVaultNotifications(): string;
   showBlockOverlay(title: string, reason: string, remainingSec: number): boolean;
   hideBlockOverlay(): boolean;
+  showStudyPill?(label: string, untilMs: number, isDark: boolean, accentPreset: string, totalMs: number): boolean;
+  hideStudyPill?(): boolean;
   getCurrentWifiSsid(): string | null;
   getNfcStatus(): { supported: boolean; enabled: boolean };
   playFocusSound(preset: string): boolean;
@@ -62,9 +64,12 @@ interface FocusLockBlockerNative {
   syncMountainProgress(progress: number): boolean;
   openLiveWallpaperPicker(): boolean;
   readLastNfcTag(): string | null;
-  startBleFocusRoom(roomCode: string): boolean;
+  startBleFocusRoom(roomCode: string, focusing: boolean, remainingMin: number, strict: boolean): boolean;
   stopBleFocusRoom(): boolean;
   getNearbyFocusPeers(): string;
+  getCognitiveTwinState?(): string;
+  requestAddQuickTile?(): string;
+  requestPinWidget?(kind: string): boolean;
 }
 
 const nativeModule = requireOptionalNativeModule<FocusLockBlockerNative>('FocusLockBlocker');
@@ -320,10 +325,18 @@ export const FocusLockNative = {
     }
   },
 
-  startBleFocusRoom(roomCode: string): boolean {
+  startBleFocusRoom(
+    roomCode: string,
+    opts?: { focusing?: boolean; remainingMin?: number; strict?: boolean }
+  ): boolean {
     if (!nativeModule) return false;
     try {
-      return nativeModule.startBleFocusRoom(roomCode);
+      return nativeModule.startBleFocusRoom(
+        roomCode,
+        !!opts?.focusing,
+        Math.max(0, Math.round(opts?.remainingMin ?? 0)),
+        !!opts?.strict
+      );
     } catch {
       return false;
     }
@@ -338,12 +351,99 @@ export const FocusLockNative = {
     }
   },
 
-  getNearbyFocusPeers(): { code: string; lastSeenMs: number }[] {
+  getNearbyFocusPeers(): {
+    code: string;
+    focusing?: boolean;
+    remainingMin?: number;
+    strict?: boolean;
+    isGhost?: boolean;
+    lastSeenMs: number;
+  }[] {
     if (!nativeModule) return [];
     try {
-      return JSON.parse(nativeModule.getNearbyFocusPeers()) as { code: string; lastSeenMs: number }[];
+      return JSON.parse(nativeModule.getNearbyFocusPeers()) as {
+        code: string;
+        focusing?: boolean;
+        remainingMin?: number;
+        strict?: boolean;
+        isGhost?: boolean;
+        lastSeenMs: number;
+      }[];
     } catch {
       return [];
+    }
+  },
+
+  getCognitiveTwinState(): {
+    cognitiveLoad: number;
+    distractionRisk: number;
+    flowProbability: number;
+    flowActive: boolean;
+    switchEntropy: number;
+    sessionDepthSec: number;
+    preemptionsToday: number;
+  } {
+    if (!nativeModule?.getCognitiveTwinState) {
+      return {
+        cognitiveLoad: 22,
+        distractionRisk: 18,
+        flowProbability: 64,
+        flowActive: false,
+        switchEntropy: 0,
+        sessionDepthSec: 0,
+        preemptionsToday: 0,
+      };
+    }
+    try {
+      return JSON.parse(nativeModule.getCognitiveTwinState());
+    } catch {
+      return {
+        cognitiveLoad: 22,
+        distractionRisk: 18,
+        flowProbability: 64,
+        flowActive: false,
+        switchEntropy: 0,
+        sessionDepthSec: 0,
+        preemptionsToday: 0,
+      };
+    }
+  },
+
+  requestAddQuickTile(): 'requested' | 'manual' | 'error' | 'unavailable' {
+    if (!nativeModule?.requestAddQuickTile) return 'unavailable';
+    try {
+      const res = nativeModule.requestAddQuickTile();
+      if (res === 'requested' || res === 'manual' || res === 'error') return res;
+      return 'manual';
+    } catch {
+      return 'error';
+    }
+  },
+
+  requestPinWidget(kind: 'shield' | 'quicklock' | 'streak' | 'stats' | 'intent'): boolean {
+    if (!nativeModule?.requestPinWidget) return false;
+    try {
+      return nativeModule.requestPinWidget(kind);
+    } catch {
+      return false;
+    }
+  },
+
+  showStudyPill(label: string, untilMs: number, isDark: boolean, accentPreset: string, totalMs = 25 * 60_000): boolean {
+    if (!nativeModule?.showStudyPill) return false;
+    try {
+      return nativeModule.showStudyPill(label, untilMs, isDark, accentPreset, totalMs);
+    } catch {
+      return false;
+    }
+  },
+
+  hideStudyPill(): boolean {
+    if (!nativeModule?.hideStudyPill) return false;
+    try {
+      return nativeModule.hideStudyPill();
+    } catch {
+      return false;
     }
   },
 };

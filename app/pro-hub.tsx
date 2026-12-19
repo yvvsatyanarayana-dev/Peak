@@ -925,6 +925,21 @@ export default function ProHubScreen() {
                   key={t.idx}
                   inverted={t.active}
                   onPress={() => {
+                    const lockdown =
+                      db.settings.lockdownActive &&
+                      !!db.settings.lockdownUntil &&
+                      db.settings.lockdownUntil > nowTick;
+                    const quick =
+                      db.settings.quickBlockActive &&
+                      !!db.settings.quickBlockUntil &&
+                      db.settings.quickBlockUntil > nowTick;
+                    if (t.active && (lockdown || quick)) {
+                      Alert.alert(
+                        'Protection Locked',
+                        `${t.title} cannot be turned off while Lockdown or Quick Block is active.`
+                      );
+                      return;
+                    }
                     hapticTap('light');
                     t.toggle();
                   }}
@@ -998,6 +1013,21 @@ export default function ProHubScreen() {
                   key={t.idx}
                   inverted={t.active}
                   onPress={() => {
+                    const lockdown =
+                      db.settings.lockdownActive &&
+                      !!db.settings.lockdownUntil &&
+                      db.settings.lockdownUntil > nowTick;
+                    const quick =
+                      db.settings.quickBlockActive &&
+                      !!db.settings.quickBlockUntil &&
+                      db.settings.quickBlockUntil > nowTick;
+                    if (t.active && (lockdown || quick)) {
+                      Alert.alert(
+                        'Protection Locked',
+                        `${t.title} cannot be turned off while Lockdown or Quick Block is active.`
+                      );
+                      return;
+                    }
                     hapticTap('light');
                     t.toggle();
                   }}

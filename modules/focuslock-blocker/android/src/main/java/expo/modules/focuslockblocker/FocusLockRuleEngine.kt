@@ -227,8 +227,7 @@ object FocusLockRuleEngine {
 
   private fun getLiveUsageTodaySec(context: Context, packageName: String): Long {
     val now = System.currentTimeMillis()
-    val rules = getRulesJson(context)
-    val usageTtlMs = if (rules.optBoolean("batterySaverShieldEnabled", false)) 120_000L else 45_000L
+    val usageTtlMs = 4_000L
     if (now - cachedUsageAtMs > usageTtlMs) {
       cachedUsageAtMs = now
       val msMap = queryExactTodayUsageMs(context)
@@ -238,7 +237,47 @@ object FocusLockRuleEngine {
       }
       cachedUsageMap = secMap
     }
-    return cachedUsageMap[packageName] ?: 0L
+    val baseSec = cachedUsageMap[packageName] ?: cachedUsageMap[packageName.lowercase()] ?: 0L
+    val cleanPkg = packageName.lowercase()
+    val liveExtraSec =
+      if (activeSessionPkg == cleanPkg && activeSessionStartMs > 0L && now > cachedUsageAtMs) {
+        val startSinceCache = maxOf(activeSessionStartMs, cachedUsageAtMs)
+        maxOf(0L, (now - startSinceCache) / 1000L)
+      } else {
+        0L
+      }
+    return baseSec + liveExtraSec
+  }
+
+  /**
+   * Returns exact milliseconds until either dailyLimitMin or sessionCapMin expires for this app,
+   * or -1L if the app has no active time limit/cap.
+   */
+  fun getExactRemainingLimitMs(context: Context, packageName: String): Long {
+    val item = getAppRule(context, packageName) ?: return -1L
+    if (!item.optBoolean("isEnabled", true) || item.optBoolean("isWhitelisted", false)) return -1L
+    val now = System.currentTimeMillis()
+    if (item.optLong("tempUnlockUntil", 0L) > now) return -1L
+
+    var minRemMs = Long.MAX_VALUE
+    val sameDay = isItemUsageFromToday(item)
+    val dailyLimitMin = item.optInt("dailyLimitMin", 0)
+    if (dailyLimitMin > 0) {
+      val syncedUsedSec = if (sameDay) item.optInt("usedTodaySec", 0).toLong() else 0L
+      val liveUsedSec = getLiveUsageTodaySec(context, packageName)
+      val effectiveUsedSec = maxOf(syncedUsedSec, liveUsedSec)
+      val remMs = (dailyLimitMin * 60_000L) - (effectiveUsedSec * 1000L)
+      if (remMs < minRemMs) minRemMs = remMs
+    }
+
+    val sessionCapMin = item.optInt("sessionCapMin", 0)
+    val cleanPkg = packageName.lowercase()
+    if (sessionCapMin > 0 && activeSessionPkg == cleanPkg && activeSessionStartMs > 0L) {
+      val remCapMs = (sessionCapMin * 60_000L) - (now - activeSessionStartMs)
+      if (remCapMs < minRemMs) minRemMs = remCapMs
+    }
+
+    return if (minRemMs == Long.MAX_VALUE) -1L else maxOf(0L, minRemMs)
   }
 
   fun saveRules(context: Context, json: String) {
@@ -743,6 +782,85 @@ object FocusLockRuleEngine {
       prefs(context).edit().putString(KEY_VAULT_QUEUE, "[]").apply()
     }
     return raw
+  }
+
+  // Cognitive Digital Twin: real-time online attention model
+  @Volatile private var twinSwitchCount60s: Int = 0
+  @Volatile private var twinScrollBurstRate: Int = 0
+  @Volatile private var twinSingleAppStartMs: Long = 0L
+  @Volatile private var twinLastAppPkg: String = ""
+  @Volatile private var twinLastBlockMs: Long = 0L
+  @Volatile private var twinPreemptionsToday: Int = 0
+  @Volatile private var twinLastPreemptPkg: String = ""
+  @Volatile private var twinLastPreemptAtMs: Long = 0L
+  @Volatile private var twinFlowActive: Boolean = false
+
+  fun recordTwinSwitch(pkg: String, switchCount60s: Int) {
+    val now = System.currentTimeMillis()
+    twinSwitchCount60s = switchCount60s
+    if (pkg != twinLastAppPkg) {
+      twinLastAppPkg = pkg
+      twinSingleAppStartMs = now
+    } else if (twinSingleAppStartMs == 0L) {
+      twinSingleAppStartMs = now
+    }
+    val depthSec = if (twinSingleAppStartMs > 0L) (now - twinSingleAppStartMs) / 1000L else 0L
+    twinFlowActive = depthSec >= 180L && twinSwitchCount60s <= 2 && twinScrollBurstRate <= 2
+  }
+
+  fun recordTwinScrollBurst(burstCount: Int) {
+    twinScrollBurstRate = burstCount
+    if (burstCount >= 4) twinFlowActive = false
+  }
+
+  fun recordTwinBlockSignal() {
+    twinLastBlockMs = System.currentTimeMillis()
+    twinFlowActive = false
+  }
+
+  fun shouldPreemptApp(context: Context, pkg: String): Boolean {
+    val item = getAppRule(context, pkg) ?: return false
+    if (!item.optBoolean("isEnabled", true) || item.optBoolean("isWhitelisted", false)) return false
+    val now = System.currentTimeMillis()
+    if (item.optLong("tempUnlockUntil", 0L) > now) return false
+    if (twinLastPreemptPkg == pkg && now - twinLastPreemptAtMs < 180_000L) return false
+    val risk = computeDistractionRisk(now)
+    if (risk >= 72) {
+      twinLastPreemptPkg = pkg
+      twinLastPreemptAtMs = now
+      twinPreemptionsToday += 1
+      return true
+    }
+    return false
+  }
+
+  private fun computeDistractionRisk(now: Long): Int {
+    val switchScore = minOf(45, twinSwitchCount60s * 12)
+    val scrollScore = minOf(35, twinScrollBurstRate * 8)
+    val recentBlockBoost = if (twinLastBlockMs > 0L && now - twinLastBlockMs < 300_000L) 20 else 0
+    val flowDampener = if (twinFlowActive) 25 else 0
+    return (15 + switchScore + scrollScore + recentBlockBoost - flowDampener).coerceIn(5, 99)
+  }
+
+  fun getCognitiveTwinJson(): String {
+    val now = System.currentTimeMillis()
+    val depthSec = if (twinSingleAppStartMs > 0L) (now - twinSingleAppStartMs) / 1000L else 0L
+    val risk = computeDistractionRisk(now)
+    val cognitiveLoad = minOf(99, (twinSwitchCount60s * 14) + (twinScrollBurstRate * 9) + 18)
+    val flowProb = if (twinFlowActive) {
+      minOf(98, 75 + (depthSec / 60L).toInt() * 3)
+    } else {
+      maxOf(8, 72 - (twinSwitchCount60s * 13) - (twinScrollBurstRate * 8))
+    }
+    return JSONObject().apply {
+      put("cognitiveLoad", cognitiveLoad)
+      put("distractionRisk", risk)
+      put("flowProbability", flowProb)
+      put("flowActive", twinFlowActive)
+      put("switchEntropy", twinSwitchCount60s)
+      put("sessionDepthSec", depthSec)
+      put("preemptionsToday", twinPreemptionsToday)
+    }.toString()
   }
 
   private fun detectAppCategory(pkg: String): String? {

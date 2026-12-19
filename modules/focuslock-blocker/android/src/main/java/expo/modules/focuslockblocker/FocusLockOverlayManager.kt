@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
@@ -23,6 +24,17 @@ object FocusLockOverlayManager {
   private var dimVeilView: View? = null
   private var countdownPill: TextView? = null
   private var countdownRunnable: Runnable? = null
+  private var studyPill: LinearLayout? = null
+  private var studyPillDotView: View? = null
+  private var studyPillLabelView: TextView? = null
+  private var studyPillClockView: TextView? = null
+  private var studyPillProgressFill: View? = null
+  private var studyPillProgressTrack: View? = null
+  private var studyPillDrawer: LinearLayout? = null
+  private var studyPillPctView: TextView? = null
+  private var studyPillExpanded = false
+  private var studyPillExpandedAtMs = 0L
+  private var studyPillRunnable: Runnable? = null
   @Volatile private var dismissCooldownUntil = 0L
   @Volatile private var shownAtMs = 0L
   private val handler = Handler(Looper.getMainLooper())
@@ -110,6 +122,339 @@ object FocusLockOverlayManager {
       countdownRunnable = task
       handler.post(task)
     }
+  }
+
+  private fun resolveAccentColor(isDark: Boolean, accentPreset: String): Int {
+    return when (accentPreset) {
+      "emerald" -> Color.rgb(16, 185, 129)
+      "cyan" -> Color.rgb(14, 165, 233)
+      "amber" -> Color.rgb(245, 158, 11)
+      "crimson" -> Color.rgb(239, 68, 68)
+      else -> if (isDark) Color.WHITE else Color.rgb(9, 9, 11)
+    }
+  }
+
+  /**
+   * Theme-matched, draggable, tappable always-on-top Focus Timer pill shown when PEAK is closed/backgrounded.
+   */
+  fun showStudyPill(
+    context: Context,
+    label: String,
+    untilMs: Long,
+    isDark: Boolean,
+    accentPreset: String,
+    totalMs: Long = 25 * 60_000L
+  ) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) return
+    handler.post {
+      val remSec = (untilMs - System.currentTimeMillis()) / 1000L
+      if (remSec <= 0L) {
+        hideStudyPillInternal(context)
+        return@post
+      }
+      val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+      val dm = context.resources.displayMetrics
+      val density = dm.density
+      fun dp(v: Int): Int = (v * density).toInt()
+
+      val accentCol = resolveAccentColor(isDark, accentPreset)
+      val bgCol = if (isDark) Color.argb(244, 11, 11, 14) else Color.argb(248, 255, 255, 255)
+      val textCol = if (isDark) Color.WHITE else Color.rgb(9, 9, 11)
+      val mutedCol = if (isDark) Color.rgb(161, 161, 170) else Color.rgb(113, 113, 122)
+      val trackCol = if (isDark) Color.rgb(39, 39, 42) else Color.rgb(228, 228, 231)
+      val chipBg = if (isDark) Color.rgb(24, 24, 27) else Color.rgb(244, 244, 245)
+
+      var pill = studyPill
+      if (pill == null) {
+        val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+          WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+          @Suppress("DEPRECATION")
+          WindowManager.LayoutParams.TYPE_PHONE
+        }
+        val params = WindowManager.LayoutParams(
+          WindowManager.LayoutParams.WRAP_CONTENT,
+          WindowManager.LayoutParams.WRAP_CONTENT,
+          layoutType,
+          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+          PixelFormat.TRANSLUCENT
+        ).apply {
+          gravity = Gravity.TOP or Gravity.END
+          x = dp(12)
+          y = dp(44)
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            fitInsetsTypes = android.view.WindowInsets.Type.statusBars() or android.view.WindowInsets.Type.displayCutout()
+          }
+        }
+
+        val dot = View(context).apply {
+          layoutParams = LinearLayout.LayoutParams(dp(7), dp(7)).apply {
+            marginEnd = dp(7)
+          }
+          background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(accentCol)
+          }
+        }
+        val lblView = TextView(context).apply {
+          textSize = 11f
+          typeface = Typeface.DEFAULT_BOLD
+          maxLines = 1
+          setTextColor(mutedCol)
+          layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+          ).apply { marginEnd = dp(8) }
+        }
+        val clkView = TextView(context).apply {
+          textSize = 12.5f
+          typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+          setTextColor(textCol)
+        }
+        val topRow = LinearLayout(context).apply {
+          orientation = LinearLayout.HORIZONTAL
+          gravity = Gravity.CENTER_VERTICAL
+          addView(dot)
+          addView(lblView)
+          addView(clkView)
+        }
+
+        val progFill = View(context).apply {
+          layoutParams = LinearLayout.LayoutParams(dp(40), dp(3))
+          background = GradientDrawable().apply {
+            setColor(accentCol)
+            cornerRadius = dp(2).toFloat()
+          }
+        }
+        val progTrack = LinearLayout(context).apply {
+          orientation = LinearLayout.HORIZONTAL
+          layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(3)
+          ).apply { topMargin = dp(5) }
+          background = GradientDrawable().apply {
+            setColor(trackCol)
+            cornerRadius = dp(2).toFloat()
+          }
+          addView(progFill)
+        }
+
+        val pctView = TextView(context).apply {
+          textSize = 9.5f
+          typeface = Typeface.DEFAULT_BOLD
+          setTextColor(mutedCol)
+          layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+          ).apply { marginEnd = dp(8) }
+        }
+        val openBtn = TextView(context).apply {
+          text = "OPEN"
+          textSize = 10f
+          typeface = Typeface.DEFAULT_BOLD
+          setTextColor(if (isDark && accentPreset == "white") Color.BLACK else Color.WHITE)
+          setPadding(dp(9), dp(4), dp(9), dp(4))
+          background = GradientDrawable().apply {
+            setColor(accentCol)
+            cornerRadius = dp(8).toFloat()
+          }
+          layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+          ).apply { marginEnd = dp(5) }
+          setOnClickListener {
+            studyPillExpanded = false
+            studyPillDrawer?.visibility = View.GONE
+            try {
+              val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
+              if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                context.startActivity(launch)
+              }
+            } catch (_: Exception) {}
+          }
+        }
+        val hideBtn = TextView(context).apply {
+          text = "HIDE"
+          textSize = 10f
+          typeface = Typeface.DEFAULT_BOLD
+          setTextColor(mutedCol)
+          setPadding(dp(8), dp(4), dp(8), dp(4))
+          background = GradientDrawable().apply {
+            setColor(chipBg)
+            cornerRadius = dp(8).toFloat()
+          }
+          setOnClickListener {
+            hideStudyPillInternal(context)
+          }
+        }
+        val drawer = LinearLayout(context).apply {
+          orientation = LinearLayout.HORIZONTAL
+          gravity = Gravity.CENTER_VERTICAL
+          visibility = View.GONE
+          layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+          ).apply { topMargin = dp(7) }
+          addView(pctView)
+          addView(openBtn)
+          addView(hideBtn)
+        }
+
+        val container = LinearLayout(context).apply {
+          orientation = LinearLayout.VERTICAL
+          setPadding(dp(12), dp(7), dp(12), dp(7))
+          elevation = dp(10).toFloat()
+          background = GradientDrawable().apply {
+            setColor(bgCol)
+            cornerRadius = dp(18).toFloat()
+            setStroke(dp(1).coerceAtLeast(2), accentCol)
+          }
+          addView(topRow)
+          addView(progTrack)
+          addView(drawer)
+        }
+
+        var startX = 0
+        var startY = 0
+        var touchX = 0f
+        var touchY = 0f
+        var moved = false
+        container.setOnTouchListener { _, ev ->
+          when (ev.action) {
+            MotionEvent.ACTION_DOWN -> {
+              startX = params.x
+              startY = params.y
+              touchX = ev.rawX
+              touchY = ev.rawY
+              moved = false
+              true
+            }
+            MotionEvent.ACTION_MOVE -> {
+              val dx = (touchX - ev.rawX).toInt()
+              val dy = (ev.rawY - touchY).toInt()
+              if (kotlin.math.abs(dx) > dp(4) || kotlin.math.abs(dy) > dp(4)) moved = true
+              params.x = (startX + dx).coerceIn(dp(6), (dm.widthPixels - container.width - dp(6)).coerceAtLeast(dp(6)))
+              params.y = (startY + dy).coerceAtLeast(dp(8))
+              try { wm.updateViewLayout(container, params) } catch (_: Exception) {}
+              true
+            }
+            MotionEvent.ACTION_UP -> {
+              if (moved) {
+                // Magnetic snap to nearest horizontal screen edge
+                val maxX = (dm.widthPixels - container.width - dp(12)).coerceAtLeast(dp(12))
+                params.x = if (params.x < maxX / 2) dp(12) else maxX
+                try { wm.updateViewLayout(container, params) } catch (_: Exception) {}
+              } else {
+                studyPillExpanded = !studyPillExpanded
+                studyPillExpandedAtMs = System.currentTimeMillis()
+                drawer.visibility = if (studyPillExpanded) View.VISIBLE else View.GONE
+              }
+              true
+            }
+            else -> false
+          }
+        }
+
+        try {
+          wm.addView(container, params)
+          studyPill = container
+          studyPillDotView = dot
+          studyPillLabelView = lblView
+          studyPillClockView = clkView
+          studyPillProgressFill = progFill
+          studyPillProgressTrack = progTrack
+          studyPillDrawer = drawer
+          studyPillPctView = pctView
+          pill = container
+        } catch (_: Exception) {
+          studyPill = null
+          return@post
+        }
+      } else {
+        pill.background = GradientDrawable().apply {
+          setColor(bgCol)
+          cornerRadius = dp(18).toFloat()
+          setStroke(dp(1).coerceAtLeast(2), accentCol)
+        }
+        studyPillDotView?.background = GradientDrawable().apply {
+          shape = GradientDrawable.OVAL
+          setColor(accentCol)
+        }
+        studyPillLabelView?.setTextColor(mutedCol)
+        studyPillClockView?.setTextColor(textCol)
+        studyPillProgressFill?.background = GradientDrawable().apply {
+          setColor(accentCol)
+          cornerRadius = dp(2).toFloat()
+        }
+      }
+
+      val cleanLabel = label.trim().ifEmpty { "FOCUS" }.take(14)
+      studyPillLabelView?.text = cleanLabel
+
+      val safeTotalMs = totalMs.coerceAtLeast(60_000L)
+      studyPillRunnable?.let { handler.removeCallbacks(it) }
+      val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+      val task = object : Runnable {
+        override fun run() {
+          val nowMs = System.currentTimeMillis()
+          val leftMs = untilMs - nowMs
+          val left = leftMs / 1000L
+          if (left <= 0L || pm?.isInteractive == false) {
+            hideStudyPillInternal(context)
+            return
+          }
+          if (studyPillExpanded && nowMs - studyPillExpandedAtMs > 6000L) {
+            studyPillExpanded = false
+            studyPillDrawer?.visibility = View.GONE
+          }
+          studyPillDotView?.alpha = if (left % 2L == 0L) 1.0f else 0.35f
+          val hrs = left / 3600L
+          val mins = (left % 3600L) / 60L
+          val secs = left % 60L
+          studyPillClockView?.text = if (hrs > 0L) {
+            String.format("%d:%02d:%02d", hrs, mins, secs)
+          } else {
+            String.format("%02d:%02d", mins, secs)
+          }
+          val progress = (1f - (leftMs.toFloat() / safeTotalMs.toFloat())).coerceIn(0.05f, 1f)
+          studyPillPctView?.text = "${(progress * 100).toInt()}% DONE"
+          val trackW = studyPillProgressTrack?.width ?: 0
+          if (trackW > 0) {
+            studyPillProgressFill?.layoutParams = LinearLayout.LayoutParams(
+              (trackW * progress).toInt().coerceAtLeast(dp(6)),
+              dp(3)
+            )
+          }
+          handler.postDelayed(this, 1000L)
+        }
+      }
+      studyPillRunnable = task
+      handler.post(task)
+    }
+  }
+
+  private fun hideStudyPillInternal(context: Context) {
+    studyPillRunnable?.let { handler.removeCallbacks(it) }
+    studyPillRunnable = null
+    studyPillExpanded = false
+    val view = studyPill ?: return
+    try {
+      val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+      wm.removeView(view)
+    } catch (_: Exception) {}
+    studyPill = null
+    studyPillDotView = null
+    studyPillLabelView = null
+    studyPillClockView = null
+    studyPillProgressFill = null
+    studyPillProgressTrack = null
+    studyPillDrawer = null
+    studyPillPctView = null
+  }
+
+  fun hideStudyPill(context: Context) {
+    handler.post { hideStudyPillInternal(context) }
   }
 
   private fun hideTempCountdownInternal(context: Context) {

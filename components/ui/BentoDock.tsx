@@ -4,10 +4,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
   BarChart3,
+  BellOff,
   CalendarClock,
   Home,
+  Lock,
   Search,
   ShieldBan,
+  ShieldCheck,
   Square,
   Timer,
   X,
@@ -15,6 +18,7 @@ import {
 } from 'lucide-react-native';
 import { useFocusLock } from '@/context/FocusLockContext';
 import { QuickSearchModal } from '@/components/ui/QuickSearchModal';
+import { FocusProofModal } from '@/components/ui/FocusProofModal';
 import { parseHHMM } from '@/utils/time';
 
 interface BentoTabRoute {
@@ -58,6 +62,8 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchMounted, setSearchMounted] = useState(false);
   const [quickWheelOpen, setQuickWheelOpen] = useState(false);
+  const [arcOpen, setArcOpen] = useState(false);
+  const [proofOpen, setProofOpen] = useState(false);
   const [navWidth, setNavWidth] = useState(0);
   const [pillX] = useState(() => new Animated.Value(0));
 
@@ -90,8 +96,9 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
   const isLockdown =
     db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
 
+  const nowMinBucket = Math.floor(nowMs / 60_000);
   const nextTimetableBlock = useMemo(() => {
-    const now = new Date(nowMs);
+    const now = new Date(nowMinBucket * 60_000);
     const day = now.getDay();
     const nowMin = now.getHours() * 60 + now.getMinutes();
     const todays = db.timetableBlocks
@@ -104,7 +111,7 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
       .filter(({ s, e }) => e > s && e > nowMin)
       .sort((a, b) => a.s - b.s);
     return todays[0] ?? null;
-  }, [db.timetableBlocks, nowMs]);
+  }, [db.timetableBlocks, nowMinBucket]);
 
   const launchQuickPreset = (label: string, focusMin: number, mode: 'custom' | 'pomodoro', timetableEndMs?: number | null) => {
     startFocusSession({
@@ -128,6 +135,130 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
 
   return (
     <View pointerEvents="box-none" style={[styles.outerWrap, { bottom: bottomOffset }]}>
+      {arcOpen && (
+        <View
+          style={[
+            styles.arcDeck,
+            styles.floatShadow,
+            { backgroundColor: shellBg, borderColor: theme.borderStrong },
+          ]}
+        >
+          <View style={styles.quickWheelHead}>
+            <Text style={[styles.quickWheelTitle, { color: theme.textMuted }]}>
+              COMMAND ARC
+            </Text>
+            <Pressable onPress={() => setArcOpen(false)} hitSlop={8}>
+              <X size={13} color={theme.textMuted} />
+            </Pressable>
+          </View>
+          <View style={styles.arcGrid}>
+            {[
+              {
+                id: 'focus',
+                label: '25m Focus',
+                Icon: Timer,
+                primary: true,
+                onPress: () => launchQuickPreset('25m Focus', 25, 'pomodoro'),
+              },
+              {
+                id: 'lock',
+                label: isQuickActive ? 'Stop Shield' : 'Lock 30m',
+                Icon: Lock,
+                primary: false,
+                onPress: () => {
+                  setArcOpen(false);
+                  if (isLockdown) {
+                    hapticTap('warning');
+                    router.navigate('/(tabs)/rules');
+                    return;
+                  }
+                  if (isQuickActive) stopQuickBlock();
+                  else startQuickBlock(30);
+                },
+              },
+              {
+                id: 'proof',
+                label: 'Proof QR',
+                Icon: ShieldCheck,
+                primary: false,
+                onPress: () => {
+                  setArcOpen(false);
+                  hapticTap('light');
+                  setProofOpen(true);
+                },
+              },
+              {
+                id: 'planner',
+                label: 'Planner',
+                Icon: CalendarClock,
+                primary: false,
+                onPress: () => {
+                  setArcOpen(false);
+                  hapticTap('light');
+                  router.push('/planner');
+                },
+              },
+              {
+                id: 'rules',
+                label: 'Rules',
+                Icon: ShieldBan,
+                primary: false,
+                onPress: () => {
+                  setArcOpen(false);
+                  hapticTap('light');
+                  router.navigate('/(tabs)/rules');
+                },
+              },
+              {
+                id: 'vault',
+                label: 'Vault',
+                Icon: BellOff,
+                primary: false,
+                onPress: () => {
+                  setArcOpen(false);
+                  hapticTap('light');
+                  router.navigate({ pathname: '/(tabs)/block', params: { tab: 'vault' } });
+                },
+              },
+            ].map((node, i) => {
+              const NIcon = node.Icon;
+              const offsetY = i === 1 || i === 4 ? -4 : 0;
+              return (
+                <Pressable
+                  key={node.id}
+                  onPress={() => {
+                    hapticTap('medium');
+                    node.onPress();
+                  }}
+                  style={({ pressed }) => [
+                    styles.arcNode,
+                    {
+                      backgroundColor: node.primary ? theme.primary : theme.surfaceAlt,
+                      borderColor: node.primary ? theme.primary : theme.border,
+                      transform: [{ translateY: offsetY }, { scale: pressed ? 0.94 : 1 }],
+                    },
+                  ]}
+                >
+                  <NIcon
+                    size={15}
+                    color={node.primary ? theme.primaryText : theme.text}
+                    strokeWidth={2.2}
+                  />
+                  <Text
+                    style={[
+                      styles.arcNodeTxt,
+                      { color: node.primary ? theme.primaryText : theme.text },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {node.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      )}
       {quickWheelOpen && (
         <View
           style={[
@@ -238,6 +369,7 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
                 onLongPress={() => {
                   if (route.name === 'focus') {
                     hapticTap('medium');
+                    setArcOpen(false);
                     setQuickWheelOpen((v) => !v);
                   }
                 }}
@@ -306,9 +438,10 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
             }}
             onLongPress={() => {
               hapticTap('medium');
-              router.navigate('/(tabs)/rules');
+              setQuickWheelOpen(false);
+              setArcOpen((v) => !v);
             }}
-            delayLongPress={320}
+            delayLongPress={240}
             style={({ pressed }) => [
               styles.cmdBtn,
               {
@@ -351,6 +484,7 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
       </View>
 
       {searchMounted && <QuickSearchModal visible={searchOpen} onClose={() => setSearchOpen(false)} />}
+      {proofOpen && <FocusProofModal visible={proofOpen} onClose={() => setProofOpen(false)} />}
     </View>
   );
 });
@@ -475,6 +609,36 @@ const styles = StyleSheet.create({
   },
   quickChipTxt: {
     fontSize: 11,
+    fontWeight: '800',
+  },
+  arcDeck: {
+    width: '100%',
+    maxWidth: 440,
+    borderRadius: 20,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    marginBottom: 8,
+    gap: 10,
+  },
+  arcGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
+  },
+  arcNode: {
+    width: '31.8%',
+    minHeight: 48,
+    borderRadius: 13,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 7,
+  },
+  arcNodeTxt: {
+    fontSize: 10,
     fontWeight: '800',
   },
 });

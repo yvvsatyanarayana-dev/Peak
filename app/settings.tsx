@@ -39,6 +39,7 @@ import { SectionHeader, ToggleRow } from '@/components/ui/ToggleRow';
 import { BentoPageHero } from '@/components/ui/BentoPageHero';
 import { BentoSegmentedTabs } from '@/components/ui/BentoSegmentedTabs';
 import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel } from '@/components/ui/HudPrimitives';
+import { ImmortalShieldModal } from '@/components/ui/ImmortalShieldModal';
 import { FocusLockNative } from '@/modules/focuslock-blocker/src';
 import { buildBackupJson, parseBackupJson, pickTextFile, shareTextFile } from '@/services/exportService';
 import {
@@ -80,6 +81,7 @@ export default function SettingsScreen() {
   const [updateReady, setUpdateReady] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [apkUrl, setApkUrl] = useState<string | null>(null);
+  const [shieldMonitorOpen, setShieldMonitorOpen] = useState(false);
   const [unlocked, setUnlocked] = useState(
     () => !(db.settings.biometricLockEnabled || (db.settings.parentModeEnabled && !!db.settings.pinHash))
   );
@@ -148,14 +150,16 @@ export default function SettingsScreen() {
   const handleBackup = async () => {
     try {
       const json = await buildBackupJson(db, backupPass.trim() || undefined);
+      const dateStamp = new Date().toISOString().slice(0, 10);
       await shareTextFile(
-        `peak-backup-${Date.now()}.json`,
+        `peak-backup-${dateStamp}.peak`,
         json,
-        'application/json'
+        'application/octet-stream'
       );
+      updateSettings({ lastBackupAt: Date.now() });
       hapticTap('success');
     } catch {
-      Alert.alert('Backup Error', 'Failed to create backup file.');
+      Alert.alert('Backup Error', 'Failed to create .peak backup file.');
     }
   };
 
@@ -781,6 +785,87 @@ export default function SettingsScreen() {
           </View>
         </Card>
 
+        {/* Android Quick Settings Tile & Live Home Widgets */}
+        {Platform.OS === 'android' && (
+          <>
+            <SectionHeader title="Quick Tile & Live Widgets" />
+            <Card style={{ gap: 10 }}>
+              <View style={styles.rowBetween}>
+                <IndexLabel index="SYS" label="ANDROID SHADE & HOME" />
+                <Text style={{ fontSize: 10, fontWeight: '700', color: theme.textMuted }}>
+                  1-TAP PIN
+                </Text>
+              </View>
+              <Text style={{ fontSize: 11.5, color: theme.textSecondary, lineHeight: 16 }}>
+                Add the Peak Focus tile to your Android Quick Settings shade or pin live Bento widgets to your home screen.
+              </Text>
+              <Button
+                title="Immortal Shield Forensic Monitor"
+                variant="secondary"
+                compact
+                onPress={() => {
+                  hapticTap('light');
+                  setShieldMonitorOpen(true);
+                }}
+              />
+              <Button
+                title="Add Quick Settings Tile"
+                compact
+                onPress={() => {
+                  const res = FocusLockNative.requestAddQuickTile();
+                  if (res === 'requested') {
+                    Alert.alert('Quick Tile Prompted', 'Tap Add in the system prompt to pin Peak Focus to your notification shade.');
+                  } else if (res === 'manual') {
+                    Alert.alert(
+                      'Add Quick Settings Tile',
+                      'Swipe down twice from the top of your screen, tap the Edit (pencil) icon, and drag the Peak tile into your active tiles.'
+                    );
+                  } else {
+                    Alert.alert('Native Build Required', 'Quick Settings Tile pinning requires the native Android build.');
+                  }
+                }}
+              />
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {(
+                  [
+                    { id: 'shield', label: 'Shield Widget' },
+                    { id: 'quicklock', label: 'Quick Lock' },
+                    { id: 'streak', label: 'Streak' },
+                    { id: 'stats', label: 'Live Stats' },
+                    { id: 'intent', label: 'Today Win' },
+                  ] as const
+                ).map((w) => (
+                  <Pressable
+                    key={w.id}
+                    onPress={() => {
+                      hapticTap('light');
+                      const ok = FocusLockNative.requestPinWidget(w.id);
+                      if (!ok) {
+                        Alert.alert(
+                          'Pin Widget',
+                          'Long-press your Android home screen → Widgets → Peak to place this widget.'
+                        );
+                      }
+                    }}
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 7,
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      backgroundColor: theme.surfaceAlt,
+                      borderColor: theme.border,
+                    }}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: theme.text }}>
+                      + {w.label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            </Card>
+          </>
+        )}
+
         {/* App Updates (Live OTA + GitHub APK Releases) */}
         <SectionHeader title="App Updates" />
         <Card style={{ gap: 10 }}>
@@ -852,30 +937,41 @@ export default function SettingsScreen() {
           )}
         </Card>
 
-        {/* Offline Encrypted Backup & Restore */}
-        <SectionHeader title="Backup & Restore" />
+        {/* Offline Encrypted .peak Backup & Restore */}
+        <SectionHeader title="Backup & Restore (.peak)" />
         <Card>
+          <View style={[styles.rowBetween, { marginBottom: 8 }]}>
+            <IndexLabel index="VAULT" label="PORTABLE .PEAK SNAPSHOT" />
+            <Text style={{ fontSize: 10, fontWeight: '700', color: theme.textMuted }}>
+              {db.settings.lastBackupAt
+                ? `LAST ${new Date(db.settings.lastBackupAt).toLocaleDateString()}`
+                : 'NEVER BACKED UP'}
+            </Text>
+          </View>
+          <Text style={{ fontSize: 11, color: theme.textSecondary, marginBottom: 10 }}>
+            {db.blockedItems.length} Rules · {db.timetableBlocks.length} Timetable · {db.sessions.length} Sessions · {db.encryptedVaultItems?.length ?? 0} Vault Notes
+          </Text>
           <Text style={[styles.lbl, { color: theme.textMuted }]}>
-            Optional passphrase (encrypts backup file offline)
+            Optional passphrase (AES-style encrypted .peak file)
           </Text>
           <TextInput
             value={backupPass}
             onChangeText={setBackupPass}
             secureTextEntry
-            placeholder="Optional password to lock your backup"
+            placeholder="Optional password to lock your .peak backup"
             placeholderTextColor={theme.textMuted}
             style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border, marginBottom: 10 }]}
           />
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <Button
-              title="Backup"
+              title="Export .peak"
               compact
               icon={<DatabaseBackup size={14} color={theme.primaryText} />}
               onPress={handleBackup}
               style={{ flex: 1 }}
             />
             <Button
-              title="Restore"
+              title="Restore .peak"
               variant="secondary"
               compact
               icon={<Upload size={14} color={theme.text} />}
@@ -1057,6 +1153,12 @@ export default function SettingsScreen() {
 
         <View style={{ height: 48 }} />
       </ScrollView>
+      {shieldMonitorOpen && (
+        <ImmortalShieldModal
+          visible={shieldMonitorOpen}
+          onClose={() => setShieldMonitorOpen(false)}
+        />
+      )}
     </SafeAreaView>
   );
 }

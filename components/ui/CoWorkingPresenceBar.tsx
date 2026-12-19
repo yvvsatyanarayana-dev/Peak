@@ -1,0 +1,388 @@
+import React, { useEffect, useState } from 'react';
+import { Animated, AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import Svg, { Circle, Defs, Line, Path, RadialGradient, Stop } from 'react-native-svg';
+import { Link2, Radio, Sparkles, Users } from 'lucide-react-native';
+import { useFocusLock } from '@/context/FocusLockContext';
+import { Card } from '@/components/ui/Card';
+import { IndexLabel, PulseDot } from '@/components/ui/HudPrimitives';
+import { FocusLockNative } from '@/modules/focuslock-blocker/src';
+
+interface BlePeer {
+  code: string;
+  focusing?: boolean;
+  remainingMin?: number;
+  strict?: boolean;
+  isGhost?: boolean;
+  lastSeenMs: number;
+}
+
+export const CoWorkingPresenceBar: React.FC = React.memo(function CoWorkingPresenceBar() {
+  const {
+    theme,
+    db,
+    timer,
+    nowMs,
+    startFocusSession,
+    startQuickBlock,
+    hapticTap,
+  } = useFocusLock();
+  const [joined, setJoined] = useState(false);
+  const [peers, setPeers] = useState<BlePeer[]>([]);
+  const [pulseCount, setPulseCount] = useState(0);
+  const [pulsing, setPulsing] = useState(false);
+  const [auraPhase] = useState(() => new Animated.Value(0));
+
+  const roomCode = 'PEAK';
+  const remMin = timer.isRunning ? Math.max(1, Math.ceil(timer.remainingSec / 60)) : 0;
+  const isStrictNow =
+    (db.settings.quickBlockActive && !!db.settings.quickBlockUntil && db.settings.quickBlockUntil > nowMs) ||
+    (db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs);
+
+  useEffect(() => {
+    if (!joined) {
+      FocusLockNative.stopBleFocusRoom();
+      return;
+    }
+    FocusLockNative.startBleFocusRoom(roomCode, {
+      focusing: timer.isRunning && timer.phase === 'focus',
+      remainingMin: remMin,
+      strict: isStrictNow,
+    });
+    let isActive = AppState.currentState === 'active';
+    const poll = () => {
+      if (!isActive) return;
+      setPeers(FocusLockNative.getNearbyFocusPeers());
+    };
+    queueMicrotask(poll);
+    const id = setInterval(poll, 5000);
+    const sub = AppState.addEventListener('change', (next) => {
+      isActive = next === 'active';
+      if (isActive) poll();
+    });
+    return () => {
+      clearInterval(id);
+      sub.remove();
+      FocusLockNative.stopBleFocusRoom();
+    };
+  }, [joined, timer.isRunning, timer.phase, remMin, isStrictNow]);
+
+  useEffect(() => {
+    if (!joined) {
+      auraPhase.setValue(0);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(auraPhase, {
+          toValue: 1,
+          duration: 2200,
+          useNativeDriver: Platform.OS !== 'web',
+        }),
+        Animated.timing(auraPhase, {
+          toValue: 0,
+          duration: 2200,
+          useNativeDriver: Platform.OS !== 'web',
+        }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [joined, auraPhase]);
+
+  const handleToggleJoin = () => {
+    hapticTap('medium');
+    setJoined((v) => !v);
+  };
+
+  const handleSendPulse = () => {
+    hapticTap('success');
+    setPulseCount((c) => c + 1);
+    setPulsing(true);
+    setTimeout(() => setPulsing(false), 700);
+  };
+
+  const livePeers = peers.filter((p) => !p.isGhost);
+  const ghostPeers = peers.filter((p) => p.isGhost);
+  const activePeers = livePeers.length;
+  const focusingPeer = livePeers.find((p) => p.focusing && (p.remainingMin ?? 0) > 0) ?? null;
+  const ghostPeer = ghostPeers[0] ?? null;
+  const totalInRoom = joined ? activePeers + 1 : activePeers;
+  const phaseLocked = joined && !!focusingPeer && timer.isRunning;
+
+  const handleJoinPeerSession = () => {
+    if (!focusingPeer) return;
+    const mins = Math.max(5, focusingPeer.remainingMin ?? 25);
+    hapticTap('success');
+    startFocusSession({
+      label: `BLE Pact · ${focusingPeer.code}`,
+      mode: 'custom',
+      focusMin: mins,
+      breakMin: 5,
+      cyclesTarget: 1,
+    });
+    if (focusingPeer.strict && !isStrictNow) {
+      startQuickBlock(mins);
+    }
+  };
+
+  const auraScale = auraPhase.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.96, 1.04],
+  });
+
+  return (
+    <Card
+      flush
+      style={{
+        padding: 13,
+        gap: 10,
+        borderColor: phaseLocked ? theme.emerald : joined ? theme.borderStrong : theme.border,
+      }}
+    >
+      <View style={styles.topRow}>
+        <View style={styles.left}>
+          <PulseDot
+            size={5.5}
+            active={joined}
+            color={phaseLocked ? theme.emerald : joined ? theme.primary : theme.textMuted}
+          />
+          <IndexLabel
+            index="MESH"
+            label={phaseLocked ? 'PHASE-LOCKED · COHERENT' : 'COLLECTIVE FOCUS FIELD'}
+          />
+        </View>
+        <Pressable
+          onPress={handleToggleJoin}
+          style={[
+            styles.joinBtn,
+            {
+              backgroundColor: joined ? theme.primary : theme.surfaceAlt,
+              borderColor: joined ? theme.primary : theme.border,
+            },
+          ]}
+        >
+          <Radio size={11} color={joined ? theme.primaryText : theme.textSecondary} />
+          <Text
+            style={[
+              styles.joinTxt,
+              { color: joined ? theme.primaryText : theme.textSecondary },
+            ]}
+          >
+            {joined ? 'IN FIELD' : 'JOIN BLE'}
+          </Text>
+        </Pressable>
+      </View>
+
+      {/* Dual-Aurora Interference Field (tap beam to Join Session) */}
+      {joined && (
+        <Pressable onPress={focusingPeer && !timer.isRunning ? handleJoinPeerSession : handleSendPulse}>
+          <Animated.View
+            style={[
+              styles.auroraWrap,
+              {
+                backgroundColor: theme.isDark ? '#07070A' : '#F4F4F7',
+                borderColor: phaseLocked ? theme.emerald : theme.border,
+                transform: [{ scale: auraScale }],
+              },
+            ]}
+          >
+            <Svg width="100%" height={78} viewBox="0 0 300 78">
+              <Defs>
+                <RadialGradient id="selfAura" cx="38%" cy="50%" r="42%">
+                  <Stop offset="0%" stopColor={theme.primary} stopOpacity="0.65" />
+                  <Stop offset="100%" stopColor={theme.primary} stopOpacity="0" />
+                </RadialGradient>
+                <RadialGradient id="peerAura" cx="62%" cy="50%" r="42%">
+                  <Stop offset="0%" stopColor={theme.emerald} stopOpacity={activePeers > 0 ? '0.68' : '0.22'} />
+                  <Stop offset="100%" stopColor={theme.emerald} stopOpacity="0" />
+                </RadialGradient>
+              </Defs>
+              <Circle cx={phaseLocked ? 132 : 112} cy={39} r={54} fill="url(#selfAura)" />
+              <Circle cx={phaseLocked ? 168 : 188} cy={39} r={54} fill="url(#peerAura)" />
+              <Path
+                d="M 10 39 Q 80 14, 150 39 T 290 39"
+                stroke={theme.primary}
+                strokeWidth={1.5}
+                fill="none"
+                opacity={0.75}
+              />
+              <Path
+                d="M 10 39 Q 80 64, 150 39 T 290 39"
+                stroke={theme.emerald}
+                strokeWidth={1.5}
+                fill="none"
+                opacity={activePeers > 0 ? 0.85 : 0.3}
+              />
+              {phaseLocked && (
+                <Line
+                  x1={56}
+                  y1={39}
+                  x2={244}
+                  y2={39}
+                  stroke={theme.emerald}
+                  strokeWidth={2.4}
+                  opacity={0.95}
+                />
+              )}
+            </Svg>
+            {focusingPeer && !timer.isRunning && (
+              <View style={[styles.beamPill, { backgroundColor: theme.emerald }]}>
+                <Link2 size={11} color="#FFFFFF" />
+                <Text style={styles.beamPillTxt}>
+                  JOIN SESSION · {focusingPeer.remainingMin}M{focusingPeer.strict ? ' · STRICT' : ''}
+                </Text>
+              </View>
+            )}
+          </Animated.View>
+        </Pressable>
+      )}
+
+      <View style={styles.midRow}>
+        <View style={[styles.peerBadge, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
+          <Users size={14} color={joined ? theme.emerald : theme.textMuted} />
+          <Text style={[styles.peerNum, { color: theme.text }]}>
+            {totalInRoom}
+          </Text>
+          <Text style={[styles.peerLbl, { color: theme.textMuted }]}>
+            {totalInRoom === 1 ? 'NODE' : 'NODES'}
+          </Text>
+        </View>
+
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.statusTitle, { color: theme.text }]} numberOfLines={1}>
+            {phaseLocked
+              ? `Coherent Beam · ${timer.label}`
+              : focusingPeer
+              ? `Peer Focusing · ${focusingPeer.remainingMin}m left`
+              : joined
+              ? timer.isRunning
+                ? `Broadcasting · ${remMin}m left`
+                : 'Zero-Cloud BLE Mesh Active'
+              : 'Offline BLE Proximity Focus'}
+          </Text>
+          <Text style={[styles.statusSub, { color: theme.textMuted }]} numberOfLines={1}>
+            {joined
+              ? `${activePeers} live · ${ghostPeers.length} ghost (30m) · ${pulseCount} pulse${pulseCount === 1 ? '' : 's'}`
+              : ghostPeer
+              ? `Focus Ghost detected (${ghostPeer.code} · ${ghostPeer.remainingMin ?? 25}m)`
+              : 'Merge focus auras with nearby Peak users via BLE'}
+          </Text>
+        </View>
+
+        {joined && (
+          <Pressable
+            onPress={handleSendPulse}
+            style={[
+              styles.pulseBtn,
+              {
+                backgroundColor: pulsing ? theme.emerald : theme.surfaceAlt,
+                borderColor: pulsing ? theme.emerald : theme.borderStrong,
+              },
+            ]}
+          >
+            <Sparkles size={13} color={pulsing ? '#FFFFFF' : theme.text} />
+            <Text style={[styles.pulseTxt, { color: pulsing ? '#FFFFFF' : theme.text }]}>
+              Pulse
+            </Text>
+          </Pressable>
+        )}
+      </View>
+    </Card>
+  );
+});
+
+const styles = StyleSheet.create({
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  left: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  joinBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 9,
+    borderWidth: 1,
+  },
+  joinTxt: {
+    fontSize: 9.5,
+    fontWeight: '900',
+    letterSpacing: 0.7,
+  },
+  auroraWrap: {
+    borderRadius: 14,
+    borderWidth: 1,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  beamPill: {
+    position: 'absolute',
+    alignSelf: 'center',
+    bottom: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  beamPillTxt: {
+    color: '#FFFFFF',
+    fontSize: 9.5,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+  },
+  midRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  peerBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  peerNum: {
+    fontSize: 15,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+  },
+  peerLbl: {
+    fontSize: 8.5,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  statusTitle: {
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  statusSub: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    marginTop: 1,
+  },
+  pulseBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 11,
+    borderWidth: 1,
+  },
+  pulseTxt: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+});

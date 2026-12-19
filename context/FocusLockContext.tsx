@@ -66,6 +66,7 @@ import {
   syncWindDownNotification,
 } from '@/services/notificationService';
 import { soundEngine, SoundPreset } from '@/services/soundEngine';
+import { computeRelapseForecast } from '@/utils/relapsePredictor';
 import {
   evaluateRuleConditions,
   getRuleActions,
@@ -348,6 +349,7 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const calendarBusyActiveRef = useRef<boolean>(false);
   const lastCalendarPollRef = useRef<number>(0);
   const scheduledFinishNotifIdRef = useRef<string | null>(null);
+  const lastRelapseArmKeyRef = useRef<string>('');
   const startFocusSessionRef = useRef<((opts: {
     label: string;
     mode: 'custom' | 'pomodoro';
@@ -621,6 +623,17 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         settingsGuard: db.settings.settingsGuard,
         splitScreenBlock: db.settings.splitScreenBlock,
         inAppBrowserBlock: db.settings.inAppBrowserBlock,
+        appSwitchLoopBreakerEnabled: !!db.settings.appSwitchLoopBreakerEnabled,
+        semanticFirewallEnabled: !!db.settings.semanticFirewallEnabled,
+        semanticSubjectKeywords: [
+          ...(db.settings.semanticSubjectKeywords ?? ['programming', 'lecture', 'tutorial', 'course', 'documentation', 'english']),
+          ...(activeTimetableBlock ? activeTimetableBlock.title.toLowerCase().split(/\W+/).filter((w) => w.length >= 3) : []),
+        ],
+        floatingStudyPillEnabled: db.settings.floatingStudyPillEnabled !== false,
+        cognitiveTwinEnabled: db.settings.cognitiveTwinEnabled !== false,
+        sessionLabel: timerActive ? curTimer.label : (activeTimetableBlock?.title ?? 'FOCUS'),
+        sessionTotalMs: timerActive ? curTimer.totalSec * 1000 : 25 * 60_000,
+        accentPreset: db.settings.accentPreset ?? 'white',
         lockdownActive: db.settings.lockdownActive,
         lockdownUntil: db.settings.lockdownUntil ?? 0,
         batterySaverShieldEnabled: db.settings.batterySaverShieldEnabled,
@@ -765,9 +778,10 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const today = todayKey();
       setDb((prev) => {
         const focusMinEarnedBasis = Math.floor(elapsedSec / 60);
-        const ratioFocus = Math.max(1, prev.settings.earnRatioFocusMin);
-        const earnedMin = (focusMinEarnedBasis / ratioFocus) * prev.settings.earnRatioRewardMin;
-        const maxWalletSec = prev.settings.dailyWalletCapMin * 60;
+        const ratioFocus = Math.max(1, prev.settings.earnRatioFocusMin || 30);
+        const rewardMin = Math.max(1, prev.settings.earnRatioRewardMin || 5);
+        const earnedMin = (elapsedSec / (ratioFocus * 60)) * rewardMin;
+        const maxWalletSec = Math.max(60, (prev.settings.dailyWalletCapMin || 120) * 60);
         const earnedSec = Math.round(earnedMin * 60);
         const newWalletSec = Math.min(maxWalletSec, prev.settings.walletBalanceSec + earnedSec);
 
@@ -994,6 +1008,25 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           lastBreakCoachMinRef.current = 0;
         }
 
+        // Relapse Predictor: auto-arm 25m Pre-Emptive Shield 5m before high-risk distraction hour
+        if (s.relapseAutoShieldEnabled && !s.quickBlockActive && !s.lockdownActive) {
+          const forecast = computeRelapseForecast(dbRef.current.blockEvents, dbRef.current.sessions, now);
+          const armKey = `${todayKey(dt)}_${forecast.dangerHour}`;
+          if (forecast.shouldPreArmNow && lastRelapseArmKeyRef.current !== armKey) {
+            lastRelapseArmKeyRef.current = armKey;
+            const until = now + 25 * 60 * 1000;
+            FocusLockNative.setQuickBlock(until);
+            setDb((prev) => ({
+              ...prev,
+              settings: { ...prev.settings, quickBlockActive: true, quickBlockUntil: until },
+            }));
+            sendInstantNotification(
+              'Relapse Predictor · Shield Armed',
+              `High distraction risk at ${forecast.dangerHourLabel} (${forecast.topTriggerApp}). 25m Shield active.`
+            ).catch(() => {});
+          }
+        }
+
         // Bedtime Wind-Down reminder once per night at windDownStart
         if (s.windDownEnabled && s.windDownStart) {
           const dateKey = todayKey(dt);
@@ -1079,6 +1112,17 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             settingsGuard: dbRef.current.settings.settingsGuard,
             splitScreenBlock: dbRef.current.settings.splitScreenBlock,
             inAppBrowserBlock: dbRef.current.settings.inAppBrowserBlock,
+            appSwitchLoopBreakerEnabled: !!dbRef.current.settings.appSwitchLoopBreakerEnabled,
+            semanticFirewallEnabled: !!dbRef.current.settings.semanticFirewallEnabled,
+            semanticSubjectKeywords: [
+              ...(dbRef.current.settings.semanticSubjectKeywords ?? ['programming', 'lecture', 'tutorial', 'course', 'documentation', 'english']),
+              ...(curAutoBlock ? curAutoBlock.title.toLowerCase().split(/\W+/).filter((w) => w.length >= 3) : []),
+            ],
+            floatingStudyPillEnabled: dbRef.current.settings.floatingStudyPillEnabled !== false,
+            cognitiveTwinEnabled: dbRef.current.settings.cognitiveTwinEnabled !== false,
+            sessionLabel: timerActive ? curTimer.label : (curAutoBlock?.title ?? 'FOCUS'),
+            sessionTotalMs: timerActive ? curTimer.totalSec * 1000 : 25 * 60_000,
+            accentPreset: dbRef.current.settings.accentPreset ?? 'white',
             lockdownActive: dbRef.current.settings.lockdownActive,
             lockdownUntil: dbRef.current.settings.lockdownUntil ?? 0,
             batterySaverShieldEnabled: dbRef.current.settings.batterySaverShieldEnabled,
@@ -1124,25 +1168,31 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (prev.mode === 'pomodoro' && prev.phase === 'focus') {
           const nextCyclesCompleted = prev.cyclesCompleted + 1;
           if (nextCyclesCompleted < prev.cyclesTarget) {
-            hapticTap('success');
-            clearScheduledFinishNotif();
-            scheduleCountdownNotification(
-              'Break Over',
-              `Time to start focus cycle ${nextCyclesCompleted + 1} of ${prev.cyclesTarget}.`,
-              prev.breakCycleMin * 60
-            )
-              .then((id) => {
-                scheduledFinishNotifIdRef.current = id;
-              })
-              .catch(() => {});
-            sendInstantNotification('Focus cycle complete!', `Take a ${prev.breakCycleMin}m break.`).catch(() => {});
+            const cycleElapsed = prev.accumulatedFocusSec + 1;
+            setTimeout(() => {
+              if (cycleElapsed >= 5) {
+                recordFocusCompletion(prev, cycleElapsed, true);
+              }
+              hapticTap('success');
+              clearScheduledFinishNotif();
+              scheduleCountdownNotification(
+                'Break Over',
+                `Time to start focus cycle ${nextCyclesCompleted + 1} of ${prev.cyclesTarget}.`,
+                prev.breakCycleMin * 60
+              )
+                .then((id) => {
+                  scheduledFinishNotifIdRef.current = id;
+                })
+                .catch(() => {});
+              sendInstantNotification('Focus cycle complete!', `Take a ${prev.breakCycleMin}m break.`).catch(() => {});
+            }, 0);
             return {
               ...prev,
               phase: 'break',
               cyclesCompleted: nextCyclesCompleted,
               totalSec: prev.breakCycleMin * 60,
               remainingSec: prev.breakCycleMin * 60,
-              accumulatedFocusSec: prev.accumulatedFocusSec + 1,
+              accumulatedFocusSec: 0,
             };
           }
         } else if (prev.mode === 'pomodoro' && prev.phase === 'break') {
@@ -1571,7 +1621,8 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                   it.isEnabled &&
                   !it.isWhitelisted &&
                   prev.settings.walletBalanceSec > 0 &&
-                  ((it.tempUnlockUntil && it.tempUnlockUntil > now) || it.dailyLimitMin > 0)
+                  !!it.tempUnlockUntil &&
+                  it.tempUnlockUntil > now
                 ) {
                   walletDrainSec += delta;
                 }
@@ -1677,6 +1728,11 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   );
 
   const stopQuickBlock = useCallback(() => {
+    const s = dbRef.current.settings;
+    if (s.lockdownActive && !!s.lockdownUntil && s.lockdownUntil > Date.now()) {
+      hapticTap('warning');
+      return;
+    }
     clearQuickBlockNotif();
     setDb((prev) => ({
       ...prev,
@@ -2274,6 +2330,7 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       appActiveRef.current = isActive;
       setAppActive(isActive);
       if (isActive) {
+        FocusLockNative.hideStudyPill();
         const now = Date.now();
         const elapsedBgSec = Math.max(0, Math.floor((now - lastTickWallRef.current) / 1000));
         lastTickWallRef.current = now;
@@ -2332,6 +2389,24 @@ export const FocusLockProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           lastAutoTtDate: todayKey(),
           lastAutoTtBlockId: lastNotifiedTtBlockRef.current,
         }).catch(() => {});
+        const curDb = dbRef.current;
+        if (
+          curTimer.isRunning &&
+          !curTimer.isPaused &&
+          curTimer.remainingSec > 1 &&
+          curDb.settings.floatingStudyPillEnabled !== false
+        ) {
+          const isDark =
+            curDb.settings.theme === 'dark' ||
+            (curDb.settings.theme === 'system' && systemScheme !== 'light');
+          FocusLockNative.showStudyPill(
+            curTimer.label,
+            Date.now() + curTimer.remainingSec * 1000,
+            isDark,
+            curDb.settings.accentPreset ?? 'white',
+            curTimer.totalSec * 1000
+          );
+        }
       }
     });
     return () => sub.remove();
