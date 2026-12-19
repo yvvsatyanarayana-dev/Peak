@@ -300,7 +300,9 @@ class FocusLockAccessibilityService : AccessibilityService() {
       if (isWindowChange && pkg == "com.android.settings" &&
         (FocusLockRuleEngine.isLockdownActiveNow(this) || FocusLockRuleEngine.isQuickBlockActive(this))
       ) {
-        val rootText = collectNodeText(rootInActiveWindow, 0, 20).lowercase()
+        val dtBuf = StringBuilder()
+        collectNodeText(rootInActiveWindow, dtBuf, 0, intArrayOf(20))
+        val rootText = dtBuf.toString().lowercase()
         if (rootText.contains("date & time") || rootText.contains("set time") || rootText.contains("time zone")) {
           performGlobalAction(GLOBAL_ACTION_BACK)
           FocusLockOverlayManager.show(
