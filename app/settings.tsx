@@ -189,7 +189,7 @@ export default function SettingsScreen() {
     }
     Alert.alert(
       'Reset All Data?',
-      'This deletes all apps, schedules, sessions, streaks, and stats from this device.',
+      'This deletes all blocked apps, schedules, timetable, tasks, sessions, streaks, and stats from this device. Your Android app permissions will remain enabled.',
       [
         { text: 'Cancel', style: 'cancel' },
         {

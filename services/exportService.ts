@@ -236,20 +236,47 @@ export async function pickTimetableFile(): Promise<{ name: string; content: stri
   });
   if (result.canceled || !result.assets?.[0]) return null;
   const asset = result.assets[0];
-  const name = asset.name || 'timetable.md';
+  const name = (asset.name || 'timetable.md').trim();
+  const lowerName = name.toLowerCase();
+  const mime = (asset.mimeType || '').toLowerCase();
+  const allowedExts = ['.md', '.markdown', '.txt', '.ics', '.pdf'];
+  const hasAllowedExt = allowedExts.some((ext) => lowerName.endsWith(ext));
+  const hasAllowedMime =
+    mime === 'text/markdown' ||
+    mime === 'text/x-markdown' ||
+    mime === 'text/calendar' ||
+    mime === 'text/plain' ||
+    mime === 'application/pdf';
+
+  if (!hasAllowedExt && !hasAllowedMime) {
+    throw new Error(
+      `Unsupported file "${name}". Please choose a .md, .txt, .ics, or .pdf timetable file.`
+    );
+  }
+  if (typeof asset.size === 'number' && asset.size > 15 * 1024 * 1024) {
+    throw new Error('This file is too large (max 15 MB). Please select a smaller timetable file.');
+  }
+
+  const isPdf = lowerName.endsWith('.pdf') || mime === 'application/pdf';
+
   if (Platform.OS === 'web') {
     const res = await fetch(asset.uri);
     const buf = await res.arrayBuffer();
     const bytes = new Uint8Array(buf);
-    if (name.toLowerCase().endsWith('.pdf')) {
+    if (isPdf) {
       let raw = '';
       for (let i = 0; i < bytes.length; i++) raw += String.fromCharCode(bytes[i]);
-      return { name, content: raw };
+      return { name: lowerName.endsWith('.pdf') ? name : `${name}.pdf`, content: raw };
     }
-    return { name, content: new TextDecoder('utf-8').decode(bytes) };
+    const decoded = new TextDecoder('utf-8').decode(bytes).replace(/^\uFEFF/, '');
+    if (/[\x00-\x08\x0E-\x1F]/.test(decoded.slice(0, 1024))) {
+      throw new Error(`"${name}" looks like a binary file, not a valid .md, .txt, or .ics timetable.`);
+    }
+    return { name, content: decoded };
   }
+
   const FileSystem = await import('expo-file-system/legacy');
-  if (name.toLowerCase().endsWith('.pdf')) {
+  if (isPdf) {
     const b64 = await FileSystem.readAsStringAsync(asset.uri, {
       encoding: FileSystem.EncodingType.Base64,
     });
@@ -266,10 +293,20 @@ export async function pickTimetableFile(): Promise<{ name: string; content: stri
       if (c >= 0) raw += String.fromCharCode((triple >> 8) & 255);
       if (d >= 0) raw += String.fromCharCode(triple & 255);
     }
-    return { name, content: raw };
+    return { name: lowerName.endsWith('.pdf') ? name : `${name}.pdf`, content: raw };
   }
-  const content = await FileSystem.readAsStringAsync(asset.uri, {
-    encoding: FileSystem.EncodingType.UTF8,
-  });
-  return { name, content };
+
+  let content = '';
+  try {
+    content = await FileSystem.readAsStringAsync(asset.uri, {
+      encoding: FileSystem.EncodingType.UTF8,
+    });
+  } catch {
+    throw new Error(`Unable to read "${name}". Make sure it is a valid UTF-8 .md, .txt, or .ics file.`);
+  }
+  const cleaned = content.replace(/^\uFEFF/, '');
+  if (/[\x00-\x08\x0E-\x1F]/.test(cleaned.slice(0, 1024))) {
+    throw new Error(`"${name}" looks like a binary file, not a valid .md, .txt, or .ics timetable.`);
+  }
+  return { name, content: cleaned };
 }

@@ -2423,6 +2423,8 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const toggleTask = useCallback((id: string) => {
     const nowMs = Date.now();
+    const existing = dbRef.current.tasks.find((t) => t.id === id);
+    const willBeDone = existing ? !existing.done : true;
     setDb((prev) => {
       const target = prev.tasks.find((t) => t.id === id);
       const nextDone = target ? !target.done : true;
@@ -2436,8 +2438,10 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ),
       };
     });
-    // If the task was locked to the active session, auto-complete and unlock!
-    if (timerRef.current.isRunning && timerRef.current.taskId === id) {
+    // Only auto-complete the linked focus session when checking the task DONE after reaching 50% focus threshold
+    const cur = timerRef.current;
+    const minCompleteSec = Math.min(cur.totalSec, Math.max(60, Math.floor(cur.totalSec * 0.5)));
+    if (willBeDone && cur.isRunning && cur.taskId === id && cur.accumulatedFocusSec >= minCompleteSec) {
       completeFocusSession();
     } else {
       hapticTap('success');
@@ -2674,11 +2678,24 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
     soundEngine.stop();
     setSoundPresetState('off');
     setTimer(IDLE_TIMER);
+    lastAutoBlockIdRef.current = null;
+    lastNativeSyncJsonRef.current = '';
+    saveRuntimeTimerState({
+      timer: null,
+      savedAtMs: Date.now(),
+      lastAutoTtDate: null,
+      lastAutoTtBlockId: null,
+    }).catch(() => {});
+    // Drain & discard any queued native events/notifications so pre-reset data never leaks back
+    PeakNative.drainPendingBlockEvents();
+    PeakNative.drainPendingVaultNotifications();
+    PeakNative.drainPendingScrollEvents();
     const fresh = await clearDatabase();
     setDb(fresh);
     PeakNative.setQuickBlock(0);
+    PeakNative.syncRules(buildNativeRulesPayload(fresh, IDLE_TIMER, systemScheme));
     hapticTap('warning');
-  }, [hapticTap]);
+  }, [hapticTap, buildNativeRulesPayload, systemScheme]);
 
   const addProject = useCallback((name: string) => {
     if (!name.trim()) return;
@@ -2918,7 +2935,9 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [db.tasks, hapticTap]);
 
   const autoScheduleTimeBlocks = useCallback((): number => {
-    const today = todayKey();
+    const nowDt = new Date();
+    const today = todayKey(nowDt);
+    const todayDow = nowDt.getDay();
     const openTasks = db.tasks
       .filter((t) => !t.done)
       .sort((a, b) => {
@@ -2931,17 +2950,45 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const candidates = openTasks.filter((t) => !existingTitles.has(t.title.toLowerCase())).slice(0, 5);
     if (candidates.length === 0) return 0;
 
-    const curHour = Math.min(20, Math.max(8, new Date().getHours() + 1));
+    // Collect all occupied windows today from BOTH Timetable & Planner TimeBlocks to avoid 3-way conflicts
+    const occupied: { start: number; end: number }[] = [
+      ...db.timetableBlocks
+        .filter((b) => b.day === todayDow)
+        .map((b) => {
+          const s = parseHHMM(b.startTime);
+          const e = parseHHMM(b.endTime);
+          return { start: s, end: e > s ? e : 1440 };
+        }),
+      ...db.timeBlocks
+        .filter((b) => b.date === today && !b.done)
+        .map((b) => {
+          const s = parseHHMM(b.startTime);
+          const e = parseHHMM(b.endTime);
+          return { start: s, end: e > s ? e : 1440 };
+        }),
+    ].sort((a, b) => a.start - b.start);
+
+    const curHour = Math.min(20, Math.max(8, nowDt.getHours() + 1));
     let cursorMin = curHour * 60;
-    const created: TimeBlockRecord[] = candidates.map((task) => {
+    const created: TimeBlockRecord[] = [];
+    for (const task of candidates) {
       const dur = Math.max(25, Math.min(120, task.estimatedMinutes || 45));
+      // Advance cursor past any overlapping Timetable or Planner block
+      for (const occ of occupied) {
+        if (cursorMin < occ.end && cursorMin + dur > occ.start) {
+          cursorMin = occ.end + 10;
+        }
+      }
+      if (cursorMin + dur > 23 * 60 + 30) break;
       const sh = Math.floor(cursorMin / 60) % 24;
       const sm = cursorMin % 60;
       const endMin = cursorMin + dur;
       const eh = Math.floor(endMin / 60) % 24;
       const em = endMin % 60;
+      occupied.push({ start: cursorMin, end: endMin });
+      occupied.sort((a, b) => a.start - b.start);
       cursorMin = endMin + 15;
-      return {
+      created.push({
         id: generateId('tb'),
         date: today,
         startTime: `${String(sh).padStart(2, '0')}:${String(sm).padStart(2, '0')}`,
@@ -2951,12 +2998,13 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         color: '#FFFFFF',
         done: false,
         createdAt: Date.now(),
-      };
-    });
+      });
+    }
+    if (created.length === 0) return 0;
     setDb((prev) => ({ ...prev, timeBlocks: [...created, ...prev.timeBlocks] }));
     hapticTap('success');
     return created.length;
-  }, [db.tasks, db.timeBlocks, db.settings.activeProfileId, hapticTap]);
+  }, [db.tasks, db.timeBlocks, db.timetableBlocks, db.settings.activeProfileId, hapticTap]);
 
   const incrementScrollEvents = useCallback((delta = 1) => {
     setDb((prev) => ({
@@ -3080,7 +3128,13 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         createdAt: nowTs + idx,
       }));
       setDb((prev) => {
-        const base = opts?.replaceExisting ? [] : prev.timetableBlocks;
+        const nowDt = new Date();
+        const isLockdown =
+          prev.settings.lockdownActive && !!prev.settings.lockdownUntil && prev.settings.lockdownUntil > nowDt.getTime();
+        const preservedActive = opts?.replaceExisting
+          ? prev.timetableBlocks.filter((b) => isLockdown || isTimetableBlockActiveNow(b, nowDt))
+          : [];
+        const base = opts?.replaceExisting ? preservedActive : prev.timetableBlocks;
         const existingKeys = new Set(
           base.map((x) => `${x.day}|${x.startTime}|${x.endTime}|${x.title.toLowerCase()}`)
         );
@@ -3149,13 +3203,25 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const applyTimetablePreset = useCallback((presetId: string): number => {
     const preset = (dbRef.current.timetablePresets ?? []).find((p) => p.id === presetId);
     if (!preset) return 0;
-    const nowTs = Date.now();
+    const nowDt = new Date();
+    const nowTs = nowDt.getTime();
     const rebuilt = preset.blocks.map((b, idx) => ({
       ...b,
       id: `${generateId('tt')}_${idx}`,
       createdAt: nowTs + idx,
     }));
-    setDb((prev) => ({ ...prev, timetableBlocks: rebuilt }));
+    setDb((prev) => {
+      const isLockdown =
+        prev.settings.lockdownActive && !!prev.settings.lockdownUntil && prev.settings.lockdownUntil > nowTs;
+      const preserved = prev.timetableBlocks.filter((b) => isLockdown || isTimetableBlockActiveNow(b, nowDt));
+      const preservedKeys = new Set(
+        preserved.map((x) => `${x.day}|${x.startTime}|${x.endTime}|${x.title.toLowerCase()}`)
+      );
+      const filteredRebuilt = rebuilt.filter(
+        (x) => !preservedKeys.has(`${x.day}|${x.startTime}|${x.endTime}|${x.title.toLowerCase()}`)
+      );
+      return { ...prev, timetableBlocks: [...preserved, ...filteredRebuilt] };
+    });
     hapticTap('success');
     return rebuilt.length;
   }, [hapticTap]);
@@ -3265,7 +3331,11 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }),
     }));
     if (patch.status === 'done' && timerRef.current.isRunning && timerRef.current.taskId === id) {
-      completeFocusSession();
+      const cur = timerRef.current;
+      const minCompleteSec = Math.min(cur.totalSec, Math.max(60, Math.floor(cur.totalSec * 0.5)));
+      if (cur.accumulatedFocusSec >= minCompleteSec) {
+        completeFocusSession();
+      }
     }
   }, [completeFocusSession]);
 

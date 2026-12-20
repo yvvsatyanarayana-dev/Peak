@@ -100,6 +100,8 @@ export default function PlannerScreen() {
     deleteTimetablePreset,
     updateTimetableBlock,
     deleteTimetableBlock,
+    deleteTimeBlock,
+    autoScheduleTimeBlocks,
     updateSemesterConfig,
     addPlannerTask,
     updatePlannerTask,
@@ -144,7 +146,9 @@ export default function PlannerScreen() {
   const [ttImportOpen, setTtImportOpen] = useState(false);
   const [ttPasteText, setTtPasteText] = useState('');
   const [ttParsed, setTtParsed] = useState<TimetableParseResult | null>(null);
-  const [ttApplyAllDays, setTtApplyAllDays] = useState(true);
+  const [ttApplyMode, setTtApplyMode] = useState<'all' | 'today' | 'count' | 'custom'>('all');
+  const [ttDayCount, setTtDayCount] = useState<number>(3);
+  const [ttCustomDays, setTtCustomDays] = useState<number[]>([todayDay]);
   const [ttReplaceExisting, setTtReplaceExisting] = useState(false);
   const [ttView, setTtView] = useState<'list' | 'grid'>('list');
   const [ttPrepMin, setTtPrepMin] = useState<number>(0);
@@ -638,6 +642,49 @@ export default function PlannerScreen() {
               </Card>
             )}
 
+            {(() => {
+              const todayTt = db.timetableBlocks.filter((b) => b.day === todayDay);
+              const todayPlanner = db.timeBlocks.filter((b) => b.date === today && !b.done);
+              const collidingPlanner = todayPlanner.filter((pb) =>
+                todayTt.some((tb) => doTimeRangesOverlap(pb.startTime, pb.endTime, tb.startTime, tb.endTime))
+              );
+              const dueTasksToday = db.plannerTasks.filter((t) => t.status !== 'done' && t.dueDate === today).length + db.tasks.filter((t) => !t.done).length;
+              if (collidingPlanner.length === 0) return null;
+              return (
+                <Card style={{ borderColor: theme.danger }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <AlertTriangle size={14} color={theme.danger} />
+                        <Text style={{ color: theme.danger, fontWeight: '800', fontSize: 11.5 }}>
+                          CONFLICT DETECTED ({collidingPlanner.length} PLANNER vs TIMETABLE)
+                        </Text>
+                      </View>
+                      <Text style={{ color: theme.textSecondary, fontSize: 11, marginTop: 3 }}>
+                        &ldquo;{collidingPlanner[0].title}&rdquo; overlaps your Timetable{dueTasksToday > 0 ? ` (${dueTasksToday} open tasks today)` : ''}.
+                      </Text>
+                    </View>
+                    <Button
+                      title="Resolve"
+                      compact
+                      variant="secondary"
+                      onPress={() => {
+                        collidingPlanner.forEach((c) => deleteTimeBlock(c.id));
+                        const moved = autoScheduleTimeBlocks();
+                        hapticTap('success');
+                        Alert.alert(
+                          'Conflicts Resolved',
+                          moved > 0
+                            ? `Moved ${moved} task block(s) into free non-overlapping slots around your Timetable.`
+                            : 'Removed overlapping planner blocks so your Timetable stays clean.'
+                        );
+                      }}
+                    />
+                  </View>
+                </Card>
+              );
+            })()}
+
             {/* Feature #7: 1-Tap Routine Presets (Normal vs Exam Week) */}
             <Card>
               <View style={styles.rowBetween}>
@@ -885,36 +932,41 @@ export default function PlannerScreen() {
                             Parsed {ttParsed.blocks.length} blocks ({ttParsed.blocks.filter((b) => b.autoBlock).length} Auto-Block · {ttParsed.blocks.filter((b) => b.autoPomodoro).length} Auto-Pomodoro)
                           </Text>
                           <View style={[styles.chipWrap, { marginTop: 8 }]}>
+                            {(
+                              [
+                                { id: 'all', label: 'ALL 7 DAYS' },
+                                { id: 'today', label: `ONLY ${DAYS[selectedDay]}` },
+                                { id: 'count', label: `${ttDayCount} DAYS` },
+                                { id: 'custom', label: 'PICK DAYS' },
+                              ] as const
+                            ).map((opt) => {
+                              const active = ttApplyMode === opt.id;
+                              return (
+                                <Pressable
+                                  key={opt.id}
+                                  onPress={() => {
+                                    hapticTap('light');
+                                    setTtApplyMode(opt.id);
+                                  }}
+                                  style={[
+                                    styles.miniChip,
+                                    {
+                                      backgroundColor: active ? theme.primary : theme.surfaceAlt,
+                                      borderColor: active ? theme.primary : theme.border,
+                                    },
+                                  ]}
+                                >
+                                  <Text style={{ fontSize: 10, fontWeight: '800', color: active ? theme.primaryText : theme.textSecondary }}>
+                                    {opt.label}
+                                  </Text>
+                                </Pressable>
+                              );
+                            })}
                             <Pressable
-                              onPress={() => setTtApplyAllDays(true)}
-                              style={[
-                                styles.miniChip,
-                                {
-                                  backgroundColor: ttApplyAllDays ? theme.primary : theme.surfaceAlt,
-                                  borderColor: ttApplyAllDays ? theme.primary : theme.border,
-                                },
-                              ]}
-                            >
-                              <Text style={{ fontSize: 10, fontWeight: '800', color: ttApplyAllDays ? theme.primaryText : theme.textSecondary }}>
-                                ALL 7 DAYS
-                              </Text>
-                            </Pressable>
-                            <Pressable
-                              onPress={() => setTtApplyAllDays(false)}
-                              style={[
-                                styles.miniChip,
-                                {
-                                  backgroundColor: !ttApplyAllDays ? theme.primary : theme.surfaceAlt,
-                                  borderColor: !ttApplyAllDays ? theme.primary : theme.border,
-                                },
-                              ]}
-                            >
-                              <Text style={{ fontSize: 10, fontWeight: '800', color: !ttApplyAllDays ? theme.primaryText : theme.textSecondary }}>
-                                ONLY {DAYS[selectedDay]}
-                              </Text>
-                            </Pressable>
-                            <Pressable
-                              onPress={() => setTtReplaceExisting((v) => !v)}
+                              onPress={() => {
+                                hapticTap('light');
+                                setTtReplaceExisting((v) => !v);
+                              }}
                               style={[
                                 styles.miniChip,
                                 {
@@ -928,20 +980,113 @@ export default function PlannerScreen() {
                               </Text>
                             </Pressable>
                           </View>
+
+                          {ttApplyMode === 'count' && (
+                            <View style={{ marginTop: 8, gap: 6 }}>
+                              <View style={[styles.chipWrap, { alignItems: 'center' }]}>
+                                {[2, 3, 4, 5, 6].map((n) => {
+                                  const active = ttDayCount === n;
+                                  return (
+                                    <Pressable
+                                      key={n}
+                                      onPress={() => {
+                                        hapticTap('light');
+                                        setTtDayCount(n);
+                                      }}
+                                      style={[
+                                        styles.miniChip,
+                                        {
+                                          backgroundColor: active ? theme.primary : theme.surfaceAlt,
+                                          borderColor: active ? theme.primary : theme.border,
+                                        },
+                                      ]}
+                                    >
+                                      <Text style={{ fontSize: 10, fontWeight: '800', color: active ? theme.primaryText : theme.textSecondary }}>
+                                        {n}D
+                                      </Text>
+                                    </Pressable>
+                                  );
+                                })}
+                                <Pressable
+                                  onPress={() => {
+                                    hapticTap('light');
+                                    setTtDayCount((c) => Math.max(1, c - 1));
+                                  }}
+                                  style={[styles.miniChip, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}
+                                >
+                                  <Text style={{ fontSize: 11, fontWeight: '900', color: theme.text }}>-</Text>
+                                </Pressable>
+                                <Pressable
+                                  onPress={() => {
+                                    hapticTap('light');
+                                    setTtDayCount((c) => Math.min(7, c + 1));
+                                  }}
+                                  style={[styles.miniChip, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}
+                                >
+                                  <Text style={{ fontSize: 11, fontWeight: '900', color: theme.text }}>+</Text>
+                                </Pressable>
+                              </View>
+                              <Text style={{ fontSize: 10.5, fontWeight: '700', color: theme.textMuted }}>
+                                Active days ({ttDayCount}): {Array.from({ length: ttDayCount }, (_, i) => DAYS[(selectedDay + i) % 7]).join(' · ')}
+                              </Text>
+                            </View>
+                          )}
+
+                          {ttApplyMode === 'custom' && (
+                            <View style={[styles.chipWrap, { marginTop: 8 }]}>
+                              {DAYS.map((d, idx) => {
+                                const selected = ttCustomDays.includes(idx);
+                                return (
+                                  <Pressable
+                                    key={d}
+                                    onPress={() => {
+                                      hapticTap('light');
+                                      setTtCustomDays((prev) =>
+                                        prev.includes(idx)
+                                          ? prev.length > 1
+                                            ? prev.filter((x) => x !== idx)
+                                            : prev
+                                          : [...prev, idx].sort((a, b) => a - b)
+                                      );
+                                    }}
+                                    style={[
+                                      styles.miniChip,
+                                      {
+                                        backgroundColor: selected ? theme.primary : theme.surfaceAlt,
+                                        borderColor: selected ? theme.primary : theme.border,
+                                      },
+                                    ]}
+                                  >
+                                    <Text style={{ fontSize: 10, fontWeight: '800', color: selected ? theme.primaryText : theme.textSecondary }}>
+                                      {d}
+                                    </Text>
+                                  </Pressable>
+                                );
+                              })}
+                            </View>
+                          )}
+
                           <Button
                             title={`Apply ${ttParsed.blocks.length} Blocks Now`}
                             compact
                             fullWidth
                             style={{ marginTop: 10 }}
                             onPress={() => {
-                              const targetDays = ttApplyAllDays ? [0, 1, 2, 3, 4, 5, 6] : [selectedDay];
+                              const targetDays =
+                                ttApplyMode === 'all'
+                                  ? [0, 1, 2, 3, 4, 5, 6]
+                                  : ttApplyMode === 'today'
+                                    ? [selectedDay]
+                                    : ttApplyMode === 'count'
+                                      ? Array.from({ length: Math.max(1, Math.min(7, ttDayCount)) }, (_, i) => (selectedDay + i) % 7)
+                                      : ttCustomDays.length > 0
+                                        ? ttCustomDays
+                                        : [selectedDay];
                               const expanded = ttParsed.blocks.flatMap((pb) => {
                                 const daysForBlock =
-                                  !ttApplyAllDays
-                                    ? [selectedDay]
-                                    : pb.days && pb.days.length > 0
-                                      ? pb.days
-                                      : targetDays;
+                                  ttApplyMode === 'all' && pb.days && pb.days.length > 0
+                                    ? pb.days
+                                    : targetDays;
                                 return daysForBlock.map((d) => ({
                                   title: pb.title,
                                   day: d,
@@ -962,7 +1107,7 @@ export default function PlannerScreen() {
                               setTtImportOpen(false);
                               Alert.alert(
                                 'Timetable Imported',
-                                `Added ${added} blocks with live notifications, app blocking & Pomodoro triggers.`
+                                `Applied ${added} blocks across ${targetDays.length} day${targetDays.length === 1 ? '' : 's'} (${targetDays.map((d) => DAYS[d]).join(', ')}) with live notifications, app blocking & Pomodoro triggers.`
                               );
                             }}
                           />
