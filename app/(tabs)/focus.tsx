@@ -43,7 +43,7 @@ import { ZenStandbyModal } from '@/components/ui/ZenStandbyModal';
 import { BentoSegmentedTabs } from '@/components/ui/BentoSegmentedTabs';
 import { predictOptimalSession } from '@/utils/flowIntelligence';
 import { FOCUS_SOUND_OPTIONS, soundEngine } from '@/services/soundEngine';
-import { Radius, Spacing } from '@/constants/theme';
+import { getDensityTokens, Radius, Spacing } from '@/constants/theme';
 import { PeakNative } from '@/modules/peak-blocker/src';
 import { doTimeRangesOverlap, formatClock, todayKey } from '@/utils/time';
 
@@ -218,7 +218,7 @@ export default function FocusTabScreen() {
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
       <GlassAmbientBackdrop />
       <ScrollView
-        contentContainerStyle={styles.scroll}
+        contentContainerStyle={[styles.scroll, { gap: getDensityTokens(db.settings.cardDensity).listGap }]}
         showsVerticalScrollIndicator={false}
         removeClippedSubviews={Platform.OS === 'android'}
       >

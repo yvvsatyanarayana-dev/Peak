@@ -13,6 +13,7 @@ import {
 import { usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel, PulseDot } from '@/components/ui/HudPrimitives';
+import { ACCENT_PRESETS } from '@/constants/theme';
 import { SwipeSheet } from '@/components/ui/SwipeSheet';
 
 interface ControlCenterModalProps {
@@ -132,16 +133,9 @@ export const ControlCenterModal: React.FC<ControlCenterModalProps> = React.memo(
                 <View>
                   <IndexLabel index="02" label="ACCENT TINT" />
                   <View style={styles.accentRow}>
-                    {(
-                      [
-                        { id: 'white', label: 'PURE', swatch: theme.isDark ? '#FAFAFA' : '#09090B' },
-                        { id: 'emerald', label: 'EMERALD', swatch: '#10B981' },
-                        { id: 'cyan', label: 'ICE', swatch: '#38BDF8' },
-                        { id: 'amber', label: 'AMBER', swatch: '#F59E0B' },
-                        { id: 'crimson', label: 'CRIMSON', swatch: '#EF4444' },
-                      ] as const
-                    ).map((acc) => {
+                    {ACCENT_PRESETS.map((acc) => {
                       const active = currentAccent === acc.id;
+                      const swatch = theme.isDark ? acc.darkPrimary : acc.lightPrimary;
                       return (
                         <Pressable
                           key={acc.id}
@@ -154,7 +148,7 @@ export const ControlCenterModal: React.FC<ControlCenterModalProps> = React.memo(
                             {
                               borderWidth: active ? 1.5 : 1,
                               backgroundColor: active ? theme.surface : theme.surfaceAlt,
-                              borderColor: active ? acc.swatch : theme.border,
+                              borderColor: active ? swatch : theme.border,
                             },
                           ]}
                         >
@@ -162,7 +156,7 @@ export const ControlCenterModal: React.FC<ControlCenterModalProps> = React.memo(
                             style={[
                               styles.swatch,
                               {
-                                backgroundColor: acc.swatch,
+                                backgroundColor: swatch,
                                 borderWidth: acc.id === 'white' ? 1 : 0,
                                 borderColor: 'rgba(128,128,128,0.4)',
                               },
@@ -178,7 +172,7 @@ export const ControlCenterModal: React.FC<ControlCenterModalProps> = React.memo(
                               },
                             ]}
                           >
-                            {acc.label}
+                            {acc.shortLabel}
                           </Text>
                         </Pressable>
                       );

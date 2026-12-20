@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { usePeak } from '@/context/PeakContext';
+import { getDensityTokens } from '@/constants/theme';
 import { Card } from '@/components/ui/Card';
 import { MotionView, SpecularSweep } from '@/components/ui/MotionView';
 import { DotGridBackdrop, IndexLabel, PulseDot, RegistrationCorners, SegmentedMeter } from '@/components/ui/HudPrimitives';
@@ -40,7 +41,8 @@ export const BentoPageHero: React.FC<BentoPageHeroProps> = React.memo(function B
   stats,
   rightSlot,
 }) {
-  const { theme } = usePeak();
+  const { theme, db } = usePeak();
+  const density = getDensityTokens(db.settings.cardDensity);
 
   const inv = inverted && !danger;
   const fg = danger ? theme.text : inv ? theme.primaryText : theme.text;
@@ -71,15 +73,17 @@ export const BentoPageHero: React.FC<BentoPageHeroProps> = React.memo(function B
       <RegistrationCorners size={9} inset={10} color={ruleColor} />
       <SpecularSweep inverted={inv} />
 
-      <View style={styles.body}>
+      <View style={[styles.body, { paddingHorizontal: density.heroPadH, paddingTop: density.heroPadV, paddingBottom: density.heroPadV - 2 }]}>
         <View style={styles.topRow}>
           <View style={styles.leftRow}>
             <PulseDot size={5} active={inv || danger} color={danger ? theme.danger : fg} />
             <IndexLabel index={index} label={eyebrow} inverted={inv} />
           </View>
-          <Text style={[styles.statusTxt, { color: danger ? theme.danger : fgMuted }]}>
-            {pillText}
-          </Text>
+          <View style={[styles.statusPill, { borderColor: danger ? 'rgba(229,72,77,0.45)' : ruleColor }]}>
+            <Text style={[styles.statusTxt, { color: danger ? theme.danger : fgMuted }]}>
+              {pillText}
+            </Text>
+          </View>
         </View>
 
         <View style={styles.midRow}>
@@ -111,7 +115,7 @@ export const BentoPageHero: React.FC<BentoPageHeroProps> = React.memo(function B
         {stats.map((s, idx) => (
           <React.Fragment key={s.label}>
             {idx > 0 && <View style={[styles.fDiv, { backgroundColor: ruleColor }]} />}
-            <View style={styles.fCell}>
+            <View style={[styles.fCell, { paddingVertical: density.footerPadV }]}>
               <Text style={[styles.fLbl, { color: fgMuted }]}>{s.label}</Text>
               <Text style={[styles.fVal, { color: fg }]}>{s.value}</Text>
             </View>
@@ -139,10 +143,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
+  statusPill: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
   statusTxt: {
-    fontSize: 9,
+    fontSize: 8.5,
     fontWeight: '900',
-    letterSpacing: 1.4,
+    letterSpacing: 1.3,
   },
   midRow: {
     flexDirection: 'row',

@@ -26,6 +26,7 @@ object PeakOverlayManager {
   private var dimVeilView: View? = null
   private var countdownPill: TextView? = null
   private var countdownRunnable: Runnable? = null
+  private var regretCountdownRunnable: Runnable? = null
   private var studyPill: LinearLayout? = null
   private var studyPillDotView: View? = null
   private var studyPillLabelView: TextView? = null
@@ -587,11 +588,13 @@ object PeakOverlayManager {
 
     val rules = PeakRuleEngine.getRulesJson(context)
     val isDark = rules.optBoolean("isDarkTheme", true)
+    val accentPreset = rules.optString("accentPreset", "white")
+    val accentColor = resolveAccentColor(isDark, accentPreset)
     val personalMsg = rules.optString("personalMessage", "").trim()
 
     val bgColor = if (isDark) Color.parseColor("#000000") else Color.parseColor("#F4F4F5")
     val cardBg = if (isDark) Color.parseColor("#0C0C0E") else Color.parseColor("#FFFFFF")
-    val cardBorder = if (isDark) Color.parseColor("#24242A") else Color.parseColor("#E4E4E7")
+    val cardBorder = if (accentPreset != "white") accentColor else if (isDark) Color.parseColor("#24242A") else Color.parseColor("#E4E4E7")
     val textPrimary = if (isDark) Color.parseColor("#FAFAFA") else Color.parseColor("#09090B")
     val textSecondary = if (isDark) Color.parseColor("#C4C4CC") else Color.parseColor("#52525B")
     val textMuted = if (isDark) Color.parseColor("#8E8E98") else Color.parseColor("#71717A")
@@ -633,7 +636,7 @@ object PeakOverlayManager {
 
       val wordmark = TextView(context).apply {
         text = "PEAK  ·  SHIELD"
-        setTextColor(textMuted)
+        setTextColor(if (accentPreset != "white") accentColor else textMuted)
         textSize = 10f
         typeface = Typeface.DEFAULT_BOLD
         letterSpacing = 0.22f
@@ -681,6 +684,46 @@ object PeakOverlayManager {
           }
         }
         card.addView(quoteBox)
+      }
+
+      val blockedRule = PeakRuleEngine.getAppRule(context, pkg)
+      val regretEnabled = rules.optBoolean("regretReplayEnabled", true)
+      val regretsArr = blockedRule?.optJSONArray("recentRegrets")
+      val usedTodayMin = (blockedRule?.optInt("usedTodaySec", 0) ?: 0) / 60
+      val launchesToday = blockedRule?.optInt("launchesToday", 0) ?: 0
+      val hasRegretData =
+        regretEnabled &&
+          blockedRule != null &&
+          ((regretsArr != null && regretsArr.length() > 0) || usedTodayMin > 0 || launchesToday > 0)
+
+      if (hasRegretData) {
+        val regretText = buildString {
+          append("REGRET REPLAY · ${launchesToday}× TODAY · ${usedTodayMin}M LOST")
+          if (regretsArr != null && regretsArr.length() > 0) {
+            for (i in 0 until minOf(3, regretsArr.length())) {
+              val line = regretsArr.optString(i, "").trim()
+              if (line.isNotEmpty()) append("\n• ").append(line)
+            }
+          }
+        }
+        val regretBox = TextView(context).apply {
+          text = regretText
+          setTextColor(textSecondary)
+          textSize = 11.5f
+          background = GradientDrawable().apply {
+            setColor(if (isDark) Color.parseColor("#131318") else Color.parseColor("#F3F3F6"))
+            setStroke(dp(1).coerceAtLeast(1), cardBorder)
+            cornerRadius = dp(14).toFloat()
+          }
+          setPadding(dp(14), dp(10), dp(14), dp(10))
+          layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+          ).apply {
+            bottomMargin = dp(14)
+          }
+        }
+        card.addView(regretBox)
       }
 
       if (remainingSec > 0) {
@@ -759,7 +802,46 @@ object PeakOverlayManager {
 
       card.addView(backBtn)
 
-      val blockedRule = PeakRuleEngine.getAppRule(context, pkg)
+      if (rules.optBoolean("boredomDeckEnabled", true)) {
+        val microArr = rules.optJSONArray("microActions")
+        val microTask = microArr?.optString(0, "")?.trim()?.ifEmpty { null }
+          ?: "Take 5 slow breaths (30s reset)"
+        val microBtn = Button(context).apply {
+          text = "30s Micro-Task · $microTask"
+          isAllCaps = false
+          setTextColor(textPrimary)
+          textSize = 12.5f
+          typeface = Typeface.DEFAULT_BOLD
+          maxLines = 1
+          ellipsize = TextUtils.TruncateAt.END
+          background = GradientDrawable().apply {
+            setColor(if (isDark) Color.parseColor("#16161D") else Color.parseColor("#F1F1F5"))
+            setStroke(dp(1).coerceAtLeast(1), cardBorder)
+            cornerRadius = dp(14).toFloat()
+          }
+          layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(44)
+          ).apply {
+            topMargin = dp(8)
+          }
+          setOnClickListener {
+            dismissCooldownPkg = currentPkg ?: pkg
+            dismissCooldownUntil = System.currentTimeMillis() + 1200L
+            hideInternal(context)
+            try {
+              val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
+              if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                context.startActivity(launch)
+              }
+            } catch (_: Exception) {
+            }
+          }
+        }
+        card.addView(microBtn)
+      }
+
       val subPkg = blockedRule?.optString("redirectPackage", "")?.trim() ?: ""
       val subName = blockedRule?.optString("redirectName", "")?.trim()?.ifEmpty { "Substitute App" } ?: "Substitute App"
       if (subPkg.isNotEmpty()) {
@@ -798,6 +880,32 @@ object PeakOverlayManager {
       }
 
       card.addView(openPeakBtn)
+
+      regretCountdownRunnable?.let { handler.removeCallbacks(it) }
+      regretCountdownRunnable = null
+      if (regretEnabled) {
+        var gateLeft = 5
+        openPeakBtn.isEnabled = false
+        openPeakBtn.alpha = 0.45f
+        openPeakBtn.text = "Reflect ${gateLeft}s · Open Peak"
+        val gateTask = object : Runnable {
+          override fun run() {
+            if (overlayView == null) return
+            gateLeft -= 1
+            if (gateLeft <= 0) {
+              openPeakBtn.isEnabled = true
+              openPeakBtn.alpha = 1f
+              openPeakBtn.text = "Open Peak"
+              regretCountdownRunnable = null
+            } else {
+              openPeakBtn.text = "Reflect ${gateLeft}s · Open Peak"
+              handler.postDelayed(this, 1000L)
+            }
+          }
+        }
+        regretCountdownRunnable = gateTask
+        handler.postDelayed(gateTask, 1000L)
+      }
 
       val footer = TextView(context).apply {
         text = "Calls, SMS, and emergency apps are never blocked."
@@ -857,6 +965,8 @@ object PeakOverlayManager {
   }
 
   private fun hideInternal(context: Context) {
+    regretCountdownRunnable?.let { handler.removeCallbacks(it) }
+    regretCountdownRunnable = null
     val view = overlayView ?: return
     try {
       val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager

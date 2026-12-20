@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Animated, Platform, Pressable, StyleSheet, View, ViewStyle } from 'react-native';
 import { usePeak } from '@/context/PeakContext';
-import { Radius, Spacing } from '@/constants/theme';
+import { getDensityTokens, Spacing } from '@/constants/theme';
 
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 
@@ -73,8 +73,7 @@ export const Card: React.FC<CardProps> = React.memo(function Card({
     () => (onPress ? splitCardStyle(style) : { outer: {}, inner: {} }),
     [onPress, style]
   );
-  const density = db.settings.cardDensity ?? 'standard';
-  const defaultPad = density === 'compact' ? 13 : density === 'spacious' ? 22 : 18;
+  const density = getDensityTokens(db.settings.cardDensity);
 
   const base = useMemo<ViewStyle>(
     () => ({
@@ -83,7 +82,7 @@ export const Card: React.FC<CardProps> = React.memo(function Card({
         : elevated
         ? theme.surfaceAlt
         : theme.surface,
-      borderRadius: Radius.lg,
+      borderRadius: density.cardRadius,
       borderWidth: 1,
       borderColor:
         borderColor ??
@@ -91,16 +90,25 @@ export const Card: React.FC<CardProps> = React.memo(function Card({
           ? theme.primary
           : theme.isDark
           ? elevated
-            ? '#2A2A31'
-            : '#1D1D22'
-          : '#E4E4E7'),
-      padding: flush ? 0 : defaultPad,
+            ? '#2E2E36'
+            : '#22222A'
+          : '#DFDFE5'),
+      padding: flush ? 0 : density.cardPad,
       overflow: 'hidden',
+      ...(inverted
+        ? {
+            shadowColor: theme.shadowColor,
+            shadowOpacity: theme.isDark ? 0.45 : 0.12,
+            shadowRadius: 16,
+            shadowOffset: { width: 0, height: 6 },
+            elevation: 4,
+          }
+        : null),
     }),
-    [inverted, elevated, theme.primary, theme.surfaceAlt, theme.surface, theme.isDark, borderColor, flush, defaultPad]
+    [inverted, elevated, theme.primary, theme.surfaceAlt, theme.surface, theme.isDark, theme.shadowColor, borderColor, flush, density.cardPad, density.cardRadius]
   );
 
-  const rimColor = theme.isDark ? 'rgba(255,255,255,0.055)' : 'rgba(255,255,255,0.85)';
+  const rimColor = theme.isDark ? 'rgba(255,255,255,0.085)' : 'rgba(255,255,255,0.92)';
   const rimHighlight = !inverted ? (
     <View pointerEvents="none" style={[styles.topRim, { backgroundColor: rimColor }]} />
   ) : null;

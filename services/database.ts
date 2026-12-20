@@ -173,6 +173,10 @@ export function createDefaultSettings(): SettingsRecord {
     nightCurfewEnd: '07:00',
     earnedOnlyAccessEnabled: false,
     relapseLockdownEnabled: false,
+    regretReplayEnabled: true,
+    silentRedirectEnabled: false,
+    antiHoppingCooldownEnabled: false,
+    boredomDeckEnabled: true,
   };
 }
 

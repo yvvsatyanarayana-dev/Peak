@@ -112,3 +112,144 @@ export const Radius = {
   xl: 30,
   pill: 999,
 } as const;
+
+export type AccentPresetId = 'white' | 'emerald' | 'cyan' | 'amber' | 'crimson';
+
+export interface AccentPresetSpec {
+  id: AccentPresetId;
+  label: string;
+  shortLabel: string;
+  darkPrimary: string;
+  darkPrimaryText: string;
+  darkAccent: string;
+  lightPrimary: string;
+  lightPrimaryText: string;
+  lightAccent: string;
+  softRgb: string;
+}
+
+export const ACCENT_PRESETS: readonly AccentPresetSpec[] = [
+  {
+    id: 'white',
+    label: 'Pure',
+    shortLabel: 'PURE',
+    darkPrimary: '#FFFFFF',
+    darkPrimaryText: '#000000',
+    darkAccent: '#FFFFFF',
+    lightPrimary: '#09090B',
+    lightPrimaryText: '#FFFFFF',
+    lightAccent: '#09090B',
+    softRgb: '255,255,255',
+  },
+  {
+    id: 'emerald',
+    label: 'Emerald',
+    shortLabel: 'EMERALD',
+    darkPrimary: '#10B981',
+    darkPrimaryText: '#03150E',
+    darkAccent: '#34D399',
+    lightPrimary: '#059669',
+    lightPrimaryText: '#FFFFFF',
+    lightAccent: '#047857',
+    softRgb: '16,185,129',
+  },
+  {
+    id: 'cyan',
+    label: 'Ice',
+    shortLabel: 'ICE',
+    darkPrimary: '#38BDF8',
+    darkPrimaryText: '#04121C',
+    darkAccent: '#7DD3FC',
+    lightPrimary: '#0284C7',
+    lightPrimaryText: '#FFFFFF',
+    lightAccent: '#0369A1',
+    softRgb: '56,189,248',
+  },
+  {
+    id: 'amber',
+    label: 'Amber',
+    shortLabel: 'AMBER',
+    darkPrimary: '#F59E0B',
+    darkPrimaryText: '#1A1002',
+    darkAccent: '#FBBF24',
+    lightPrimary: '#D97706',
+    lightPrimaryText: '#FFFFFF',
+    lightAccent: '#B45309',
+    softRgb: '245,158,11',
+  },
+  {
+    id: 'crimson',
+    label: 'Crimson',
+    shortLabel: 'CRIMSON',
+    darkPrimary: '#EF4444',
+    darkPrimaryText: '#FFFFFF',
+    darkAccent: '#F87171',
+    lightPrimary: '#DC2626',
+    lightPrimaryText: '#FFFFFF',
+    lightAccent: '#B91C1C',
+    softRgb: '239,68,68',
+  },
+] as const;
+
+export function applyAccentPreset(base: FocusTheme, presetId?: AccentPresetId): FocusTheme {
+  const id = presetId ?? 'white';
+  if (id === 'white') return base;
+  const spec = ACCENT_PRESETS.find((p) => p.id === id);
+  if (!spec) return base;
+  const primary = base.isDark ? spec.darkPrimary : spec.lightPrimary;
+  const primaryText = base.isDark ? spec.darkPrimaryText : spec.lightPrimaryText;
+  const accent = base.isDark ? spec.darkAccent : spec.lightAccent;
+  const soft = `rgba(${spec.softRgb},${base.isDark ? 0.14 : 0.11})`;
+  return {
+    ...base,
+    primary,
+    primaryText,
+    primarySoft: soft,
+    accent,
+    emerald: primary,
+    emeraldSoft: soft,
+    borderStrong: base.isDark ? `rgba(${spec.softRgb},0.34)` : `rgba(${spec.softRgb},0.30)`,
+  };
+}
+
+export type CardDensity = 'compact' | 'standard' | 'spacious';
+
+export function getDensityTokens(density: CardDensity = 'standard') {
+  if (density === 'compact') {
+    return {
+      cardPad: 12,
+      cardRadius: 18,
+      heroPadH: 15,
+      heroPadV: 12,
+      footerPadV: 8,
+      rowPadV: 7,
+      sectionGapTop: 16,
+      sectionGapBottom: 7,
+      listGap: 8,
+    };
+  }
+  if (density === 'spacious') {
+    return {
+      cardPad: 22,
+      cardRadius: 28,
+      heroPadH: 24,
+      heroPadV: 21,
+      footerPadV: 14,
+      rowPadV: 13,
+      sectionGapTop: 30,
+      sectionGapBottom: 13,
+      listGap: 16,
+    };
+  }
+  return {
+    cardPad: 18,
+    cardRadius: 24,
+    heroPadH: 20,
+    heroPadV: 17,
+    footerPadV: 11,
+    rowPadV: 10,
+    sectionGapTop: 24,
+    sectionGapBottom: 10,
+    listGap: 12,
+  };
+}

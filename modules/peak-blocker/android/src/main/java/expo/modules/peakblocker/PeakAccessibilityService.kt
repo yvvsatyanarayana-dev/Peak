@@ -23,6 +23,8 @@ class PeakAccessibilityService : AccessibilityService() {
   private var lastSwitchLoopTriggerMs: Long = 0L
   private var lastWallClockMs: Long = 0L
   private var lastElapsedRtMs: Long = 0L
+  private var lastSilentRedirectAtMs: Long = 0L
+  private var lastSilentRedirectPkg: String = ""
   private val limitWatchdogHandler = Handler(Looper.getMainLooper())
   private var limitWatchdogRunnable: Runnable? = null
   private var watchdogTargetPkg: String? = null
@@ -354,10 +356,32 @@ class PeakAccessibilityService : AccessibilityService() {
     if (eval.blocked) {
       cancelLimitWatchdog()
       PeakRuleEngine.recordTwinBlockSignal()
+      if (!eval.reason.startsWith("Anti-Hopping")) {
+        PeakRuleEngine.recordAntiHopTrigger(pkg)
+      }
       PeakOverlayManager.hideTempCountdown(this)
       if (lastBlockedPkg != pkg) {
         PeakRuleEngine.enqueueBlockEvent(this, eval)
         lastBlockedPkg = pkg
+      }
+      // #3 Decoy / "Boring Redirect" Hijack: silently launch substitute productive app instead of block overlay
+      val silentRedirect = rulesObj.optBoolean("silentRedirectEnabled", false)
+      val subPkg = appRule?.optString("redirectPackage", "")?.trim() ?: ""
+      if (silentRedirect && subPkg.isNotEmpty() && subPkg != pkg &&
+        !(lastSilentRedirectPkg == pkg && now - lastSilentRedirectAtMs < 2500L) &&
+        !PeakRuleEngine.evaluateApp(this, subPkg).blocked
+      ) {
+        val subIntent = try { packageManager.getLaunchIntentForPackage(subPkg) } catch (_: Exception) { null }
+        if (subIntent != null) {
+          lastSilentRedirectPkg = pkg
+          lastSilentRedirectAtMs = now
+          subIntent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+          try {
+            startActivity(subIntent)
+            return
+          } catch (_: Exception) {
+          }
+        }
       }
       PeakOverlayManager.show(this, pkg, "${eval.itemName} is Blocked", eval.reason, eval.remainingSec)
       return

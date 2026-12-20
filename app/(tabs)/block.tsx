@@ -41,7 +41,7 @@ import { ProgressRing } from '@/components/ui/ProgressRing';
 import { ANDROID_APP_CATALOG } from '@/constants/catalog';
 import { PeakNative, InstalledAppInfo } from '@/modules/peak-blocker/src';
 import { APP_CATEGORIES, AppCategoryId, detectAppCategory } from '@/constants/appCategories';
-import { Radius, Spacing } from '@/constants/theme';
+import { getDensityTokens, Radius, Spacing } from '@/constants/theme';
 import { formatRemainingMs, isTimeWithinWindow, isValidDomainOrKeyword, todayKey } from '@/utils/time';
 import { evaluateUrlAgainstRules, isValidRegexPattern } from '@/utils/urlMatcher';
 
@@ -570,7 +570,7 @@ export default function BlockScreen() {
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
       <GlassAmbientBackdrop />
       <ScrollView
-        contentContainerStyle={styles.scroll}
+        contentContainerStyle={[styles.scroll, { gap: getDensityTokens(db.settings.cardDensity).listGap }]}
         showsVerticalScrollIndicator={false}
         removeClippedSubviews={Platform.OS === 'android'}
       >
@@ -856,6 +856,42 @@ export default function BlockScreen() {
                     key: 'relapseLockdownEnabled' as const,
                     active: !!db.settings.relapseLockdownEnabled,
                     onToggle: () => updateSettings({ relapseLockdownEnabled: !db.settings.relapseLockdownEnabled }),
+                  },
+                ],
+                [
+                  {
+                    idx: '07',
+                    title: 'Regret Replay',
+                    sub: 'Last 3 opens + 5s gate',
+                    key: 'regretReplayEnabled' as const,
+                    active: db.settings.regretReplayEnabled !== false,
+                    onToggle: () => updateSettings({ regretReplayEnabled: db.settings.regretReplayEnabled === false }),
+                  },
+                  {
+                    idx: '08',
+                    title: 'Decoy Redirect',
+                    sub: 'Auto-open substitute app',
+                    key: 'silentRedirectEnabled' as const,
+                    active: !!db.settings.silentRedirectEnabled,
+                    onToggle: () => updateSettings({ silentRedirectEnabled: !db.settings.silentRedirectEnabled }),
+                  },
+                ],
+                [
+                  {
+                    idx: '09',
+                    title: 'Anti-Hopping',
+                    sub: '90s cool-off across apps',
+                    key: 'antiHoppingCooldownEnabled' as const,
+                    active: !!db.settings.antiHoppingCooldownEnabled,
+                    onToggle: () => updateSettings({ antiHoppingCooldownEnabled: !db.settings.antiHoppingCooldownEnabled }),
+                  },
+                  {
+                    idx: '10',
+                    title: 'Micro-Task Deck',
+                    sub: '30s boredom reset',
+                    key: 'boredomDeckEnabled' as const,
+                    active: db.settings.boredomDeckEnabled !== false,
+                    onToggle: () => updateSettings({ boredomDeckEnabled: db.settings.boredomDeckEnabled === false }),
                   },
                 ],
               ].map((pair, rIdx) => (

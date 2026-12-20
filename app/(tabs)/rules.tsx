@@ -55,7 +55,7 @@ import {
   ruleRequiresLocation,
   sortRulesByPriority,
 } from '@/utils/automationEngine';
-import { Radius, Spacing } from '@/constants/theme';
+import { getDensityTokens, Radius, Spacing } from '@/constants/theme';
 import { formatRemainingMs } from '@/utils/time';
 
 const DAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
@@ -465,7 +465,7 @@ export default function RulesScreen() {
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
       <GlassAmbientBackdrop />
       <ScrollView
-        contentContainerStyle={styles.scroll}
+        contentContainerStyle={[styles.scroll, { gap: getDensityTokens(db.settings.cardDensity).listGap }]}
         showsVerticalScrollIndicator={false}
         removeClippedSubviews={Platform.OS === 'android'}
       >

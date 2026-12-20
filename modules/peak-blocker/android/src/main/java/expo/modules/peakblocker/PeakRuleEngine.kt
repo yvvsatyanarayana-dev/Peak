@@ -71,6 +71,13 @@ object PeakRuleEngine {
   @Volatile private var lastSessionHeartbeatMs: Long = 0L
   private val sessionCapCooldownUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
   private val pendingScrollCounter = AtomicInteger(0)
+  @Volatile private var lastAntiHopBlockMs: Long = 0L
+  @Volatile private var lastAntiHopPkg: String = ""
+
+  fun recordAntiHopTrigger(pkg: String) {
+    lastAntiHopBlockMs = System.currentTimeMillis()
+    lastAntiHopPkg = pkg.lowercase()
+  }
 
   private fun nativeLaunchPrefKey(pkg: String): String {
     return "native_launches_${todayDateKey()}_${pkg.lowercase()}"
@@ -790,6 +797,23 @@ object PeakRuleEngine {
           item.optString("name", packageName),
           "app",
           activeWindow.second
+        )
+      }
+
+      // #3 Dopamine-Loop Cooldown (Anti-Hopping): 90s cool-off across other blocked apps after any block
+      if (rules.optBoolean("antiHoppingCooldownEnabled", false) &&
+        lastAntiHopBlockMs > 0L &&
+        now - lastAntiHopBlockMs < 90_000L &&
+        packageName.lowercase() != lastAntiHopPkg
+      ) {
+        val hopRemSec = maxOf(1L, (90_000L - (now - lastAntiHopBlockMs)) / 1000L)
+        return RuleEvaluation(
+          true,
+          "Anti-Hopping Shield · 90s dopamine cool-off",
+          item.optString("id"),
+          item.optString("name", packageName),
+          "app",
+          hopRemSec
         )
       }
 

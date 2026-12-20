@@ -55,7 +55,7 @@ import {
   sendTestNotification,
 } from '@/services/notificationService';
 import { hashPin } from '@/utils/crypto';
-import { Radius, Spacing, ThemeMode } from '@/constants/theme';
+import { ACCENT_PRESETS, Radius, Spacing, ThemeMode } from '@/constants/theme';
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -382,15 +382,9 @@ export default function SettingsScreen() {
             })}
           </View>
           {(() => {
-            const accents = [
-              { id: 'white', label: 'Pure', code: 'MONO', swatch: theme.isDark ? '#FAFAFA' : '#09090B' },
-              { id: 'emerald', label: 'Emerald', code: '#10B981', swatch: '#10B981' },
-              { id: 'cyan', label: 'Ice', code: '#38BDF8', swatch: '#38BDF8' },
-              { id: 'amber', label: 'Amber', code: '#F59E0B', swatch: '#F59E0B' },
-              { id: 'crimson', label: 'Crimson', code: '#EF4444', swatch: '#EF4444' },
-            ] as const;
             const currentId = db.settings.accentPreset ?? 'white';
-            const currentAcc = accents.find((a) => a.id === currentId) ?? accents[0];
+            const currentAcc = ACCENT_PRESETS.find((a) => a.id === currentId) ?? ACCENT_PRESETS[0];
+            const currentCode = currentAcc.id === 'white' ? 'MONO' : (theme.isDark ? currentAcc.darkPrimary : currentAcc.lightPrimary);
             return (
               <View style={{ marginTop: 14, marginBottom: 6 }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
@@ -398,12 +392,13 @@ export default function SettingsScreen() {
                     Accent Tint
                   </Text>
                   <Text style={{ fontSize: 10, fontWeight: '800', color: theme.textMuted, letterSpacing: 0.6 }}>
-                    {currentAcc.label.toUpperCase()} · {currentAcc.code}
+                    {currentAcc.shortLabel} · {currentCode}
                   </Text>
                 </View>
                 <View style={{ flexDirection: 'row', gap: 6 }}>
-                  {accents.map((acc) => {
+                  {ACCENT_PRESETS.map((acc) => {
                     const active = currentId === acc.id;
+                    const swatch = theme.isDark ? acc.darkPrimary : acc.lightPrimary;
                     return (
                       <Pressable
                         key={acc.id}
@@ -419,10 +414,10 @@ export default function SettingsScreen() {
                           justifyContent: 'center',
                           paddingVertical: 10,
                           paddingHorizontal: 2,
-                          borderRadius: 12,
+                          borderRadius: 14,
                           borderWidth: active ? 1.5 : 1,
                           backgroundColor: active ? theme.surface : theme.surfaceAlt,
-                          borderColor: active ? acc.swatch : theme.border,
+                          borderColor: active ? swatch : theme.border,
                         }}
                       >
                         <View
@@ -433,7 +428,7 @@ export default function SettingsScreen() {
                             alignItems: 'center',
                             justifyContent: 'center',
                             borderWidth: active ? 1.5 : 0,
-                            borderColor: acc.swatch,
+                            borderColor: swatch,
                             marginBottom: 6,
                           }}
                         >
@@ -442,7 +437,7 @@ export default function SettingsScreen() {
                               width: active ? 10 : 12,
                               height: active ? 10 : 12,
                               borderRadius: 6,
-                              backgroundColor: acc.swatch,
+                              backgroundColor: swatch,
                               borderWidth: acc.id === 'white' ? 1 : 0,
                               borderColor: 'rgba(128,128,128,0.35)',
                             }}
@@ -457,11 +452,38 @@ export default function SettingsScreen() {
                             color: active ? theme.text : theme.textMuted,
                           }}
                         >
-                          {acc.label.toUpperCase()}
+                          {acc.shortLabel}
                         </Text>
                       </Pressable>
                     );
                   })}
+                </View>
+                <View
+                  style={{
+                    marginTop: 8,
+                    paddingHorizontal: 10,
+                    paddingVertical: 8,
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    borderColor: theme.borderStrong,
+                    backgroundColor: theme.surfaceAlt,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                  }}
+                >
+                  <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: theme.primary }}>
+                    <Text style={{ fontSize: 9, fontWeight: '900', color: theme.primaryText, letterSpacing: 0.8 }}>
+                      ARMED
+                    </Text>
+                  </View>
+                  <View style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: theme.border, overflow: 'hidden' }}>
+                    <View style={{ width: '68%', height: '100%', backgroundColor: theme.primary }} />
+                  </View>
+                  <View style={{ paddingHorizontal: 7, paddingVertical: 3, borderRadius: 999, backgroundColor: theme.primarySoft }}>
+                    <Text style={{ fontSize: 9, fontWeight: '900', color: theme.accent }}>+5M</Text>
+                  </View>
                 </View>
               </View>
             );

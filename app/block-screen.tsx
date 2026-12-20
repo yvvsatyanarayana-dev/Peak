@@ -35,6 +35,7 @@ export default function BlockInterventionScreen() {
     grantTempUnlock,
     logBlockEvent,
     spendWalletSeconds,
+    addWalletSeconds,
     reviewFlashcard,
     hapticTap,
   } = usePeak();
@@ -118,6 +119,35 @@ export default function BlockInterventionScreen() {
     return () => clearInterval(id);
   }, [unlockMode, frictionTotal]);
 
+  const regretEnabled = db.settings.regretReplayEnabled !== false;
+  const [regretLeft, setRegretLeft] = useState(regretEnabled ? 5 : 0);
+  useEffect(() => {
+    if (!regretEnabled) return;
+    const id = setInterval(() => {
+      setRegretLeft((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [regretEnabled]);
+  const effectiveRegretLeft = regretEnabled ? regretLeft : 0;
+
+  const boredomEnabled = db.settings.boredomDeckEnabled !== false;
+  const [microDone, setMicroDone] = useState(false);
+  const microPrompt = React.useMemo(() => {
+    const dueCard = unlockCards[0];
+    if (dueCard) return `Review flashcard: "${dueCard.front}"`;
+    const openTask = db.tasks.find((t) => !t.done);
+    if (openTask) return `Complete 30s micro-step on: "${openTask.title}"`;
+    return 'Take 5 slow deep breaths (4s in · 6s out) instead of scrolling.';
+  }, [unlockCards, db.tasks]);
+
+  const recentRegrets = React.useMemo(
+    () =>
+      db.blockEvents
+        .filter((ev) => (item ? ev.itemId === item.id : true) && ev.unlocked)
+        .slice(0, 3),
+    [db.blockEvents, item]
+  );
+
   const isLockdownActive =
     db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
   const isNightCurfewActive =
@@ -130,6 +160,10 @@ export default function BlockInterventionScreen() {
 
   const finishUnlock = React.useCallback(
     (method: 'timer' | 'typing' | 'pin' | 'wallet' | 'hold' | 'flashcard') => {
+      if (effectiveRegretLeft > 0) {
+        Alert.alert('Reflect First', `Review your recent history for ${effectiveRegretLeft}s before unlocking.`);
+        return;
+      }
       if (isNightCurfewActive) {
         Alert.alert('Strict Night Curfew', 'Hard blackout is active — unlocks are disabled until curfew ends.');
         return;
@@ -162,7 +196,7 @@ export default function BlockInterventionScreen() {
       if (router.canGoBack()) router.back();
       else router.replace('/(tabs)');
     },
-    [item, grantTempUnlock, unlockMinutes, selectedReason, intentionNote, logBlockEvent, router, isNightCurfewActive, isMorningGateActive, isLockdownActive]
+    [item, grantTempUnlock, unlockMinutes, selectedReason, intentionNote, logBlockEvent, router, isNightCurfewActive, isMorningGateActive, isLockdownActive, effectiveRegretLeft]
   );
 
   // Live Hold-to-Unlock ticker
@@ -272,6 +306,30 @@ export default function BlockInterventionScreen() {
             </Text>
           </Card>
 
+          {regretEnabled && (recentRegrets.length > 0 || (item && (item.launchesToday > 0 || todayUsedMin > 0))) && (
+            <Card>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <IndexLabel index="REPLAY" label="REGRET HISTORY" />
+                <Text style={{ fontSize: 10.5, fontWeight: '900', color: effectiveRegretLeft > 0 ? theme.amber : theme.emerald }}>
+                  {effectiveRegretLeft > 0 ? `WAIT ${effectiveRegretLeft}S` : 'READY'}
+                </Text>
+              </View>
+              {item && (
+                <Text style={{ fontSize: 12, fontWeight: '700', color: theme.text, marginTop: 8 }}>
+                  Today: {item.launchesToday}× opened · {todayUsedMin}m spent
+                </Text>
+              )}
+              {recentRegrets.map((ev) => {
+                const durM = Math.max(1, Math.round((ev.durationSec || 300) / 60));
+                return (
+                  <Text key={ev.id} style={{ fontSize: 11.5, color: theme.textSecondary, marginTop: 4 }}>
+                    • {formatClock(ev.timestamp)} · {durM}m · {ev.reason}
+                  </Text>
+                );
+              })}
+            </Card>
+          )}
+
           <Button
             title="Go Back (Keep Streak Safe)"
             variant="emerald"
@@ -279,6 +337,40 @@ export default function BlockInterventionScreen() {
             icon={<ArrowLeft size={17} color={theme.primaryText} />}
             onPress={handleGoBackSafe}
           />
+
+          {boredomEnabled && (
+            <Card>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <IndexLabel index="RESET" label="30S MICRO-TASK" />
+                <Text style={{ fontSize: 10.5, fontWeight: '800', color: microDone ? theme.emerald : theme.textMuted }}>
+                  {microDone ? 'DONE (+1M)' : 'IDLE-THUMB DECK'}
+                </Text>
+              </View>
+              <Text style={{ fontSize: 12.5, fontWeight: '700', color: theme.text, marginTop: 8 }}>
+                {microPrompt}
+              </Text>
+              <Button
+                title={microDone ? 'Micro-Reset Completed' : 'Complete 30s Reset (+1m Wallet)'}
+                variant="secondary"
+                compact
+                disabled={microDone}
+                style={{ marginTop: 10 }}
+                onPress={() => {
+                  if (microDone) return;
+                  setMicroDone(true);
+                  const lastMicroTx = db.walletTransactions.find(
+                    (tx) => tx.reason === '30s Boredom Micro-Task reset'
+                  );
+                  const onCooldown = !!lastMicroTx && Date.now() - lastMicroTx.timestamp < 5 * 60 * 1000;
+                  if (!onCooldown) {
+                    addWalletSeconds(60, '30s Boredom Micro-Task reset');
+                  }
+                  hapticTap('success');
+                  handleGoBackSafe();
+                }}
+              />
+            </Card>
+          )}
 
           {/* #6 Distraction Substitution Redirect ("Open This Instead") */}
           {item?.redirectPackage && (

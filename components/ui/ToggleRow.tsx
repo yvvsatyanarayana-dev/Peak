@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { usePeak } from '@/context/PeakContext';
-import { Radius, Spacing } from '@/constants/theme';
+import { getDensityTokens, Radius, Spacing } from '@/constants/theme';
 
 interface ToggleRowProps {
   title: string;
@@ -22,7 +22,8 @@ export const ToggleRow: React.FC<ToggleRowProps> = React.memo(function ToggleRow
   iconBg,
   disabled = false,
 }) {
-  const { theme, hapticTap } = usePeak();
+  const { theme, db, hapticTap } = usePeak();
+  const density = getDensityTokens(db.settings.cardDensity);
 
   const handlePress = () => {
     if (disabled) return;
@@ -36,7 +37,7 @@ export const ToggleRow: React.FC<ToggleRowProps> = React.memo(function ToggleRow
       disabled={disabled}
       style={({ pressed }) => [
         styles.row,
-        { opacity: disabled ? 0.4 : pressed ? 0.8 : 1 },
+        { paddingVertical: density.rowPadV, opacity: disabled ? 0.4 : pressed ? 0.8 : 1 },
       ]}
     >
       {icon && (
@@ -84,9 +85,11 @@ export const SectionHeader: React.FC<SectionHeaderProps> = React.memo(function S
   actionLabel,
   onAction,
 }) {
-  const { theme } = usePeak();
+  const { theme, db } = usePeak();
+  const density = getDensityTokens(db.settings.cardDensity);
   return (
-    <View style={styles.secRow}>
+    <View style={[styles.secRow, { marginTop: density.sectionGapTop, marginBottom: density.sectionGapBottom }]}>
+      <View style={[styles.secPip, { backgroundColor: theme.primary }]} />
       <Text style={[styles.secTitle, { color: theme.textMuted }]}>{title.toUpperCase()}</Text>
       <View style={[styles.secRule, { backgroundColor: theme.border }]} />
       {actionLabel && onAction ? (
@@ -139,10 +142,15 @@ const styles = StyleSheet.create({
   secRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
     marginTop: 24,
     marginBottom: 10,
     paddingHorizontal: 2,
+  },
+  secPip: {
+    width: 4,
+    height: 4,
+    borderRadius: 1,
   },
   secRule: {
     flex: 1,

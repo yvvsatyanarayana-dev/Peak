@@ -116,6 +116,10 @@ export interface SettingsRecord {
   nightCurfewEnd?: string;             // HH:MM
   earnedOnlyAccessEnabled?: boolean;   // Blocked apps locked unless unlocked via Focus Wallet
   relapseLockdownEnabled?: boolean;    // Auto 30m lockdown + wallet penalty on session cancel / emergency unlock
+  regretReplayEnabled?: boolean;       // Show last 3 sessions + 5s reflection gate before unlock
+  silentRedirectEnabled?: boolean;     // Automatically open substitute app instead of block overlay
+  antiHoppingCooldownEnabled?: boolean; // 90s cool-off across all blocked apps after any block
+  boredomDeckEnabled?: boolean;        // Show 30s micro-task alternative on block screens
   homeTileOrder?: string[];            // UI feature #1: Custom Bento section order
   hiddenHomeTiles?: string[];          // UI feature #1: Hidden Bento sections
   cardDensity?: 'compact' | 'standard' | 'spacious'; // UI density switcher

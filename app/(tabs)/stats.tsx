@@ -55,7 +55,7 @@ import {
 } from '@/services/pdfReportService';
 import { FocusReceiptCard } from '@/components/ui/FocusReceiptCard';
 import { PeakNative } from '@/modules/peak-blocker/src';
-import { Spacing } from '@/constants/theme';
+import { getDensityTokens, Spacing } from '@/constants/theme';
 import { dayShortLabel, formatMinutesCompact, todayKey } from '@/utils/time';
 
 export default function StatsScreen() {
@@ -241,7 +241,7 @@ export default function StatsScreen() {
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
       <GlassAmbientBackdrop />
       <ScrollView
-        contentContainerStyle={styles.scroll}
+        contentContainerStyle={[styles.scroll, { gap: getDensityTokens(db.settings.cardDensity).listGap }]}
         showsVerticalScrollIndicator={false}
         removeClippedSubviews={Platform.OS === 'android'}
       >

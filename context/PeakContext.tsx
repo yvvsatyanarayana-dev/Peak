@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Linking, Platform, useColorScheme } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { DarkTheme, FocusTheme, LightTheme } from '@/constants/theme';
+import { applyAccentPreset, DarkTheme, FocusTheme, LightTheme } from '@/constants/theme';
 import {
   clearDatabase,
   createInitialSnapshot,
@@ -596,11 +596,27 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         activeProfile && activeProfile.itemIds.length > 0
           ? new Set(activeProfile.itemIds)
           : null;
-      const effectiveBlockedItems = profileItemSet
+      const effectiveBlockedItems = (profileItemSet
         ? curDb.blockedItems.map((it) =>
             profileItemSet.has(it.id) ? { ...it, isEnabled: true } : it
           )
-        : curDb.blockedItems;
+        : curDb.blockedItems
+      ).map((it) => {
+        const regrets = curDb.blockEvents
+          .filter((ev) => ev.itemId === it.id && ev.unlocked)
+          .slice(0, 3)
+          .map((ev) => {
+            const d = new Date(ev.timestamp);
+            const isToday = todayKey(d) === todayKeyStr;
+            const hh = d.getHours() % 12 || 12;
+            const mm = String(d.getMinutes()).padStart(2, '0');
+            const ap = d.getHours() >= 12 ? 'PM' : 'AM';
+            const durM = Math.max(1, Math.round((ev.durationSec || 300) / 60));
+            const why = (ev.reason || 'Unlocked').split(':')[0].slice(0, 28);
+            return `${isToday ? 'Today' : `${d.getMonth() + 1}/${d.getDate()}`} ${hh}:${mm}${ap} · ${durM}m · ${why}`;
+          });
+        return { ...it, recentRegrets: regrets };
+      });
 
       const calendarEndMs = calendarBusyActiveRef.current
         ? Math.max(nowMs + 60_000, calendarBusyEndMsRef.current || nowMs + 6 * 60_000)
@@ -624,6 +640,21 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         nightCurfewStart: curDb.settings.nightCurfewStart ?? '23:00',
         nightCurfewEnd: curDb.settings.nightCurfewEnd ?? '07:00',
         earnedOnlyAccessEnabled: !!curDb.settings.earnedOnlyAccessEnabled,
+        regretReplayEnabled: curDb.settings.regretReplayEnabled !== false,
+        silentRedirectEnabled: !!curDb.settings.silentRedirectEnabled,
+        antiHoppingCooldownEnabled: !!curDb.settings.antiHoppingCooldownEnabled,
+        boredomDeckEnabled: curDb.settings.boredomDeckEnabled !== false,
+        microActions: [
+          ...curDb.flashcards
+            .filter((c) => c.nextReviewDate <= todayKeyStr)
+            .slice(0, 2)
+            .map((c) => `Review card: ${c.front.slice(0, 42)}`),
+          ...curDb.tasks
+            .filter((t) => !t.done)
+            .slice(0, 2)
+            .map((t) => `Micro-step: ${t.title.slice(0, 42)}`),
+          'Take 5 slow breaths (30s reset)',
+        ].slice(0, 3),
         todayBlockedCount: todayBlockedCountLive,
         walletBalanceSec: curDb.settings.walletBalanceSec,
         allowOnlyMode: curDb.settings.allowOnlyMode || profileAllowOnly,
@@ -1684,42 +1715,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         : systemScheme === 'light'
         ? LightTheme
         : DarkTheme;
-    const preset = db.settings.accentPreset ?? 'white';
-    if (preset === 'white') return base;
-    if (preset === 'emerald') {
-      return {
-        ...base,
-        primary: '#10B981',
-        primaryText: '#04120C',
-        primarySoft: 'rgba(16,185,129,0.14)',
-        accent: '#34D399',
-      };
-    }
-    if (preset === 'cyan') {
-      return {
-        ...base,
-        primary: '#38BDF8',
-        primaryText: '#04111A',
-        primarySoft: 'rgba(56,189,248,0.14)',
-        accent: '#7DD3FC',
-      };
-    }
-    if (preset === 'amber') {
-      return {
-        ...base,
-        primary: '#F59E0B',
-        primaryText: '#170F02',
-        primarySoft: 'rgba(245,158,11,0.15)',
-        accent: '#FBBF24',
-      };
-    }
-    return {
-      ...base,
-      primary: '#EF4444',
-      primaryText: '#FFFFFF',
-      primarySoft: 'rgba(239,68,68,0.15)',
-      accent: '#F87171',
-    };
+    return applyAccentPreset(base, db.settings.accentPreset);
   }, [db.settings.theme, db.settings.accentPreset, systemScheme]);
 
   // Actions
@@ -1765,6 +1761,8 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
           'morningDopamineGateEnabled',
           'nightCurfewEnabled',
           'relapseLockdownEnabled',
+          'antiHoppingCooldownEnabled',
+          'regretReplayEnabled',
           'allowOnlyMode',
           'newAppAutoBlock',
         ] as const;
