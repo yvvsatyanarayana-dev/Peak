@@ -142,7 +142,8 @@
 
   <ProgressBar
     android:id="@+id/stats_progress"
-    style="?android:attr/progressBarStyleHorizontal"
+    style="@android:style/Widget.ProgressBar.Horizontal"
+    android:indeterminateOnly="false"
     android:layout_width="match_parent"
     android:layout_height="4dp"
     android:layout_marginTop="8dp"

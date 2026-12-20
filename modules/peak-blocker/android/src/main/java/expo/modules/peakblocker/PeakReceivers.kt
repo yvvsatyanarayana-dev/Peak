@@ -165,6 +165,20 @@ class PeakWidgetProvider : AppWidgetProvider() {
       }
     }
 
+    fun buildPreviewViews(context: Context, kind: String): RemoteViews? {
+      return try {
+        when (kind) {
+          "quicklock" -> PeakQuickLockWidgetProvider().buildViews(context)
+          "streak" -> PeakStreakWidgetProvider().buildViews(context)
+          "stats" -> PeakStatsWidgetProvider().buildViews(context)
+          "intent" -> PeakIntentWidgetProvider().buildViews(context)
+          else -> PeakWidgetProvider().buildViews(context)
+        }
+      } catch (_: Exception) {
+        null
+      }
+    }
+
     fun refreshAll(context: Context) {
       try {
         val manager = AppWidgetManager.getInstance(context)
@@ -185,7 +199,7 @@ class PeakWidgetProvider : AppWidgetProvider() {
     }
   }
 
-  override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+  fun buildViews(context: Context): RemoteViews {
     val active = PeakRuleEngine.isQuickBlockActive(context)
     val remMin = PeakRuleEngine.getQuickBlockRemainingMin(context)
     val rules = PeakRuleEngine.getRulesJson(context)
@@ -215,24 +229,29 @@ class PeakWidgetProvider : AppWidgetProvider() {
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
+    val views = RemoteViews(context.packageName, R.layout.peak_widget_layout)
+    views.setImageViewResource(R.id.widget_dot, dotRes)
+    views.setTextViewText(
+      R.id.widget_status,
+      if (lockdown) "LOCKDOWN ON" else if (active) "SHIELD · ${remMin}M" else "SHIELD STANDBY"
+    )
+    views.setTextViewText(R.id.widget_meta, "${focusMin}m focus · ${streak}d streak · $blocked blk")
+    views.setTextViewText(R.id.widget_goal_pct, "$pct%")
+    views.setProgressBar(R.id.widget_progress, 100, pct, false)
+    views.setTextViewText(
+      R.id.widget_action_btn,
+      if (lockdown) "LOCKED" else if (active) "UNLOCK" else "LOCK 30M"
+    )
+    if (openAppPending != null) {
+      views.setOnClickPendingIntent(R.id.widget_root, openAppPending)
+    }
+    views.setOnClickPendingIntent(R.id.widget_action_btn, togglePending)
+    return views
+  }
+
+  override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+    val views = buildViews(context)
     for (appWidgetId in appWidgetIds) {
-      val views = RemoteViews(context.packageName, R.layout.peak_widget_layout)
-      views.setImageViewResource(R.id.widget_dot, dotRes)
-      views.setTextViewText(
-        R.id.widget_status,
-        if (lockdown) "LOCKDOWN ON" else if (active) "SHIELD · ${remMin}M" else "SHIELD STANDBY"
-      )
-      views.setTextViewText(R.id.widget_meta, "${focusMin}m focus · ${streak}d streak · $blocked blk")
-      views.setTextViewText(R.id.widget_goal_pct, "$pct%")
-      views.setProgressBar(R.id.widget_progress, 100, pct, false)
-      views.setTextViewText(
-        R.id.widget_action_btn,
-        if (lockdown) "LOCKED" else if (active) "UNLOCK" else "LOCK 30M"
-      )
-      if (openAppPending != null) {
-        views.setOnClickPendingIntent(R.id.widget_root, openAppPending)
-      }
-      views.setOnClickPendingIntent(R.id.widget_action_btn, togglePending)
       appWidgetManager.updateAppWidget(appWidgetId, views)
     }
   }
@@ -253,7 +272,7 @@ class PeakQuickLockWidgetProvider : AppWidgetProvider() {
     )
   }
 
-  override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+  fun buildViews(context: Context): RemoteViews {
     val active = PeakRuleEngine.isQuickBlockActive(context)
     val remMin = PeakRuleEngine.getQuickBlockRemainingMin(context)
     val lockdown = PeakRuleEngine.isLockdownActiveNow(context)
@@ -267,32 +286,37 @@ class PeakQuickLockWidgetProvider : AppWidgetProvider() {
     val p45 = makeLockPending(context, 45, 45)
     val p90 = makeLockPending(context, 90, 90)
 
+    val views = RemoteViews(context.packageName, R.layout.peak_widget_quicklock)
+    views.setImageViewResource(R.id.ql_dot, dotRes)
+    views.setTextViewText(
+      R.id.ql_status_badge,
+      if (lockdown) "LOCKDOWN" else if (active) "LOCKED · ${remMin}M" else "STANDBY"
+    )
+    views.setTextViewText(
+      R.id.ql_footer_text,
+      if (lockdown) "Lockdown armed · Bypass protection active"
+      else if (active) "Shield armed · ${remMin}m remaining"
+      else "Tap a preset to arm shield immediately"
+    )
+    if (openAppPending != null) {
+      views.setOnClickPendingIntent(R.id.ql_widget_root, openAppPending)
+    }
+    views.setOnClickPendingIntent(R.id.ql_btn_25, p25)
+    views.setOnClickPendingIntent(R.id.ql_btn_45, p45)
+    views.setOnClickPendingIntent(R.id.ql_btn_90, p90)
+    return views
+  }
+
+  override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+    val views = buildViews(context)
     for (appWidgetId in appWidgetIds) {
-      val views = RemoteViews(context.packageName, R.layout.peak_widget_quicklock)
-      views.setImageViewResource(R.id.ql_dot, dotRes)
-      views.setTextViewText(
-        R.id.ql_status_badge,
-        if (lockdown) "LOCKDOWN" else if (active) "LOCKED · ${remMin}M" else "STANDBY"
-      )
-      views.setTextViewText(
-        R.id.ql_footer_text,
-        if (lockdown) "Lockdown armed · Bypass protection active"
-        else if (active) "Shield armed · ${remMin}m remaining"
-        else "Tap a preset to arm shield immediately"
-      )
-      if (openAppPending != null) {
-        views.setOnClickPendingIntent(R.id.ql_widget_root, openAppPending)
-      }
-      views.setOnClickPendingIntent(R.id.ql_btn_25, p25)
-      views.setOnClickPendingIntent(R.id.ql_btn_45, p45)
-      views.setOnClickPendingIntent(R.id.ql_btn_90, p90)
       appWidgetManager.updateAppWidget(appWidgetId, views)
     }
   }
 }
 
 class PeakStreakWidgetProvider : AppWidgetProvider() {
-  override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+  fun buildViews(context: Context): RemoteViews {
     val rules = PeakRuleEngine.getRulesJson(context)
     val focusMin = rules.optInt("todayFocusMin", 0)
     val goalMin = rules.optInt("dailyGoalMinutes", 120).coerceAtLeast(1)
@@ -300,22 +324,27 @@ class PeakStreakWidgetProvider : AppWidgetProvider() {
     val pct = ((focusMin.toFloat() / goalMin.toFloat()) * 100f).toInt().coerceIn(0, 100)
     val openAppPending = makeOpenAppPendingIntent(context, 20)
 
+    val views = RemoteViews(context.packageName, R.layout.peak_widget_streak)
+    views.setTextViewText(R.id.streak_pct_badge, "$pct%")
+    views.setTextViewText(R.id.streak_value, "${streak}d")
+    views.setTextViewText(R.id.streak_goal_text, "$focusMin / ${goalMin}m today")
+    views.setProgressBar(R.id.streak_progress, 100, pct, false)
+    if (openAppPending != null) {
+      views.setOnClickPendingIntent(R.id.streak_widget_root, openAppPending)
+    }
+    return views
+  }
+
+  override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+    val views = buildViews(context)
     for (appWidgetId in appWidgetIds) {
-      val views = RemoteViews(context.packageName, R.layout.peak_widget_streak)
-      views.setTextViewText(R.id.streak_pct_badge, "$pct%")
-      views.setTextViewText(R.id.streak_value, "${streak}d")
-      views.setTextViewText(R.id.streak_goal_text, "$focusMin / ${goalMin}m today")
-      views.setProgressBar(R.id.streak_progress, 100, pct, false)
-      if (openAppPending != null) {
-        views.setOnClickPendingIntent(R.id.streak_widget_root, openAppPending)
-      }
       appWidgetManager.updateAppWidget(appWidgetId, views)
     }
   }
 }
 
 class PeakStatsWidgetProvider : AppWidgetProvider() {
-  override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+  fun buildViews(context: Context): RemoteViews {
     val rules = PeakRuleEngine.getRulesJson(context)
     val focusMin = rules.optInt("todayFocusMin", 0)
     val goalMin = rules.optInt("dailyGoalMinutes", 120).coerceAtLeast(1)
@@ -324,23 +353,28 @@ class PeakStatsWidgetProvider : AppWidgetProvider() {
     val pct = ((focusMin.toFloat() / goalMin.toFloat()) * 100f).toInt().coerceIn(0, 100)
     val openAppPending = makeOpenAppPendingIntent(context, 30)
 
+    val views = RemoteViews(context.packageName, R.layout.peak_widget_stats)
+    views.setTextViewText(R.id.stats_goal_badge, "$pct% GOAL")
+    views.setTextViewText(R.id.stats_focus_val, "${focusMin}m")
+    views.setTextViewText(R.id.stats_streak_val, "${streak}d")
+    views.setTextViewText(R.id.stats_blocked_val, "$blocked")
+    views.setProgressBar(R.id.stats_progress, 100, pct, false)
+    if (openAppPending != null) {
+      views.setOnClickPendingIntent(R.id.stats_widget_root, openAppPending)
+    }
+    return views
+  }
+
+  override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+    val views = buildViews(context)
     for (appWidgetId in appWidgetIds) {
-      val views = RemoteViews(context.packageName, R.layout.peak_widget_stats)
-      views.setTextViewText(R.id.stats_goal_badge, "$pct% GOAL")
-      views.setTextViewText(R.id.stats_focus_val, "${focusMin}m")
-      views.setTextViewText(R.id.stats_streak_val, "${streak}d")
-      views.setTextViewText(R.id.stats_blocked_val, "$blocked")
-      views.setProgressBar(R.id.stats_progress, 100, pct, false)
-      if (openAppPending != null) {
-        views.setOnClickPendingIntent(R.id.stats_widget_root, openAppPending)
-      }
       appWidgetManager.updateAppWidget(appWidgetId, views)
     }
   }
 }
 
 class PeakIntentWidgetProvider : AppWidgetProvider() {
-  override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+  fun buildViews(context: Context): RemoteViews {
     val active = PeakRuleEngine.isQuickBlockActive(context)
     val remMin = PeakRuleEngine.getQuickBlockRemainingMin(context)
     val rules = PeakRuleEngine.getRulesJson(context)
@@ -356,18 +390,23 @@ class PeakIntentWidgetProvider : AppWidgetProvider() {
     }
     val openAppPending = makeOpenAppPendingIntent(context, 40)
 
+    val views = RemoteViews(context.packageName, R.layout.peak_widget_intent)
+    views.setImageViewResource(R.id.intent_dot, dotRes)
+    views.setTextViewText(
+      R.id.intent_shield_badge,
+      if (lockdown) "LOCKDOWN" else if (active) "SHIELD · ${remMin}M" else "STANDBY"
+    )
+    views.setTextViewText(R.id.intent_text, intentText)
+    views.setTextViewText(R.id.intent_meta, "${focusMin}m focus · $blocked blocked · Tap to focus")
+    if (openAppPending != null) {
+      views.setOnClickPendingIntent(R.id.intent_widget_root, openAppPending)
+    }
+    return views
+  }
+
+  override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+    val views = buildViews(context)
     for (appWidgetId in appWidgetIds) {
-      val views = RemoteViews(context.packageName, R.layout.peak_widget_intent)
-      views.setImageViewResource(R.id.intent_dot, dotRes)
-      views.setTextViewText(
-        R.id.intent_shield_badge,
-        if (lockdown) "LOCKDOWN" else if (active) "SHIELD · ${remMin}M" else "STANDBY"
-      )
-      views.setTextViewText(R.id.intent_text, intentText)
-      views.setTextViewText(R.id.intent_meta, "${focusMin}m focus · $blocked blocked · Tap to focus")
-      if (openAppPending != null) {
-        views.setOnClickPendingIntent(R.id.intent_widget_root, openAppPending)
-      }
       appWidgetManager.updateAppWidget(appWidgetId, views)
     }
   }

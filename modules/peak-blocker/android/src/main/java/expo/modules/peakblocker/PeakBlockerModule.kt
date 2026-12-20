@@ -13,6 +13,7 @@ import android.content.pm.ApplicationInfo
 import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
@@ -377,7 +378,12 @@ class PeakBlockerModule : Module() {
               else -> PeakWidgetProvider::class.java
             }
             val comp = ComponentName(ctx, providerClass)
-            return@Function awm.requestPinAppWidget(comp, null, null)
+            val extras = Bundle().apply {
+              PeakWidgetProvider.buildPreviewViews(ctx, kind)?.let {
+                putParcelable(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW, it)
+              }
+            }
+            return@Function awm.requestPinAppWidget(comp, extras, null)
           }
         } catch (_: Exception) {
           return@Function false
