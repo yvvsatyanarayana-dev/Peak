@@ -93,14 +93,19 @@ object PeakRuleEngine {
     }
   }
 
+  private fun normalizeActiveSessionWindow(cleanPkg: String, now: Long) {
+    if (activeSessionPkg == cleanPkg && lastSessionHeartbeatMs > 0L && now - lastSessionHeartbeatMs > 45_000L) {
+      // Screen was off or app was idle >45s — reset window so pocket time never falsely trips sessionCapMin
+      activeSessionStartMs = now
+      lastSessionHeartbeatMs = now
+    }
+  }
+
   fun touchActiveSession(pkg: String) {
     val clean = pkg.lowercase()
     val now = System.currentTimeMillis()
     if (activeSessionPkg == clean) {
-      if (lastSessionHeartbeatMs > 0L && now - lastSessionHeartbeatMs > 45_000L) {
-        // Screen was off or app was idle >45s — start a fresh session window instead of counting pocket time
-        activeSessionStartMs = now
-      }
+      normalizeActiveSessionWindow(clean, now)
       lastSessionHeartbeatMs = now
     }
   }
@@ -257,7 +262,8 @@ object PeakRuleEngine {
     val item = getAppRule(context, packageName) ?: return -1L
     if (!item.optBoolean("isEnabled", true) || item.optBoolean("isWhitelisted", false)) return -1L
     val now = System.currentTimeMillis()
-    if (item.optLong("tempUnlockUntil", 0L) > now) return -1L
+    val tempUntil = item.optLong("tempUnlockUntil", 0L)
+    if (tempUntil > now) return maxOf(300L, tempUntil - now)
 
     var minRemMs = Long.MAX_VALUE
     val sameDay = isItemUsageFromToday(item)
@@ -272,12 +278,38 @@ object PeakRuleEngine {
 
     val sessionCapMin = item.optInt("sessionCapMin", 0)
     val cleanPkg = packageName.lowercase()
+    normalizeActiveSessionWindow(cleanPkg, now)
     if (sessionCapMin > 0 && activeSessionPkg == cleanPkg && activeSessionStartMs > 0L) {
       val remCapMs = (sessionCapMin * 60_000L) - (now - activeSessionStartMs)
       if (remCapMs < minRemMs) minRemMs = remCapMs
     }
 
+    val sharedBudgetMin = getRulesJson(context).optInt("sharedDailyBudgetMin", 0)
+    if (sharedBudgetMin > 0) {
+      val sharedUsedSec = getSharedUsedTodaySec(context)
+      val remSharedMs = (sharedBudgetMin * 60_000L) - (sharedUsedSec * 1000L)
+      if (remSharedMs < minRemMs) minRemMs = remSharedMs
+    }
+
     return if (minRemMs == Long.MAX_VALUE) -1L else maxOf(0L, minRemMs)
+  }
+
+  private fun getSharedUsedTodaySec(context: Context): Long {
+    val rules = getRulesJson(context)
+    val arr = rules.optJSONArray("blockedItems") ?: return 0L
+    var totalSec = 0L
+    for (i in 0 until arr.length()) {
+      val it = arr.optJSONObject(i) ?: continue
+      if (it.optString("type", "app") != "app") continue
+      if (!it.optBoolean("isEnabled", true) || it.optBoolean("isWhitelisted", false)) continue
+      val pkg = it.optString("identifier", "").trim()
+      if (pkg.isEmpty()) continue
+      val sameDay = isItemUsageFromToday(it)
+      val syncedSec = if (sameDay) it.optInt("usedTodaySec", 0).toLong() else 0L
+      val liveSec = getLiveUsageTodaySec(context, pkg)
+      totalSec += maxOf(syncedSec, liveSec)
+    }
+    return totalSec
   }
 
   fun saveRules(context: Context, json: String) {
@@ -389,9 +421,29 @@ object PeakRuleEngine {
       rules.optLong("lockdownUntil", 0L) > System.currentTimeMillis()
   }
 
+  fun isMorningGateActiveNow(context: Context): Boolean {
+    val rules = getRulesJson(context)
+    if (!rules.optBoolean("morningDopamineGateEnabled", false)) return false
+    val cleared = rules.optBoolean("morningGateClearedToday", false)
+    val clearedDate = rules.optString("morningGateClearedDate", "")
+    if (!cleared) return true
+    return clearedDate.isNotEmpty() && clearedDate != todayDateKey()
+  }
+
   fun isSettingsGuardBlocked(context: Context, packageName: String): Boolean {
     val rules = getRulesJson(context)
-    val shieldArmed = isLockdownActiveNow(context) || isQuickBlockActive(context)
+    val now = System.currentTimeMillis()
+    val liveSession = rules.optBoolean("sessionActive", false) && rules.optLong("sessionEndMs", 0L) > now
+    val shieldArmed =
+      isLockdownActiveNow(context) ||
+        isQuickBlockActive(context) ||
+        liveSession ||
+        isNightCurfewActiveNow(context) ||
+        isMorningGateActiveNow(context) ||
+        isWindDownActiveNow(context) ||
+        getChargerLockActive(context) ||
+        rules.optBoolean("earnedOnlyAccessEnabled", false) ||
+        activeScheduleOrTimetable(rules) != null
     return rules.optBoolean("settingsGuard", false) &&
       shieldArmed &&
       (packageName == "com.android.settings" || packageName.contains("packageinstaller", ignoreCase = true))
@@ -410,12 +462,41 @@ object PeakRuleEngine {
     }
   }
 
+  fun isNightCurfewActiveNow(context: Context): Boolean {
+    val rules = getRulesJson(context)
+    if (!rules.optBoolean("nightCurfewEnabled", false)) return false
+    val sMin = parseHHMMToMin(rules.optString("nightCurfewStart", "23:00")) ?: return false
+    val eMin = parseHHMMToMin(rules.optString("nightCurfewEnd", "07:00")) ?: return false
+    val cal = Calendar.getInstance()
+    val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+    return if (sMin <= eMin) {
+      nowMin in sMin until eMin
+    } else {
+      nowMin >= sMin || nowMin < eMin
+    }
+  }
+
+  @Volatile private var cachedDateKey: String = ""
+  @Volatile private var cachedDateMidnightEndMs: Long = 0L
+
   private fun todayDateKey(): String {
+    val now = System.currentTimeMillis()
+    val cached = cachedDateKey
+    if (cached.isNotEmpty() && now < cachedDateMidnightEndMs) {
+      return cached
+    }
     val cal = Calendar.getInstance()
     val y = cal.get(Calendar.YEAR)
     val m = cal.get(Calendar.MONTH) + 1
     val d = cal.get(Calendar.DAY_OF_MONTH)
-    return String.format(java.util.Locale.US, "%04d-%02d-%02d", y, m, d)
+    val formatted = String.format(java.util.Locale.US, "%04d-%02d-%02d", y, m, d)
+    cal.set(Calendar.HOUR_OF_DAY, 23)
+    cal.set(Calendar.MINUTE, 59)
+    cal.set(Calendar.SECOND, 59)
+    cal.set(Calendar.MILLISECOND, 999)
+    cachedDateMidnightEndMs = cal.timeInMillis + 1L
+    cachedDateKey = formatted
+    return formatted
   }
 
   private fun isItemUsageFromToday(item: JSONObject): Boolean {
@@ -510,6 +591,20 @@ object PeakRuleEngine {
         return RuleEvaluation(false, "", null, item.optString("name", packageName), "app", 0L)
       }
 
+      // Hard Blackout: Strict Night Curfew cannot be bypassed by temp unlocks
+      if (item.optBoolean("isEnabled", true) && isNightCurfewActiveNow(context)) {
+        val cStart = rules.optString("nightCurfewStart", "23:00")
+        val cEnd = rules.optString("nightCurfewEnd", "07:00")
+        return RuleEvaluation(
+          true,
+          "Strict Night Curfew ($cStart–$cEnd) · Hard blackout",
+          item.optString("id"),
+          item.optString("name", packageName),
+          "app",
+          3600L
+        )
+      }
+
       val tempUntil = item.optLong("tempUnlockUntil", 0L)
       if (tempUntil > now) {
         return RuleEvaluation(false, "", item.optString("id"), item.optString("name", packageName), "app", 0L)
@@ -573,6 +668,28 @@ object PeakRuleEngine {
         )
       }
 
+      if (isMorningGateActiveNow(context)) {
+        return RuleEvaluation(
+          true,
+          "Morning Dopamine Gate · Complete a focus session first",
+          item.optString("id"),
+          item.optString("name", packageName),
+          "app",
+          0L
+        )
+      }
+
+      if (rules.optBoolean("earnedOnlyAccessEnabled", false)) {
+        return RuleEvaluation(
+          true,
+          "Earned-Only Mode · Spend Wallet minutes from Focus",
+          item.optString("id"),
+          item.optString("name", packageName),
+          "app",
+          0L
+        )
+      }
+
       val sameDay = isItemUsageFromToday(item)
       val dailyLimitMin = item.optInt("dailyLimitMin", 0)
       if (dailyLimitMin > 0) {
@@ -583,6 +700,21 @@ object PeakRuleEngine {
           return RuleEvaluation(
             true,
             "Daily limit (${dailyLimitMin}m) reached · Resets at midnight",
+            item.optString("id"),
+            item.optString("name", packageName),
+            "app",
+            0L
+          )
+        }
+      }
+
+      val sharedBudgetMin = rules.optInt("sharedDailyBudgetMin", 0)
+      if (sharedBudgetMin > 0) {
+        val sharedUsedSec = getSharedUsedTodaySec(context)
+        if (sharedUsedSec >= sharedBudgetMin * 60L) {
+          return RuleEvaluation(
+            true,
+            "Shared daily budget (${sharedBudgetMin}m) used up · Locked until tomorrow",
             item.optString("id"),
             item.optString("name", packageName),
             "app",
@@ -610,6 +742,7 @@ object PeakRuleEngine {
       val sessionCapMin = item.optInt("sessionCapMin", 0)
       if (sessionCapMin > 0) {
         val cleanPkg = packageName.lowercase()
+        normalizeActiveSessionWindow(cleanPkg, now)
         val cooldownEnd = sessionCapCooldownUntil[cleanPkg] ?: 0L
         if (cooldownEnd > now) {
           return RuleEvaluation(
@@ -714,10 +847,11 @@ object PeakRuleEngine {
       .removePrefix("http://")
       .removePrefix("www.")
     val now = System.currentTimeMillis()
+    val nightCurfew = isNightCurfewActiveNow(context)
 
     for (rule in webRules) {
       val tempUntil = rule.item.optLong("tempUnlockUntil", 0L)
-      if (tempUntil > now) continue
+      if (!nightCurfew && tempUntil > now) continue
 
       val matched = when (rule.type) {
         "url_path" -> normalized.startsWith(rule.cleanLower) || normalized.contains(rule.cleanLower)
@@ -776,8 +910,15 @@ object PeakRuleEngine {
       put("timestamp", System.currentTimeMillis())
     }
     arr.put(obj)
+    val capped = if (arr.length() > 150) {
+      JSONArray().apply {
+        for (i in (arr.length() - 150) until arr.length()) {
+          put(arr.get(i))
+        }
+      }
+    } else arr
     hasPendingBlockEvents = true
-    prefs(context).edit().putString(KEY_EVENTS_QUEUE, arr.toString()).apply()
+    prefs(context).edit().putString(KEY_EVENTS_QUEUE, capped.toString()).apply()
   }
 
   fun drainBlockEvents(context: Context): String {
@@ -800,8 +941,15 @@ object PeakRuleEngine {
       put("timestamp", System.currentTimeMillis())
     }
     arr.put(obj)
+    val capped = if (arr.length() > 150) {
+      JSONArray().apply {
+        for (i in (arr.length() - 150) until arr.length()) {
+          put(arr.get(i))
+        }
+      }
+    } else arr
     hasPendingVaultNotifications = true
-    prefs(context).edit().putString(KEY_VAULT_QUEUE, arr.toString()).apply()
+    prefs(context).edit().putString(KEY_VAULT_QUEUE, capped.toString()).apply()
   }
 
   fun drainVaultNotifications(context: Context): String {

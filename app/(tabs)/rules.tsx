@@ -78,6 +78,7 @@ export default function RulesScreen() {
     updateAutomationRule,
     deleteAutomationRule,
     cancelDelayedChange,
+    queueDelayedChange,
     hapticTap,
   } = usePeak();
   const stats = useFocusStats();
@@ -643,7 +644,19 @@ export default function RulesScreen() {
                 title: '24h Rule Delay',
                 sub: 'Cool-down on removals',
                 active: db.settings.delayedChangesEnabled,
-                toggle: () => updateSettings({ delayedChangesEnabled: !db.settings.delayedChangesEnabled }),
+                toggle: () => {
+                  if (db.settings.delayedChangesEnabled) {
+                    queueDelayedChange({
+                      description: 'Disable 24h Rule Delay',
+                      actionType: 'update_settings',
+                      payloadJson: JSON.stringify({ patch: { delayedChangesEnabled: false } }),
+                      delayHours: 24,
+                    });
+                    Alert.alert('24h Delay Queued', 'Disabling 24h Rule Delay will take effect after 24 hours.');
+                    return;
+                  }
+                  updateSettings({ delayedChangesEnabled: true });
+                },
               },
             ],
             [

@@ -345,8 +345,10 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const lastBreakCoachMinRef = useRef<number>(0);
   const lastWindDownDateRef = useRef<string>('');
   const lastNativeSyncJsonRef = useRef<string>('');
+  const lastSyncedDayRef = useRef<string>(todayKey());
   const lastWallSeenRef = useRef<number>(0);
   const calendarBusyActiveRef = useRef<boolean>(false);
+  const calendarBusyEndMsRef = useRef<number>(0);
   const lastCalendarPollRef = useRef<number>(0);
   const scheduledFinishNotifIdRef = useRef<string | null>(null);
   const lastRelapseArmKeyRef = useRef<string>('');
@@ -561,38 +563,33 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
-  // 2. Debounced real-time persistence + Kotlin native rule sync
-  // Note: intentionally excludes timer.remainingSec so SQLite/localStorage isn't rewritten every second.
-  useEffect(() => {
-    if (!hydrated) return;
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(() => {
-      saveDatabaseSnapshot(db).catch(() => {});
-      const curTimer = timerRef.current;
-      const nowDt = new Date();
+  const buildNativeRulesPayload = useCallback(
+    (curDb: FocusDatabaseSnapshot, curTimer: typeof IDLE_TIMER, scheme: 'light' | 'dark' | null | undefined) => {
+      const nowMs = Date.now();
+      const nowDt = new Date(nowMs);
       const curDay = nowDt.getDay();
       const nowHHMM = `${String(nowDt.getHours()).padStart(2, '0')}:${String(nowDt.getMinutes()).padStart(2, '0')}`;
-      const activeTimetableBlock = db.timetableBlocks.find(
+      const activeTimetableBlock = curDb.timetableBlocks.find(
         (b) => b.autoBlock && b.day === curDay && isTimeWithinWindow(b.startTime, b.endTime, nowDt)
       );
       const timetableSessionEndMs = (() => {
         if (!activeTimetableBlock) return 0;
         const diffMin = parseHHMM(activeTimetableBlock.endTime) - parseHHMM(nowHHMM);
         const remMin = diffMin > 0 ? diffMin : diffMin + 1440;
-        return Date.now() + Math.max(1, remMin) * 60_000;
+        return nowMs + Math.max(1, remMin) * 60_000;
       })();
       const timerActive = curTimer.isRunning && curTimer.phase === 'focus';
       const todayKeyStr = todayKey(nowDt);
       const todayFocusMinLive = Math.round(
-        db.sessions
+        curDb.sessions
           .filter((s) => todayKey(new Date(s.startTime)) === todayKeyStr)
           .reduce((acc, s) => acc + s.elapsedSec, 0) / 60
       );
-      const todayBlockedCountLive = db.blockEvents.filter(
+      const todayBlockedCountLive = curDb.blockEvents.filter(
         (ev) => todayKey(new Date(ev.timestamp)) === todayKeyStr && !ev.unlocked
       ).length;
-      const activeProfile = db.settings.activeProfileId
-        ? db.profiles.find((p) => p.id === db.settings.activeProfileId) ?? null
+      const activeProfile = curDb.settings.activeProfileId
+        ? curDb.profiles.find((p) => p.id === curDb.settings.activeProfileId) ?? null
         : null;
       const profileAllowOnly = activeProfile?.mode === 'allow_only';
       const profileItemSet =
@@ -600,50 +597,67 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ? new Set(activeProfile.itemIds)
           : null;
       const effectiveBlockedItems = profileItemSet
-        ? db.blockedItems.map((it) =>
+        ? curDb.blockedItems.map((it) =>
             profileItemSet.has(it.id) ? { ...it, isEnabled: true } : it
           )
-        : db.blockedItems;
+        : curDb.blockedItems;
 
-      const nativePayload = {
-        isDarkTheme: db.settings.theme === 'dark' || (db.settings.theme === 'system' && systemScheme !== 'light'),
-        personalMessage: db.settings.personalMessage ?? '',
-        dailyIntentText: db.settings.dailyIntentText ?? '',
-        dailyGoalMinutes: db.settings.dailyGoalMinutes,
+      const calendarEndMs = calendarBusyActiveRef.current
+        ? Math.max(nowMs + 60_000, calendarBusyEndMsRef.current || nowMs + 6 * 60_000)
+        : 0;
+      const sessionEndMs = timerActive
+        ? nowMs + curTimer.remainingSec * 1000
+        : Math.max(timetableSessionEndMs, calendarEndMs);
+
+      return {
+        isDarkTheme: curDb.settings.theme === 'dark' || (curDb.settings.theme === 'system' && scheme !== 'light'),
+        personalMessage: curDb.settings.personalMessage ?? '',
+        dailyIntentText: curDb.settings.dailyIntentText ?? '',
+        dailyGoalMinutes: curDb.settings.dailyGoalMinutes,
+        sharedDailyBudgetMin: curDb.settings.sharedDailyBudgetMin ?? 0,
+        morningDopamineGateEnabled: !!curDb.settings.morningDopamineGateEnabled,
+        morningGateClearedToday: curDb.sessions.some(
+          (s) => s.completed && todayKey(new Date(s.startTime)) === todayKeyStr
+        ),
+        morningGateClearedDate: todayKeyStr,
+        nightCurfewEnabled: !!curDb.settings.nightCurfewEnabled,
+        nightCurfewStart: curDb.settings.nightCurfewStart ?? '23:00',
+        nightCurfewEnd: curDb.settings.nightCurfewEnd ?? '07:00',
+        earnedOnlyAccessEnabled: !!curDb.settings.earnedOnlyAccessEnabled,
         todayBlockedCount: todayBlockedCountLive,
-        walletBalanceSec: db.settings.walletBalanceSec,
-        allowOnlyMode: db.settings.allowOnlyMode || profileAllowOnly,
+        walletBalanceSec: curDb.settings.walletBalanceSec,
+        allowOnlyMode: curDb.settings.allowOnlyMode || profileAllowOnly,
         activeProfileAllowOnly: profileAllowOnly,
         activeProfileName: activeProfile?.name ?? '',
-        newAppAutoBlock: db.settings.newAppAutoBlock,
-        autoBlockCategories: db.settings.autoBlockCategories ?? [],
+        newAppAutoBlock: curDb.settings.newAppAutoBlock,
+        autoBlockCategories: curDb.settings.autoBlockCategories ?? [],
         todayFocusMin: todayFocusMinLive,
-        streakDays: db.streak.current,
-        chargerLockEnabled: db.settings.chargerLockEnabled,
-        rebootResume: db.settings.rebootResume,
-        clockTamperGuard: db.settings.clockTamperGuard,
-        settingsGuard: db.settings.settingsGuard,
-        splitScreenBlock: db.settings.splitScreenBlock,
-        inAppBrowserBlock: db.settings.inAppBrowserBlock,
-        windDownEnabled: db.settings.windDownEnabled,
-        windDownStart: db.settings.windDownStart,
-        appSwitchLoopBreakerEnabled: !!db.settings.appSwitchLoopBreakerEnabled,
-        semanticFirewallEnabled: !!db.settings.semanticFirewallEnabled,
+        streakDays: curDb.streak.current,
+        chargerLockEnabled: curDb.settings.chargerLockEnabled,
+        rebootResume: curDb.settings.rebootResume,
+        clockTamperGuard: curDb.settings.clockTamperGuard,
+        settingsGuard: curDb.settings.settingsGuard,
+        splitScreenBlock: curDb.settings.splitScreenBlock,
+        inAppBrowserBlock: curDb.settings.inAppBrowserBlock,
+        windDownEnabled: curDb.settings.windDownEnabled,
+        windDownStart: curDb.settings.windDownStart,
+        appSwitchLoopBreakerEnabled: !!curDb.settings.appSwitchLoopBreakerEnabled,
+        semanticFirewallEnabled: !!curDb.settings.semanticFirewallEnabled,
         semanticSubjectKeywords: [
-          ...(db.settings.semanticSubjectKeywords ?? ['programming', 'lecture', 'tutorial', 'course', 'documentation', 'english']),
+          ...(curDb.settings.semanticSubjectKeywords ?? ['programming', 'lecture', 'tutorial', 'course', 'documentation', 'english']),
           ...(activeTimetableBlock ? activeTimetableBlock.title.toLowerCase().split(/\W+/).filter((w) => w.length >= 3) : []),
         ],
-        floatingStudyPillEnabled: db.settings.floatingStudyPillEnabled !== false,
-        cognitiveTwinEnabled: db.settings.cognitiveTwinEnabled !== false,
+        floatingStudyPillEnabled: curDb.settings.floatingStudyPillEnabled !== false,
+        cognitiveTwinEnabled: curDb.settings.cognitiveTwinEnabled !== false,
         sessionLabel: timerActive ? curTimer.label : (activeTimetableBlock?.title ?? 'FOCUS'),
         sessionTotalMs: timerActive ? curTimer.totalSec * 1000 : 25 * 60_000,
-        accentPreset: db.settings.accentPreset ?? 'white',
-        lockdownActive: db.settings.lockdownActive,
-        lockdownUntil: db.settings.lockdownUntil ?? 0,
-        batterySaverShieldEnabled: db.settings.batterySaverShieldEnabled,
+        accentPreset: curDb.settings.accentPreset ?? 'white',
+        lockdownActive: curDb.settings.lockdownActive,
+        lockdownUntil: curDb.settings.lockdownUntil ?? 0,
+        batterySaverShieldEnabled: curDb.settings.batterySaverShieldEnabled,
         sessionActive: timerActive || !!activeTimetableBlock || calendarBusyActiveRef.current,
-        sessionEndMs: timerActive ? Date.now() + curTimer.remainingSec * 1000 : timetableSessionEndMs,
-        schedules: db.schedules
+        sessionEndMs,
+        schedules: curDb.schedules
           .filter((s) => s.enabled)
           .map((s) => ({
             name: s.name,
@@ -651,7 +665,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
             startTime: s.startTime,
             endTime: s.endTime,
           })),
-        timetableBlocks: db.timetableBlocks
+        timetableBlocks: curDb.timetableBlocks
           .filter((b) => b.autoBlock)
           .map((b) => ({
             title: b.title,
@@ -661,6 +675,19 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
           })),
         blockedItems: effectiveBlockedItems,
       };
+    },
+    []
+  );
+
+  // 2. Debounced real-time persistence + Kotlin native rule sync
+  // Note: intentionally excludes timer.remainingSec so SQLite/localStorage isn't rewritten every second.
+  useEffect(() => {
+    if (!hydrated) return;
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      saveDatabaseSnapshot(db).catch(() => {});
+      const nativePayload = buildNativeRulesPayload(db, timerRef.current, systemScheme);
+      lastSyncedDayRef.current = nativePayload.morningGateClearedDate;
       // Skip expensive native bridge IPC + Kotlin rule re-indexing when blocking state is unchanged
       const syncFingerprint = JSON.stringify({
         ...nativePayload,
@@ -674,7 +701,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
-  }, [db, hydrated, timer.isRunning, timer.phase, systemScheme]);
+  }, [db, hydrated, timer.isRunning, timer.phase, systemScheme, buildNativeRulesPayload]);
 
   // 2b. Persist active timer state & timetable auto-start guard every 5s or on state transition
   const timerSaveBucket = timer.isRunning && !timer.isPaused ? Math.floor(timer.remainingSec / 5) : timer.remainingSec;
@@ -906,15 +933,29 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         lastUiNowRef.current = now;
         setNowMs(now);
       }
-      // Clock Tamper Guard: detect backwards system-clock jumps during Lockdown / Quick Block
+      // Clock Tamper Guard: detect backwards system-clock jumps during active shields
       if (
         dbRef.current.settings.clockTamperGuard &&
-        (dbRef.current.settings.lockdownActive || dbRef.current.settings.quickBlockActive) &&
+        (dbRef.current.settings.lockdownActive ||
+          dbRef.current.settings.quickBlockActive ||
+          dbRef.current.settings.nightCurfewEnabled ||
+          dbRef.current.settings.morningDopamineGateEnabled ||
+          dbRef.current.settings.earnedOnlyAccessEnabled) &&
         now + 10 * 60_000 < lastWallSeenRef.current
       ) {
+        const penaltyUntil = Math.max(dbRef.current.settings.quickBlockUntil ?? 0, Date.now() + 15 * 60 * 1000);
+        PeakNative.setQuickBlock(penaltyUntil);
+        setDb((prev) => ({
+          ...prev,
+          settings: {
+            ...prev.settings,
+            quickBlockActive: true,
+            quickBlockUntil: Math.max(prev.settings.quickBlockUntil ?? 0, penaltyUntil),
+          },
+        }));
         sendInstantNotification(
           'Clock Change Detected',
-          'System clock moved backwards during an active Focus shield.'
+          'System clock moved backwards — 15m Quick Block penalty armed.'
         ).catch(() => {});
       }
       if (now > lastWallSeenRef.current) lastWallSeenRef.current = now;
@@ -1075,69 +1116,40 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
               const perm = await Cal.requestCalendarPermissionsAsync();
               if (perm.status !== 'granted') {
                 calendarBusyActiveRef.current = false;
+                calendarBusyEndMsRef.current = 0;
                 return;
               }
               const cals = await Cal.getCalendarsAsync(Cal.EntityTypes.EVENT);
               const ids = cals.map((c) => c.id);
               if (ids.length === 0) {
                 calendarBusyActiveRef.current = false;
+                calendarBusyEndMsRef.current = 0;
                 return;
               }
               const events = await Cal.getEventsAsync(ids, new Date(now), new Date(now + 60_000));
-              calendarBusyActiveRef.current = events.some((ev) => !ev.allDay);
+              const busyEvents = events.filter((ev) => !ev.allDay);
+              calendarBusyActiveRef.current = busyEvents.length > 0;
+              calendarBusyEndMsRef.current = busyEvents.reduce((maxEnd, ev) => {
+                const endMs = ev.endDate ? new Date(ev.endDate).getTime() : 0;
+                return endMs > maxEnd ? endMs : maxEnd;
+              }, busyEvents.length > 0 ? now + 6 * 60_000 : 0);
             } catch {
               calendarBusyActiveRef.current = false;
+              calendarBusyEndMsRef.current = 0;
             }
           })();
         } else if (!s.calendarBlockingEnabled) {
           calendarBusyActiveRef.current = false;
+          calendarBusyEndMsRef.current = 0;
         }
 
+        const curDayKey = todayKey(dt);
         const curAutoId = curAutoBlock?.id ?? null;
-        if (curAutoId !== lastAutoBlockIdRef.current) {
+        if (curAutoId !== lastAutoBlockIdRef.current || curDayKey !== lastSyncedDayRef.current) {
           lastAutoBlockIdRef.current = curAutoId;
-          const curTimer = timerRef.current;
-          const timerActive = curTimer.isRunning && curTimer.phase === 'focus';
-          const nowMinOfDay = dt.getHours() * 60 + dt.getMinutes();
-          const ttEndMs = (() => {
-            if (!curAutoBlock) return 0;
-            const diffMin = parseHHMM(curAutoBlock.endTime) - nowMinOfDay;
-            const remMin = diffMin > 0 ? diffMin : diffMin + 1440;
-            return now + Math.max(1, remMin) * 60_000;
-          })();
-          PeakNative.syncRules({
-            isDarkTheme:
-              dbRef.current.settings.theme === 'dark' ||
-              (dbRef.current.settings.theme === 'system' && systemScheme !== 'light'),
-            personalMessage: dbRef.current.settings.personalMessage ?? '',
-            allowOnlyMode: dbRef.current.settings.allowOnlyMode,
-            newAppAutoBlock: dbRef.current.settings.newAppAutoBlock,
-            chargerLockEnabled: dbRef.current.settings.chargerLockEnabled,
-            rebootResume: dbRef.current.settings.rebootResume,
-            clockTamperGuard: dbRef.current.settings.clockTamperGuard,
-            settingsGuard: dbRef.current.settings.settingsGuard,
-            splitScreenBlock: dbRef.current.settings.splitScreenBlock,
-            inAppBrowserBlock: dbRef.current.settings.inAppBrowserBlock,
-            windDownEnabled: dbRef.current.settings.windDownEnabled,
-            windDownStart: dbRef.current.settings.windDownStart,
-            appSwitchLoopBreakerEnabled: !!dbRef.current.settings.appSwitchLoopBreakerEnabled,
-            semanticFirewallEnabled: !!dbRef.current.settings.semanticFirewallEnabled,
-            semanticSubjectKeywords: [
-              ...(dbRef.current.settings.semanticSubjectKeywords ?? ['programming', 'lecture', 'tutorial', 'course', 'documentation', 'english']),
-              ...(curAutoBlock ? curAutoBlock.title.toLowerCase().split(/\W+/).filter((w) => w.length >= 3) : []),
-            ],
-            floatingStudyPillEnabled: dbRef.current.settings.floatingStudyPillEnabled !== false,
-            cognitiveTwinEnabled: dbRef.current.settings.cognitiveTwinEnabled !== false,
-            sessionLabel: timerActive ? curTimer.label : (curAutoBlock?.title ?? 'FOCUS'),
-            sessionTotalMs: timerActive ? curTimer.totalSec * 1000 : 25 * 60_000,
-            accentPreset: dbRef.current.settings.accentPreset ?? 'white',
-            lockdownActive: dbRef.current.settings.lockdownActive,
-            lockdownUntil: dbRef.current.settings.lockdownUntil ?? 0,
-            batterySaverShieldEnabled: dbRef.current.settings.batterySaverShieldEnabled,
-            sessionActive: timerActive || !!curAutoBlock,
-            sessionEndMs: timerActive ? now + curTimer.remainingSec * 1000 : ttEndMs,
-            blockedItems: dbRef.current.blockedItems,
-          });
+          lastSyncedDayRef.current = curDayKey;
+          lastNativeSyncJsonRef.current = '';
+          PeakNative.syncRules(buildNativeRulesPayload(dbRef.current, timerRef.current, systemScheme));
         }
       }
 
@@ -1357,7 +1369,11 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (dueChanges.length > 0) {
             for (const ch of dueChanges) {
               try {
-                const payload = JSON.parse(ch.payloadJson) as { itemId?: string; dailyLimitMin?: number };
+                const payload = JSON.parse(ch.payloadJson) as {
+                  itemId?: string;
+                  dailyLimitMin?: number;
+                  patch?: Partial<SettingsRecord>;
+                };
                 if (ch.actionType === 'disable_item' && payload.itemId) {
                   nextItems = nextItems.map((it) =>
                     it.id === payload.itemId ? { ...it, isEnabled: false } : it
@@ -1374,6 +1390,8 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   nextSettings = { ...nextSettings, lockdownActive: false, lockdownUntil: null };
                 } else if (ch.actionType === 'reset_friction') {
                   nextSettings = { ...nextSettings, risingFrictionCountToday: 0 };
+                } else if (ch.actionType === 'update_settings' && payload.patch) {
+                  nextSettings = { ...nextSettings, ...payload.patch };
                 }
               } catch {
                 // ignore malformed payload
@@ -1709,7 +1727,58 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (patch.notificationSound) {
       setActiveNotificationSound(patch.notificationSound);
     }
-    setDb((prev) => ({ ...prev, settings: { ...prev.settings, ...patch } }));
+    setDb((prev) => {
+      const now = Date.now();
+      const isLockdown =
+        prev.settings.lockdownActive && !!prev.settings.lockdownUntil && prev.settings.lockdownUntil > now;
+      const isQuick =
+        prev.settings.quickBlockActive && !!prev.settings.quickBlockUntil && prev.settings.quickBlockUntil > now;
+      const isNightCurfew =
+        !!prev.settings.nightCurfewEnabled &&
+        isTimeWithinWindow(prev.settings.nightCurfewStart ?? '23:00', prev.settings.nightCurfewEnd ?? '07:00', new Date(now));
+      const todayStr = todayKey(new Date(now));
+      const isMorningGate =
+        !!prev.settings.morningDopamineGateEnabled &&
+        !prev.sessions.some((s) => s.completed && todayKey(new Date(s.startTime)) === todayStr);
+      const isTempShieldActive = isLockdown || isQuick || isNightCurfew || isMorningGate;
+      const isStrictActive = isTempShieldActive || !!prev.settings.earnedOnlyAccessEnabled;
+
+      const safePatch: Partial<SettingsRecord> = { ...patch };
+      if (isLockdown) {
+        if (safePatch.lockdownActive === false) delete safePatch.lockdownActive;
+        if (
+          safePatch.lockdownUntil !== undefined &&
+          (safePatch.lockdownUntil === null || safePatch.lockdownUntil < (prev.settings.lockdownUntil ?? 0))
+        ) {
+          delete safePatch.lockdownUntil;
+        }
+        if (safePatch.quickBlockActive === false) delete safePatch.quickBlockActive;
+        if (safePatch.pinHash === null) delete safePatch.pinHash;
+      }
+      if (isStrictActive) {
+        const protectedKeys = [
+          'clockTamperGuard',
+          'settingsGuard',
+          'splitScreenBlock',
+          'inAppBrowserBlock',
+          'rebootResume',
+          'morningDopamineGateEnabled',
+          'nightCurfewEnabled',
+          'relapseLockdownEnabled',
+          'allowOnlyMode',
+          'newAppAutoBlock',
+        ] as const;
+        for (const k of protectedKeys) {
+          if (safePatch[k] === false && prev.settings[k]) {
+            delete safePatch[k];
+          }
+        }
+        if (safePatch.earnedOnlyAccessEnabled === false && prev.settings.earnedOnlyAccessEnabled && isTempShieldActive) {
+          delete safePatch.earnedOnlyAccessEnabled;
+        }
+      }
+      return { ...prev, settings: { ...prev.settings, ...safePatch } };
+    });
   }, []);
 
   const startQuickBlock = useCallback(
@@ -1876,18 +1945,94 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [hapticTap]
   );
 
+  const isStrictRuleProtected = (
+    prev: FocusDatabaseSnapshot,
+    target: BlockedItem | undefined,
+    now: number
+  ): boolean => {
+    const isLockdown =
+      prev.settings.lockdownActive &&
+      !!prev.settings.lockdownUntil &&
+      prev.settings.lockdownUntil > now;
+    const isQuick =
+      prev.settings.quickBlockActive &&
+      !!prev.settings.quickBlockUntil &&
+      prev.settings.quickBlockUntil > now;
+    const isFocusRunning = timerRef.current.isRunning && timerRef.current.phase === 'focus';
+    const isNightCurfew =
+      !!prev.settings.nightCurfewEnabled &&
+      isTimeWithinWindow(prev.settings.nightCurfewStart ?? '23:00', prev.settings.nightCurfewEnd ?? '07:00', new Date(now));
+    const todayStr = todayKey(new Date(now));
+    const isMorningGate =
+      !!prev.settings.morningDopamineGateEnabled &&
+      !prev.sessions.some((s) => s.completed && todayKey(new Date(s.startTime)) === todayStr);
+    const isStrictBlocked =
+      isLockdown ||
+      isFocusRunning ||
+      isNightCurfew ||
+      isMorningGate ||
+      !!prev.settings.earnedOnlyAccessEnabled ||
+      isQuick;
+    if (isStrictBlocked && (!target || target.isEnabled)) return true;
+
+    const sharedBudgetMin = prev.settings.sharedDailyBudgetMin ?? 0;
+    const sharedUsedSec =
+      sharedBudgetMin > 0
+        ? prev.blockedItems
+            .filter((it) => it.type === 'app' && it.isEnabled && !it.isWhitelisted)
+            .reduce((acc, it) => acc + it.usedTodaySec, 0)
+        : 0;
+    if (
+      target &&
+      target.isEnabled &&
+      !target.isWhitelisted &&
+      ((target.dailyLimitMin > 0 && target.usedTodaySec >= target.dailyLimitMin * 60) ||
+        (target.launchLimit > 0 && target.launchesToday >= target.launchLimit) ||
+        (sharedBudgetMin > 0 && sharedUsedSec >= sharedBudgetMin * 60) ||
+        (prev.settings.newAppAutoBlock &&
+          !!target.installedAt &&
+          now - target.installedAt < 24 * 60 * 60 * 1000))
+    ) {
+      return true;
+    }
+    return false;
+  };
+
   const updateBlockedItem = useCallback((id: string, patch: Partial<BlockedItem>) => {
-    setDb((prev) => ({
-      ...prev,
-      blockedItems: prev.blockedItems.map((it) => (it.id === id ? { ...it, ...patch } : it)),
-    }));
+    setDb((prev) => {
+      const now = Date.now();
+      const target = prev.blockedItems.find((it) => it.id === id);
+      const looseningLimit =
+        !!target &&
+        ((patch.isEnabled === false && target.isEnabled) ||
+          (patch.isWhitelisted === true && !target.isWhitelisted) ||
+          (typeof patch.dailyLimitMin === 'number' &&
+            patch.dailyLimitMin > target.dailyLimitMin &&
+            (target.dailyLimitMin === 0 || patch.dailyLimitMin > 0)) ||
+          (typeof patch.launchLimit === 'number' && patch.launchLimit > target.launchLimit) ||
+          (typeof patch.sessionCapMin === 'number' && patch.sessionCapMin > target.sessionCapMin));
+      if (looseningLimit && isStrictRuleProtected(prev, target, now)) {
+        return prev;
+      }
+      return {
+        ...prev,
+        blockedItems: prev.blockedItems.map((it) => (it.id === id ? { ...it, ...patch } : it)),
+      };
+    });
   }, []);
 
   const removeBlockedItem = useCallback((id: string) => {
-    setDb((prev) => ({
-      ...prev,
-      blockedItems: prev.blockedItems.filter((it) => it.id !== id),
-    }));
+    setDb((prev) => {
+      const now = Date.now();
+      const target = prev.blockedItems.find((it) => it.id === id);
+      if (isStrictRuleProtected(prev, target, now)) {
+        return prev;
+      }
+      return {
+        ...prev,
+        blockedItems: prev.blockedItems.filter((it) => it.id !== id),
+      };
+    });
   }, []);
 
   const logBlockEvent = useCallback((event: Omit<BlockEvent, 'id' | 'timestamp'>) => {
@@ -1896,7 +2041,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
       timestamp: Date.now(),
       ...event,
     };
-    setDb((prev) => ({ ...prev, blockEvents: [entry, ...prev.blockEvents] }));
+    setDb((prev) => ({ ...prev, blockEvents: [entry, ...prev.blockEvents].slice(0, 500) }));
   }, []);
 
   const grantTempUnlock = useCallback(
@@ -1916,6 +2061,9 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
           reason,
           durationSec: minutes * 60,
         };
+        const relapsePenalty =
+          method === 'emergency' && !!prev.settings.relapseLockdownEnabled;
+        const penaltyUntil = Date.now() + 30 * 60 * 1000;
         return {
           ...prev,
           settings: {
@@ -1926,6 +2074,13 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 : 1,
             risingFrictionLastDate: today,
             focusDebtMin: (prev.settings.focusDebtMin ?? 0) + Math.max(5, Math.round(minutes)),
+            ...(relapsePenalty
+              ? {
+                  quickBlockActive: true,
+                  quickBlockUntil: Math.max(prev.settings.quickBlockUntil ?? 0, penaltyUntil),
+                  walletBalanceSec: Math.max(0, prev.settings.walletBalanceSec - 600),
+                }
+              : {}),
           },
           blockedItems: prev.blockedItems.map((it) =>
             it.id === id
@@ -1935,6 +2090,10 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
           blockEvents: [event, ...prev.blockEvents],
         };
       });
+      if (method === 'emergency' && dbRef.current.settings.relapseLockdownEnabled) {
+        const penaltyUntil = Math.max(dbRef.current.settings.quickBlockUntil ?? 0, Date.now() + 30 * 60 * 1000);
+        PeakNative.setQuickBlock(penaltyUntil);
+      }
       hapticTap('warning');
     },
     [hapticTap]
@@ -1954,11 +2113,33 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const deleteProfile = useCallback((id: string) => {
-    setDb((prev) => ({
-      ...prev,
-      profiles: prev.profiles.filter((p) => p.id !== id || p.isSystem),
-    }));
+    setDb((prev) => {
+      const now = Date.now();
+      const isLockdown =
+        prev.settings.lockdownActive && !!prev.settings.lockdownUntil && prev.settings.lockdownUntil > now;
+      const isQuick =
+        prev.settings.quickBlockActive && !!prev.settings.quickBlockUntil && prev.settings.quickBlockUntil > now;
+      if (prev.settings.activeProfileId === id && (isLockdown || isQuick)) {
+        return prev;
+      }
+      return {
+        ...prev,
+        profiles: prev.profiles.filter((p) => p.id !== id || p.isSystem),
+      };
+    });
   }, []);
+
+  const isScheduleCurrentlyActive = (s: ScheduleRecord, nowDt: Date): boolean => {
+    if (!s.enabled) return false;
+    const dow = nowDt.getDay();
+    const prevDow = (dow + 6) % 7;
+    const curMin = nowDt.getHours() * 60 + nowDt.getMinutes();
+    const sMin = parseHHMM(s.startTime);
+    const eMin = parseHHMM(s.endTime);
+    const overnight = sMin > eMin;
+    const dayMatch = s.days.includes(dow) || (overnight && curMin < eMin && s.days.includes(prevDow));
+    return dayMatch && isTimeWithinWindow(s.startTime, s.endTime, nowDt);
+  };
 
   const addSchedule = useCallback((sch: Omit<ScheduleRecord, 'id' | 'createdAt'>) => {
     const entry: ScheduleRecord = { ...sch, id: generateId('sch'), createdAt: Date.now() };
@@ -1967,14 +2148,36 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [hapticTap]);
 
   const updateSchedule = useCallback((id: string, patch: Partial<ScheduleRecord>) => {
-    setDb((prev) => ({
-      ...prev,
-      schedules: prev.schedules.map((s) => (s.id === id ? { ...s, ...patch } : s)),
-    }));
+    setDb((prev) => {
+      const nowDt = new Date();
+      const target = prev.schedules.find((s) => s.id === id);
+      const isLockdown =
+        prev.settings.lockdownActive && !!prev.settings.lockdownUntil && prev.settings.lockdownUntil > nowDt.getTime();
+      if (
+        target &&
+        (isLockdown || (target.strict && isScheduleCurrentlyActive(target, nowDt))) &&
+        (patch.enabled === false || patch.startTime !== undefined || patch.endTime !== undefined || patch.days !== undefined)
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        schedules: prev.schedules.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+      };
+    });
   }, []);
 
   const deleteSchedule = useCallback((id: string) => {
-    setDb((prev) => ({ ...prev, schedules: prev.schedules.filter((s) => s.id !== id) }));
+    setDb((prev) => {
+      const nowDt = new Date();
+      const target = prev.schedules.find((s) => s.id === id);
+      const isLockdown =
+        prev.settings.lockdownActive && !!prev.settings.lockdownUntil && prev.settings.lockdownUntil > nowDt.getTime();
+      if (target && (isLockdown || (target.strict && isScheduleCurrentlyActive(target, nowDt)))) {
+        return prev;
+      }
+      return { ...prev, schedules: prev.schedules.filter((s) => s.id !== id) };
+    });
   }, []);
 
   const addAutomationRule = useCallback((rule: Omit<AutomationRule, 'id' | 'createdAt' | 'lastTriggeredAt'>) => {
@@ -2123,8 +2326,23 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const completeFocusSession = useCallback(() => {
     clearScheduledFinishNotif();
     const cur = timerRef.current;
+    const minCompleteSec = Math.min(cur.totalSec, Math.max(60, Math.floor(cur.totalSec * 0.5)));
+    const genuineCompletion = cur.accumulatedFocusSec >= minCompleteSec;
     if (cur.isRunning && cur.accumulatedFocusSec >= 5) {
-      recordFocusCompletion(cur, cur.accumulatedFocusSec, true);
+      recordFocusCompletion(cur, cur.accumulatedFocusSec, genuineCompletion);
+    }
+    if (!genuineCompletion && cur.isRunning && cur.phase === 'focus' && dbRef.current.settings.relapseLockdownEnabled) {
+      const penaltyUntil = Math.max(dbRef.current.settings.quickBlockUntil ?? 0, Date.now() + 30 * 60 * 1000);
+      PeakNative.setQuickBlock(penaltyUntil);
+      setDb((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          quickBlockActive: true,
+          quickBlockUntil: Math.max(prev.settings.quickBlockUntil ?? 0, penaltyUntil),
+          walletBalanceSec: Math.max(0, prev.settings.walletBalanceSec - 600),
+        },
+      }));
     }
     setTimer({
       ...IDLE_TIMER,
@@ -2133,7 +2351,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
       totalSec: cur.focusCycleMin * 60,
       remainingSec: cur.focusCycleMin * 60,
     });
-    hapticTap('success');
+    hapticTap(genuineCompletion ? 'success' : 'warning');
   }, [hapticTap, recordFocusCompletion, clearScheduledFinishNotif]);
 
   const cancelFocusSession = useCallback(() => {
@@ -2141,6 +2359,19 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const cur = timerRef.current;
     if (cur.isRunning && cur.accumulatedFocusSec >= 30) {
       recordFocusCompletion(cur, cur.accumulatedFocusSec, false);
+    }
+    if (cur.isRunning && cur.phase === 'focus' && dbRef.current.settings.relapseLockdownEnabled) {
+      const penaltyUntil = Math.max(dbRef.current.settings.quickBlockUntil ?? 0, Date.now() + 30 * 60 * 1000);
+      PeakNative.setQuickBlock(penaltyUntil);
+      setDb((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          quickBlockActive: true,
+          quickBlockUntil: Math.max(prev.settings.quickBlockUntil ?? 0, penaltyUntil),
+          walletBalanceSec: Math.max(0, prev.settings.walletBalanceSec - 600),
+        },
+      }));
     }
     setTimer({
       ...IDLE_TIMER,
@@ -2291,7 +2522,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         walletTransactions: [
           { id: generateId('wtx'), deltaSec, reason, timestamp: Date.now() },
           ...prev.walletTransactions,
-        ],
+        ].slice(0, 300),
       };
     });
   }, []);
@@ -2304,7 +2535,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
       walletTransactions: [
         { id: generateId('wtx'), deltaSec: -seconds, reason, timestamp: Date.now() },
         ...prev.walletTransactions,
-      ],
+      ].slice(0, 300),
     }));
     return true;
   }, []);
@@ -2328,7 +2559,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
       timestamp: Date.now(),
       released: false,
     };
-    setDb((prev) => ({ ...prev, vaultNotifications: [entry, ...prev.vaultNotifications] }));
+    setDb((prev) => ({ ...prev, vaultNotifications: [entry, ...prev.vaultNotifications].slice(0, 200) }));
   }, []);
 
   // Real-time Pickup Counter via AppState foreground resumes + Battery-Saver flag
@@ -2343,6 +2574,12 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const elapsedBgSec = Math.max(0, Math.floor((now - lastTickWallRef.current) / 1000));
         lastTickWallRef.current = now;
         lastNativeDrainRef.current = 0; // drain queued events immediately on return
+        const resumeDay = todayKey(new Date(now));
+        if (resumeDay !== lastSyncedDayRef.current) {
+          lastSyncedDayRef.current = resumeDay;
+          lastNativeSyncJsonRef.current = '';
+          PeakNative.syncRules(buildNativeRulesPayload(dbRef.current, timerRef.current, systemScheme));
+        }
         setNowMs(now);
 
         // Fast-forward active focus timer by real elapsed background seconds
@@ -2931,15 +3168,49 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
     hapticTap('light');
   }, [hapticTap]);
 
+  const isTimetableBlockActiveNow = (b: TimetableBlock, nowDt: Date): boolean => {
+    if (!b.autoBlock) return false;
+    const dow = nowDt.getDay();
+    const prevDow = (dow + 6) % 7;
+    const curMin = nowDt.getHours() * 60 + nowDt.getMinutes();
+    const sMin = parseHHMM(b.startTime);
+    const eMin = parseHHMM(b.endTime);
+    const overnight = sMin > eMin;
+    const dayMatch = b.day === dow || (overnight && curMin < eMin && b.day === prevDow);
+    return dayMatch && isTimeWithinWindow(b.startTime, b.endTime, nowDt);
+  };
+
   const updateTimetableBlock = useCallback((id: string, patch: Partial<TimetableBlock>) => {
-    setDb((prev) => ({
-      ...prev,
-      timetableBlocks: prev.timetableBlocks.map((b) => (b.id === id ? { ...b, ...patch } : b)),
-    }));
+    setDb((prev) => {
+      const nowDt = new Date();
+      const target = prev.timetableBlocks.find((b) => b.id === id);
+      const isLockdown =
+        prev.settings.lockdownActive && !!prev.settings.lockdownUntil && prev.settings.lockdownUntil > nowDt.getTime();
+      if (
+        target &&
+        (isLockdown || isTimetableBlockActiveNow(target, nowDt)) &&
+        (patch.autoBlock === false || patch.day !== undefined || patch.startTime !== undefined || patch.endTime !== undefined)
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        timetableBlocks: prev.timetableBlocks.map((b) => (b.id === id ? { ...b, ...patch } : b)),
+      };
+    });
   }, []);
 
   const deleteTimetableBlock = useCallback((id: string) => {
-    setDb((prev) => ({ ...prev, timetableBlocks: prev.timetableBlocks.filter((b) => b.id !== id) }));
+    setDb((prev) => {
+      const nowDt = new Date();
+      const target = prev.timetableBlocks.find((b) => b.id === id);
+      const isLockdown =
+        prev.settings.lockdownActive && !!prev.settings.lockdownUntil && prev.settings.lockdownUntil > nowDt.getTime();
+      if (target && (isLockdown || isTimetableBlockActiveNow(target, nowDt))) {
+        return prev;
+      }
+      return { ...prev, timetableBlocks: prev.timetableBlocks.filter((b) => b.id !== id) };
+    });
   }, []);
 
   const updateSemesterConfig = useCallback((patch: Partial<SemesterConfig>) => {

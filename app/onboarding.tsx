@@ -47,6 +47,11 @@ export default function OnboardingScreen() {
   const { theme, db, updateSettings, addBlockedItem, hapticTap } = usePeak();
   const [step, setStep] = useState(0);
   const [goalMin, setGoalMin] = useState(db.settings.dailyGoalMinutes || 120);
+  const [sharedBudgetMin, setSharedBudgetMin] = useState<number>(db.settings.sharedDailyBudgetMin ?? 60);
+  const [morningGateOn, setMorningGateOn] = useState<boolean>(!!db.settings.morningDopamineGateEnabled);
+  const [nightCurfewOn, setNightCurfewOn] = useState<boolean>(!!db.settings.nightCurfewEnabled);
+  const [earnedOnlyOn, setEarnedOnlyOn] = useState<boolean>(!!db.settings.earnedOnlyAccessEnabled);
+  const [relapseLockOn, setRelapseLockOn] = useState<boolean>(!!db.settings.relapseLockdownEnabled);
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(
     db.settings.activeProfileId ?? 'prof_study'
   );
@@ -84,6 +89,11 @@ export default function OnboardingScreen() {
     updateSettings({
       onboardingDone: true,
       dailyGoalMinutes: goalMin,
+      sharedDailyBudgetMin: sharedBudgetMin,
+      morningDopamineGateEnabled: morningGateOn,
+      nightCurfewEnabled: nightCurfewOn,
+      earnedOnlyAccessEnabled: earnedOnlyOn,
+      relapseLockdownEnabled: relapseLockOn,
       activeProfileId: selectedProfileId,
     });
     hapticTap('success');
@@ -365,6 +375,78 @@ export default function OnboardingScreen() {
                 <Text style={{ color: theme.text, fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'] }}>
                   {db.settings.earnRatioFocusMin}M → +{db.settings.earnRatioRewardMin}M
                 </Text>
+              </View>
+            </Card>
+
+            <Card style={{ width: '100%', marginTop: 10, gap: 10 }}>
+              <View style={styles.rowBetween}>
+                <IndexLabel index="POOL" label="SHARED APP BUDGET / DAY" />
+                <Text style={{ color: theme.text, fontSize: 11.5, fontWeight: '800', fontVariant: ['tabular-nums'] }}>
+                  {sharedBudgetMin > 0 ? `${sharedBudgetMin}M TOTAL` : 'OFF'}
+                </Text>
+              </View>
+              <Text style={{ color: theme.textMuted, fontSize: 11, lineHeight: 15 }}>
+                Once all blocked apps combined reach this daily limit, they stay locked until tomorrow.
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                {[0, 30, 60, 90].map((m) => {
+                  const active = sharedBudgetMin === m;
+                  return (
+                    <Pressable
+                      key={m}
+                      onPress={() => {
+                        hapticTap('light');
+                        setSharedBudgetMin(m);
+                      }}
+                      style={{
+                        flex: 1,
+                        height: 34,
+                        borderRadius: 9,
+                        borderWidth: 1,
+                        borderColor: active ? theme.primary : theme.border,
+                        backgroundColor: active ? theme.primary : theme.surfaceAlt,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '900', color: active ? theme.primaryText : theme.textSecondary }}>
+                        {m === 0 ? 'OFF' : `${m}m`}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </Card>
+
+            <Card style={{ width: '100%', marginTop: 10, gap: 8 }}>
+              <IndexLabel index="STRICT" label="DISCIPLINE GUARDS (OPTIONAL)" />
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {[
+                  { label: 'Morning Gate', on: morningGateOn, toggle: () => setMorningGateOn((v) => !v) },
+                  { label: 'Night Curfew (23–07)', on: nightCurfewOn, toggle: () => setNightCurfewOn((v) => !v) },
+                  { label: 'Earned-Only', on: earnedOnlyOn, toggle: () => setEarnedOnlyOn((v) => !v) },
+                  { label: 'Relapse 30m Lock', on: relapseLockOn, toggle: () => setRelapseLockOn((v) => !v) },
+                ].map((g) => (
+                  <Pressable
+                    key={g.label}
+                    onPress={() => {
+                      hapticTap('light');
+                      g.toggle();
+                    }}
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 7,
+                      borderRadius: 9,
+                      borderWidth: 1,
+                      borderColor: g.on ? theme.primary : theme.border,
+                      backgroundColor: g.on ? theme.primary : theme.surfaceAlt,
+                    }}
+                  >
+                    <Text style={{ fontSize: 10.5, fontWeight: '800', color: g.on ? theme.primaryText : theme.textSecondary }}>
+                      {g.on ? `✓ ${g.label}` : g.label}
+                    </Text>
+                  </Pressable>
+                ))}
               </View>
             </Card>
           </View>

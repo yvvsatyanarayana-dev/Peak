@@ -166,6 +166,13 @@ export function createDefaultSettings(): SettingsRecord {
     streakRecoveryActive: false,
     streakRecoveryBest: 0,
     minimalHomeMode: true,
+    sharedDailyBudgetMin: 0,
+    morningDopamineGateEnabled: false,
+    nightCurfewEnabled: false,
+    nightCurfewStart: '23:00',
+    nightCurfewEnd: '07:00',
+    earnedOnlyAccessEnabled: false,
+    relapseLockdownEnabled: false,
   };
 }
 

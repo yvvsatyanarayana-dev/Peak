@@ -22,7 +22,7 @@ import { Button } from '@/components/ui/Button';
 import { DotGridBackdrop, IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import { INTENT_REASONS, TYPING_CHALLENGE_PARAGRAPHS } from '@/constants/catalog';
 import { verifyPin } from '@/utils/crypto';
-import { formatClock, formatRemainingMs, getRisingFrictionSeconds } from '@/utils/time';
+import { formatClock, formatRemainingMs, getRisingFrictionSeconds, isTimeWithinWindow, todayKey } from '@/utils/time';
 import { Radius, Spacing } from '@/constants/theme';
 
 export default function BlockInterventionScreen() {
@@ -118,8 +118,30 @@ export default function BlockInterventionScreen() {
     return () => clearInterval(id);
   }, [unlockMode, frictionTotal]);
 
+  const isLockdownActive =
+    db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
+  const isNightCurfewActive =
+    !!db.settings.nightCurfewEnabled &&
+    isTimeWithinWindow(db.settings.nightCurfewStart ?? '23:00', db.settings.nightCurfewEnd ?? '07:00', new Date(nowMs));
+  const todayStr = todayKey(new Date(nowMs));
+  const isMorningGateActive =
+    !!db.settings.morningDopamineGateEnabled &&
+    !db.sessions.some((s) => s.completed && todayKey(new Date(s.startTime)) === todayStr);
+
   const finishUnlock = React.useCallback(
     (method: 'timer' | 'typing' | 'pin' | 'wallet' | 'hold' | 'flashcard') => {
+      if (isNightCurfewActive) {
+        Alert.alert('Strict Night Curfew', 'Hard blackout is active — unlocks are disabled until curfew ends.');
+        return;
+      }
+      if (isMorningGateActive && method !== 'pin') {
+        Alert.alert('Morning Dopamine Gate', 'Complete a focus session first to unlock blocked apps today.');
+        return;
+      }
+      if (isLockdownActive && method !== 'pin') {
+        Alert.alert('Lockdown Active', 'Strict Lockdown is active until its timer ends.');
+        return;
+      }
       const finalReason = intentionNote.trim()
         ? `${selectedReason}: "${intentionNote.trim()}"`
         : selectedReason;
@@ -140,7 +162,7 @@ export default function BlockInterventionScreen() {
       if (router.canGoBack()) router.back();
       else router.replace('/(tabs)');
     },
-    [item, grantTempUnlock, unlockMinutes, selectedReason, intentionNote, logBlockEvent, router]
+    [item, grantTempUnlock, unlockMinutes, selectedReason, intentionNote, logBlockEvent, router, isNightCurfewActive, isMorningGateActive, isLockdownActive]
   );
 
   // Live Hold-to-Unlock ticker
@@ -179,6 +201,18 @@ export default function BlockInterventionScreen() {
   };
 
   const handleSpendWallet = () => {
+    if (isNightCurfewActive) {
+      Alert.alert('Strict Night Curfew', 'Hard blackout is active — Focus Wallet unlocks are disabled until curfew ends.');
+      return;
+    }
+    if (isMorningGateActive) {
+      Alert.alert('Morning Dopamine Gate', 'Complete a focus session first before spending Focus Wallet minutes.');
+      return;
+    }
+    if (isLockdownActive) {
+      Alert.alert('Lockdown Active', 'Focus Wallet unlocks are paused while Lockdown is active.');
+      return;
+    }
     const needed = unlockMinutes * 60;
     const ok = spendWalletSeconds(needed, `Unlocked ${item?.name ?? 'app'} for ${unlockMinutes}m`);
     if (!ok) {

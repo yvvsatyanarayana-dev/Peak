@@ -90,12 +90,14 @@ class PeakAccessibilityService : AccessibilityService() {
 
   private val reelsKeywords = listOf("reels", "shorts", "clips_viewer", "reel_viewer", "short_video")
   private val exploreKeywords = listOf("explore", "search_feed", "discover_feed", "for you")
+  private val rabbitHoleKeywords = listOf("shorts", "reels", "prank", "meme", "gameplay", "gaming", "trailer", "gossip", "celebrity", "reaction")
 
   override fun onAccessibilityEvent(event: AccessibilityEvent?) {
     if (event == null) return
     // Battery Saver: ignore events completely while the screen is off
     if (powerManager?.isInteractive == false) {
       cancelLimitWatchdog()
+      PeakRuleEngine.clearActiveSessionIfDifferent("")
       return
     }
 
@@ -158,6 +160,53 @@ class PeakAccessibilityService : AccessibilityService() {
       return
     }
 
+    // 0. Settings Guard & Clock Guard MUST run before isSafePackage() (com.android.settings is in EMERGENCY_PACKAGES)
+    if (PeakRuleEngine.isSettingsGuardBlocked(this, pkg)) {
+      performGlobalAction(GLOBAL_ACTION_HOME)
+      return
+    }
+
+    // 0b. Clock Guard: detect manual system clock rollback/jumps & lock Date & Time settings while shield active
+    val rulesObjEarly = PeakRuleEngine.getRulesJson(this)
+    if (rulesObjEarly.optBoolean("clockTamperGuard", false)) {
+      val wallNow = System.currentTimeMillis()
+      val elapsedNow = SystemClock.elapsedRealtime()
+      if (lastWallClockMs > 0L && lastElapsedRtMs > 0L) {
+        val wallDelta = wallNow - lastWallClockMs
+        val elapsedDelta = elapsedNow - lastElapsedRtMs
+        if (wallDelta < -90_000L || (elapsedDelta > 0L && kotlin.math.abs(wallDelta - elapsedDelta) > 180_000L)) {
+          PeakRuleEngine.setQuickBlockUntil(this, wallNow + 15L * 60_000L)
+        }
+      }
+      lastWallClockMs = wallNow
+      lastElapsedRtMs = elapsedNow
+
+      val clockShieldActive =
+        PeakRuleEngine.isLockdownActiveNow(this) ||
+          PeakRuleEngine.isQuickBlockActive(this) ||
+          PeakRuleEngine.isNightCurfewActiveNow(this) ||
+          PeakRuleEngine.isMorningGateActiveNow(this) ||
+          PeakRuleEngine.isWindDownActiveNow(this) ||
+          rulesObjEarly.optBoolean("earnedOnlyAccessEnabled", false) ||
+          (rulesObjEarly.optBoolean("sessionActive", false) && rulesObjEarly.optLong("sessionEndMs", 0L) > wallNow)
+      if (isWindowChange && pkg == "com.android.settings" && clockShieldActive) {
+        val dtBuf = StringBuilder()
+        collectNodeText(rootInActiveWindow, dtBuf, 0, intArrayOf(20))
+        val rootText = dtBuf.toString().lowercase()
+        if (rootText.contains("date & time") || rootText.contains("set time") || rootText.contains("time zone")) {
+          performGlobalAction(GLOBAL_ACTION_BACK)
+          PeakOverlayManager.show(
+            this,
+            pkg,
+            "Date & Time Locked",
+            "Clock Guard · Time changes disabled while shield is armed",
+            900L
+          )
+          return
+        }
+      }
+    }
+
     // 3) For launchers / dialer / keyboards / emergency apps:
     //    Only dismiss on real window switch (TYPE_WINDOW_STATE_CHANGED) to avoid IME/input flicker.
     if (PeakRuleEngine.isSafePackage(pkg)) {
@@ -168,23 +217,37 @@ class PeakAccessibilityService : AccessibilityService() {
           it.contains("inputmethod") || it.contains("honeyboard") || it.contains("gboard")
         }
         if (!isKeyboard) {
+          cancelLimitWatchdog()
           PeakRuleEngine.clearActiveSessionIfDifferent("")
           lastBlockedPkg = null
           PeakOverlayManager.hide(this)
+          PeakOverlayManager.hideTempCountdown(this)
           PeakOverlayManager.setDimVeil(this, 0f)
+          val rulesSafe = PeakRuleEngine.getRulesJson(this)
+          val nowSafe = System.currentTimeMillis()
+          val studyEndSafe = if (
+            rulesSafe.optBoolean("floatingStudyPillEnabled", true) &&
+            rulesSafe.optBoolean("sessionActive", false)
+          ) rulesSafe.optLong("sessionEndMs", 0L) else 0L
+          if (studyEndSafe > nowSafe) {
+            PeakOverlayManager.showStudyPill(
+              this,
+              rulesSafe.optString("sessionLabel", "FOCUS"),
+              studyEndSafe,
+              rulesSafe.optBoolean("isDarkTheme", true),
+              rulesSafe.optString("accentPreset", "white"),
+              rulesSafe.optLong("sessionTotalMs", 25 * 60_000L)
+            )
+          } else {
+            PeakOverlayManager.hideStudyPill(this)
+          }
         }
       }
       return
     }
 
-    // Respect brief grace window after user taps "Go Back" so closing animations never re-lock
-    if (PeakOverlayManager.isInCooldown()) return
-
-    // 0. Settings Guard during strict lockdown
-    if (PeakRuleEngine.isSettingsGuardBlocked(this, pkg)) {
-      performGlobalAction(GLOBAL_ACTION_HOME)
-      return
-    }
+    // Respect brief grace window after user taps "Go Back" for that specific app only
+    if (PeakOverlayManager.isInCooldown(pkg)) return
 
     // Daily reset for scroll swipe counters at local midnight
     val calToday = java.util.Calendar.getInstance()
@@ -283,42 +346,8 @@ class PeakAccessibilityService : AccessibilityService() {
       }
     }
 
-    // 0. Clock Guard: detect manual system clock rollback/jumps & lock Date & Time settings while shield active
-    if (rulesObj.optBoolean("clockTamperGuard", false)) {
-      val wallNow = System.currentTimeMillis()
-      val elapsedNow = SystemClock.elapsedRealtime()
-      if (lastWallClockMs > 0L && lastElapsedRtMs > 0L) {
-        val wallDelta = wallNow - lastWallClockMs
-        val elapsedDelta = elapsedNow - lastElapsedRtMs
-        if (wallDelta < -90_000L || (elapsedDelta > 0L && kotlin.math.abs(wallDelta - elapsedDelta) > 180_000L)) {
-          PeakRuleEngine.setQuickBlockUntil(this, wallNow + 15L * 60_000L)
-        }
-      }
-      lastWallClockMs = wallNow
-      lastElapsedRtMs = elapsedNow
-
-      if (isWindowChange && pkg == "com.android.settings" &&
-        (PeakRuleEngine.isLockdownActiveNow(this) || PeakRuleEngine.isQuickBlockActive(this))
-      ) {
-        val dtBuf = StringBuilder()
-        collectNodeText(rootInActiveWindow, dtBuf, 0, intArrayOf(20))
-        val rootText = dtBuf.toString().lowercase()
-        if (rootText.contains("date & time") || rootText.contains("set time") || rootText.contains("time zone")) {
-          performGlobalAction(GLOBAL_ACTION_BACK)
-          PeakOverlayManager.show(
-            this,
-            pkg,
-            "Date & Time Locked",
-            "Clock Guard · Time changes disabled while shield is armed",
-            900L
-          )
-          return
-        }
-      }
-    }
-
-    // 1. Fast-path: if this app is already blocked and this isn't a window switch, skip redundant evaluation
-    if (lastBlockedPkg == pkg && !isWindowChange) return
+    // 1. Fast-path: only skip if overlay is actually visible for this blocked package
+    if (lastBlockedPkg == pkg && !isWindowChange && PeakOverlayManager.isShowing()) return
 
     // Whole-app check (plus split-screen multi-window scan ONLY on real window switches)
     val eval = PeakRuleEngine.evaluateApp(this, pkg)
@@ -334,11 +363,15 @@ class PeakAccessibilityService : AccessibilityService() {
       return
     }
 
-    if (isWindowChange && rulesObj.optBoolean("splitScreenBlock", false)) {
+    if ((isWindowChange || now - lastSectionCheckMs > 1500L) && rulesObj.optBoolean("splitScreenBlock", false)) {
       val allWindows = try { windows } catch (_: Exception) { null }
       if (!allWindows.isNullOrEmpty() && allWindows.size > 1) {
         for (win in allWindows) {
           val wPkg = try { win.root?.packageName?.toString() } catch (_: Exception) { null } ?: continue
+          if (PeakRuleEngine.isSettingsGuardBlocked(this, wPkg)) {
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            return
+          }
           if (wPkg == pkg || wPkg == packageName || wPkg == "com.android.systemui" || PeakRuleEngine.isSafePackage(wPkg)) continue
           val wEval = PeakRuleEngine.evaluateApp(this, wPkg)
           if (wEval.blocked) {
@@ -463,8 +496,7 @@ class PeakAccessibilityService : AccessibilityService() {
             }
           }
         }
-        val rabbitHole = listOf("shorts", "reels", "prank", "meme", "gameplay", "gaming", "trailer", "gossip", "celebrity", "reaction")
-        val hitsDistraction = rabbitHole.any { lower.contains(it) }
+        val hitsDistraction = rabbitHoleKeywords.any { lower.contains(it) }
         if (hitsDistraction && !matchesStudy) {
           val semEval = RuleEvaluation(true, "Semantic Firewall · Off-topic content blocked", null, "Semantic Firewall", "keyword", 0L)
           PeakRuleEngine.enqueueBlockEvent(this, semEval)

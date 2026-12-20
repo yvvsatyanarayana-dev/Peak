@@ -42,7 +42,7 @@ import { ANDROID_APP_CATALOG } from '@/constants/catalog';
 import { PeakNative, InstalledAppInfo } from '@/modules/peak-blocker/src';
 import { APP_CATEGORIES, AppCategoryId, detectAppCategory } from '@/constants/appCategories';
 import { Radius, Spacing } from '@/constants/theme';
-import { formatRemainingMs, isTimeWithinWindow, isValidDomainOrKeyword } from '@/utils/time';
+import { formatRemainingMs, isTimeWithinWindow, isValidDomainOrKeyword, todayKey } from '@/utils/time';
 import { evaluateUrlAgainstRules, isValidRegexPattern } from '@/utils/urlMatcher';
 
 type BlockTab = 'apps' | 'web' | 'vault';
@@ -256,6 +256,20 @@ export default function BlockScreen() {
     return { activeGuard, enabledTotal, enabledApps, enabledWeb, whitelisted };
   }, [db.blockedItems]);
 
+  const sharedBudgetMin = db.settings.sharedDailyBudgetMin ?? 0;
+  const sharedUsedSec = useMemo(
+    () =>
+      db.blockedItems.reduce(
+        (acc, it) =>
+          it.type === 'app' && it.isEnabled && !it.isWhitelisted
+            ? acc + (it.usedTodaySec || 0)
+            : acc,
+        0
+      ),
+    [db.blockedItems]
+  );
+  const sharedUsedMin = Math.floor(sharedUsedSec / 60);
+
   const isLocked =
     db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
 
@@ -283,6 +297,28 @@ export default function BlockScreen() {
     }
     if (activeTtTitle) return `Timetable block "${activeTtTitle}" is active`;
     if (env.activeScheduleId) return 'A scheduled block is active';
+    if (
+      db.settings.nightCurfewEnabled &&
+      isTimeWithinWindow(db.settings.nightCurfewStart ?? '23:00', db.settings.nightCurfewEnd ?? '07:00', new Date(nowMs))
+    ) {
+      return 'Strict Night Curfew is active';
+    }
+    const todayStr = todayKey(new Date(nowMs));
+    const clearedToday = db.sessions.some(
+      (s) => s.completed && todayKey(new Date(s.startTime)) === todayStr
+    );
+    if (db.settings.morningDopamineGateEnabled && !clearedToday) {
+      return 'Morning Dopamine Gate is active';
+    }
+    if (db.settings.earnedOnlyAccessEnabled) {
+      return 'Earned-Only Mode is active';
+    }
+    if (
+      db.settings.windDownEnabled &&
+      isTimeWithinWindow(db.settings.windDownStart ?? '22:00', '06:00', new Date(nowMs))
+    ) {
+      return 'Bedtime Wind-Down is active';
+    }
     return null;
   })();
 
@@ -290,6 +326,14 @@ export default function BlockScreen() {
     if (!item.isEnabled || item.isWhitelisted) return false;
     if (item.dailyLimitMin > 0 && item.usedTodaySec >= item.dailyLimitMin * 60) return true;
     if (item.launchLimit > 0 && item.launchesToday >= item.launchLimit) return true;
+    if (sharedBudgetMin > 0 && sharedUsedSec >= sharedBudgetMin * 60) return true;
+    if (
+      db.settings.newAppAutoBlock &&
+      !!item.installedAt &&
+      nowMs - item.installedAt < 24 * 60 * 60 * 1000
+    ) {
+      return true;
+    }
     return false;
   };
 
@@ -452,6 +496,24 @@ export default function BlockScreen() {
       );
       return;
     }
+    if (
+      current &&
+      current.isEnabled &&
+      db.settings.delayedChangesEnabled &&
+      ((nextDaily > current.dailyLimitMin && (current.dailyLimitMin === 0 || nextDaily > 0)) ||
+        nextLaunch > current.launchLimit ||
+        nextCap > current.sessionCapMin)
+    ) {
+      queueDelayedChange({
+        description: `Raise daily limit for "${current.name}" to ${nextDaily === 0 ? 'Full Block' : `${nextDaily}m`}`,
+        actionType: 'update_limit',
+        payloadJson: JSON.stringify({ itemId: editingItemId, dailyLimitMin: nextDaily }),
+        delayHours: 24,
+      });
+      Alert.alert('24h Delay Queued', `Loosening limits for "${current.name}" will take effect after 24 hours.`);
+      setEditingItemId(null);
+      return;
+    }
     updateBlockedItem(editingItemId, {
       dailyLimitMin: nextDaily,
       launchLimit: nextLaunch,
@@ -573,6 +635,16 @@ export default function BlockScreen() {
                       Alert.alert('Rule Protected', `${activeBlockReason}. Allow-Only mode cannot be turned off until it ends.`);
                       return;
                     }
+                    if (db.settings.delayedChangesEnabled && db.settings.allowOnlyMode) {
+                      queueDelayedChange({
+                        description: 'Turn off Allow-Only mode',
+                        actionType: 'update_settings',
+                        payloadJson: JSON.stringify({ patch: { allowOnlyMode: false } }),
+                        delayHours: 24,
+                      });
+                      Alert.alert('24h Delay Queued', 'Turning off Allow-Only mode will take effect after 24 hours.');
+                      return;
+                    }
                     hapticTap('light');
                     updateSettings({ allowOnlyMode: !db.settings.allowOnlyMode });
                   }}
@@ -597,6 +669,16 @@ export default function BlockScreen() {
                   onPress={() => {
                     if (activeBlockReason && db.settings.newAppAutoBlock) {
                       Alert.alert('Rule Protected', `${activeBlockReason}. 24h Auto-Block cannot be turned off until it ends.`);
+                      return;
+                    }
+                    if (db.settings.delayedChangesEnabled && db.settings.newAppAutoBlock) {
+                      queueDelayedChange({
+                        description: 'Turn off 24h Auto-Block for new apps',
+                        actionType: 'update_settings',
+                        payloadJson: JSON.stringify({ patch: { newAppAutoBlock: false } }),
+                        delayHours: 24,
+                      });
+                      Alert.alert('24h Delay Queued', 'Turning off 24h Auto-Block will take effect after 24 hours.');
                       return;
                     }
                     hapticTap('light');
@@ -650,6 +732,177 @@ export default function BlockScreen() {
                   );
                 })}
               </View>
+            </View>
+
+            {/* Shared Daily App Pool (Combined Limit Across All Blocked Apps) */}
+            <Card style={{ marginTop: 10, gap: 10 }}>
+              <View style={styles.rowBetween}>
+                <IndexLabel index="POOL" label="SHARED DAILY APP BUDGET" />
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontWeight: '900',
+                    fontVariant: ['tabular-nums'],
+                    color:
+                      sharedBudgetMin > 0 && sharedUsedMin >= sharedBudgetMin
+                        ? theme.danger
+                        : theme.text,
+                  }}
+                >
+                  {sharedBudgetMin > 0
+                    ? `${sharedUsedMin}m / ${sharedBudgetMin}m USED`
+                    : 'OFF'}
+                </Text>
+              </View>
+              <Text style={{ fontSize: 11.5, color: theme.textSecondary, lineHeight: 16 }}>
+                Combined daily time across all blocked apps. Once reached, every blocked app locks until tomorrow.
+              </Text>
+              {sharedBudgetMin > 0 && (
+                <SegmentedMeter
+                  value={Math.min(1, sharedUsedSec / (sharedBudgetMin * 60))}
+                  segments={20}
+                  height={5}
+                />
+              )}
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                {[0, 30, 60, 90, 120].map((m) => {
+                  const active = sharedBudgetMin === m;
+                  return (
+                    <Pressable
+                      key={m}
+                      onPress={() => {
+                        const loosening = m === 0 || (sharedBudgetMin > 0 && m > sharedBudgetMin);
+                        if (loosening && activeBlockReason) {
+                          Alert.alert('Rule Protected', `${activeBlockReason}. Shared budget cannot be raised or disabled right now.`);
+                          return;
+                        }
+                        if (loosening && sharedBudgetMin > 0 && sharedUsedSec >= sharedBudgetMin * 60) {
+                          Alert.alert('Budget Exhausted', 'Today’s shared daily budget is already used up and stays locked until tomorrow.');
+                          return;
+                        }
+                        if (loosening && db.settings.delayedChangesEnabled) {
+                          queueDelayedChange({
+                            description: `Change Shared Daily Budget to ${m === 0 ? 'OFF' : `${m}m`}`,
+                            actionType: 'update_settings',
+                            payloadJson: JSON.stringify({ patch: { sharedDailyBudgetMin: m } }),
+                            delayHours: 24,
+                          });
+                          Alert.alert('24h Delay Queued', 'Raising or disabling the shared daily budget will take effect after 24 hours.');
+                          return;
+                        }
+                        hapticTap('light');
+                        updateSettings({ sharedDailyBudgetMin: m });
+                      }}
+                      style={{
+                        flex: 1,
+                        height: 32,
+                        borderRadius: 8,
+                        borderWidth: 1,
+                        borderColor: active ? theme.primary : theme.border,
+                        backgroundColor: active ? theme.primary : theme.surfaceAlt,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 10.5,
+                          fontWeight: '900',
+                          color: active ? theme.primaryText : theme.textSecondary,
+                        }}
+                      >
+                        {m === 0 ? 'OFF' : `${m}m`}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </Card>
+
+            {/* Strict Discipline Modes (2×2 Anti-Bypass Matrix) */}
+            <View style={[styles.ruledHousing, { borderColor: theme.border, backgroundColor: theme.border, marginTop: 10 }]}>
+              {[
+                [
+                  {
+                    idx: '03',
+                    title: 'Morning Gate',
+                    sub: 'Lock until 1st focus',
+                    key: 'morningDopamineGateEnabled' as const,
+                    active: !!db.settings.morningDopamineGateEnabled,
+                    onToggle: () => updateSettings({ morningDopamineGateEnabled: !db.settings.morningDopamineGateEnabled }),
+                  },
+                  {
+                    idx: '04',
+                    title: 'Night Curfew',
+                    sub: `${db.settings.nightCurfewStart ?? '23:00'}–${db.settings.nightCurfewEnd ?? '07:00'} blackout`,
+                    key: 'nightCurfewEnabled' as const,
+                    active: !!db.settings.nightCurfewEnabled,
+                    onToggle: () => updateSettings({ nightCurfewEnabled: !db.settings.nightCurfewEnabled }),
+                  },
+                ],
+                [
+                  {
+                    idx: '05',
+                    title: 'Earned-Only',
+                    sub: 'Pay with Focus Wallet',
+                    key: 'earnedOnlyAccessEnabled' as const,
+                    active: !!db.settings.earnedOnlyAccessEnabled,
+                    onToggle: () => updateSettings({ earnedOnlyAccessEnabled: !db.settings.earnedOnlyAccessEnabled }),
+                  },
+                  {
+                    idx: '06',
+                    title: 'Relapse Lock',
+                    sub: '30m lock on early exit',
+                    key: 'relapseLockdownEnabled' as const,
+                    active: !!db.settings.relapseLockdownEnabled,
+                    onToggle: () => updateSettings({ relapseLockdownEnabled: !db.settings.relapseLockdownEnabled }),
+                  },
+                ],
+              ].map((pair, rIdx) => (
+                <View key={rIdx} style={styles.ruledRow}>
+                  {pair.map((tile) => (
+                    <Pressable
+                      key={tile.idx}
+                      onPress={() => {
+                        const effectiveBlockReason =
+                          tile.key === 'earnedOnlyAccessEnabled' && activeBlockReason === 'Earned-Only Mode is active'
+                            ? null
+                            : activeBlockReason;
+                        if (tile.active && effectiveBlockReason) {
+                          Alert.alert('Rule Protected', `${effectiveBlockReason}. ${tile.title} cannot be turned off until it ends.`);
+                          return;
+                        }
+                        if (tile.active && db.settings.delayedChangesEnabled) {
+                          queueDelayedChange({
+                            description: `Turn off ${tile.title}`,
+                            actionType: 'update_settings',
+                            payloadJson: JSON.stringify({ patch: { [tile.key]: false } }),
+                            delayHours: 24,
+                          });
+                          Alert.alert('24h Delay Queued', `Turning off ${tile.title} will take effect after 24 hours.`);
+                          return;
+                        }
+                        hapticTap('light');
+                        tile.onToggle();
+                      }}
+                      style={[
+                        styles.ruledCell,
+                        { backgroundColor: tile.active ? theme.primary : theme.surface },
+                      ]}
+                    >
+                      <View style={styles.rowBetween}>
+                        <IndexLabel index={tile.idx} label={tile.active ? 'ON' : 'OFF'} inverted={tile.active} />
+                      </View>
+                      <Text style={[styles.bentoTileTitle, { color: tile.active ? theme.primaryText : theme.text }]}>
+                        {tile.title}
+                      </Text>
+                      <Text style={[styles.bentoTileSub, { color: tile.active ? theme.primaryText : theme.textMuted, opacity: tile.active ? 0.68 : 1 }]}>
+                        {tile.sub}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              ))}
             </View>
 
             <SectionHeader title="Configured Apps" actionLabel="+ Add App" onAction={() => setAddModalOpen(true)} />

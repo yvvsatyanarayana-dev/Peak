@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -26,6 +26,7 @@ export default function UnlockChallengeScreen() {
   const router = useRouter();
   const { theme, db, env, updateSettings, addWalletSeconds, hapticTap } = usePeak();
 
+  const lastQrRewardAtRef = useRef(0);
   const [scanningQr, setScanningQr] = useState(false);
   const [CameraComp, setCameraComp] = useState<React.ComponentType<{
     style?: object;
@@ -67,6 +68,13 @@ export default function UnlockChallengeScreen() {
   }, [pedometerActive, db.settings.stepTarget, db.settings.stepRewardMin, addWalletSeconds, hapticTap]);
 
   const handleGenerateQr = async () => {
+    const now = Date.now();
+    const lockdown = db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > now;
+    const quick = db.settings.quickBlockActive && !!db.settings.quickBlockUntil && db.settings.quickBlockUntil > now;
+    if (db.settings.qrKeySecret && (lockdown || quick || db.settings.earnedOnlyAccessEnabled)) {
+      Alert.alert('Shield Active', 'Cannot regenerate your physical QR key while a block shield or Earned-Only mode is active.');
+      return;
+    }
     const secret = await generateQrSecret();
     updateSettings({ qrKeySecret: secret });
     hapticTap('success');
@@ -95,6 +103,13 @@ export default function UnlockChallengeScreen() {
       return;
     }
     if (data.trim() === db.settings.qrKeySecret.trim()) {
+      const now = Date.now();
+      if (now - lastQrRewardAtRef.current < 5 * 60 * 1000) {
+        const waitMin = Math.ceil((5 * 60 * 1000 - (now - lastQrRewardAtRef.current)) / 60_000);
+        Alert.alert('Cooldown Active', `QR key reward is on cooldown. Try again in ${waitMin}m.`);
+        return;
+      }
+      lastQrRewardAtRef.current = now;
       addWalletSeconds(5 * 60, 'Physical QR Key scan');
       hapticTap('success');
       Alert.alert('QR Key Verified!', 'Added +5 min reward to your screen time wallet.');

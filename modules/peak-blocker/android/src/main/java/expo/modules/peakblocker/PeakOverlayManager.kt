@@ -42,11 +42,14 @@ object PeakOverlayManager {
   @Volatile private var dismissedStudyPillEndMs = 0L
   @Volatile private var dismissedStudyPillLabel = ""
   @Volatile private var dismissCooldownUntil = 0L
+  @Volatile private var dismissCooldownPkg: String? = null
   @Volatile private var shownAtMs = 0L
   private val handler = Handler(Looper.getMainLooper())
 
   fun isShowing(): Boolean = overlayView != null
-  fun isInCooldown(): Boolean = System.currentTimeMillis() < dismissCooldownUntil
+  fun isInCooldown(pkg: String? = null): Boolean =
+    System.currentTimeMillis() < dismissCooldownUntil &&
+      (pkg == null || dismissCooldownPkg == null || dismissCooldownPkg == pkg)
   fun isJustShown(windowMs: Long = 700L): Boolean =
     overlayView != null && (System.currentTimeMillis() - shownAtMs) < windowMs
 
@@ -580,7 +583,7 @@ object PeakOverlayManager {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) {
       return
     }
-    if (isInCooldown()) return
+    if (isInCooldown(pkg)) return
 
     val rules = PeakRuleEngine.getRulesJson(context)
     val isDark = rules.optBoolean("isDarkTheme", true)
@@ -710,7 +713,8 @@ object PeakOverlayManager {
           dp(50)
         )
         setOnClickListener {
-          dismissCooldownUntil = System.currentTimeMillis() + 1800L
+          dismissCooldownPkg = currentPkg ?: pkg
+          dismissCooldownUntil = System.currentTimeMillis() + 1200L
           hideInternal(context)
           try {
             val home = Intent(Intent.ACTION_MAIN).apply {
@@ -739,7 +743,8 @@ object PeakOverlayManager {
           topMargin = dp(8)
         }
         setOnClickListener {
-          dismissCooldownUntil = System.currentTimeMillis() + 1800L
+          dismissCooldownPkg = currentPkg ?: pkg
+          dismissCooldownUntil = System.currentTimeMillis() + 1200L
           hideInternal(context)
           try {
             val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
@@ -753,6 +758,45 @@ object PeakOverlayManager {
       }
 
       card.addView(backBtn)
+
+      val blockedRule = PeakRuleEngine.getAppRule(context, pkg)
+      val subPkg = blockedRule?.optString("redirectPackage", "")?.trim() ?: ""
+      val subName = blockedRule?.optString("redirectName", "")?.trim()?.ifEmpty { "Substitute App" } ?: "Substitute App"
+      if (subPkg.isNotEmpty()) {
+        val subBtn = Button(context).apply {
+          text = "Open $subName Instead"
+          isAllCaps = false
+          setTextColor(textPrimary)
+          textSize = 13.5f
+          typeface = Typeface.DEFAULT_BOLD
+          background = GradientDrawable().apply {
+            setColor(if (isDark) Color.parseColor("#18181F") else Color.parseColor("#EFEFF3"))
+            setStroke(dp(1).coerceAtLeast(1), cardBorder)
+            cornerRadius = dp(14).toFloat()
+          }
+          layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(46)
+          ).apply {
+            topMargin = dp(8)
+          }
+          setOnClickListener {
+            dismissCooldownPkg = currentPkg ?: pkg
+            dismissCooldownUntil = System.currentTimeMillis() + 1200L
+            hideInternal(context)
+            try {
+              val subIntent = context.packageManager.getLaunchIntentForPackage(subPkg)
+              if (subIntent != null) {
+                subIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(subIntent)
+              }
+            } catch (_: Exception) {
+            }
+          }
+        }
+        card.addView(subBtn)
+      }
+
       card.addView(openPeakBtn)
 
       val footer = TextView(context).apply {

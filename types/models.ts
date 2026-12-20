@@ -109,6 +109,13 @@ export interface SettingsRecord {
   customTracks?: CustomAudioTrack[];   // User-uploaded study songs for Sound Studio
   accentPreset?: 'white' | 'emerald' | 'cyan' | 'amber' | 'crimson'; // UI feature #6
   minimalHomeMode?: boolean;           // UI feature #3: Minimal 3-tile Home mode
+  sharedDailyBudgetMin?: number;       // Combined daily limit across all blocked apps (0 = off)
+  morningDopamineGateEnabled?: boolean; // Lock blocked apps until first focus session today
+  nightCurfewEnabled?: boolean;        // Hard blackout window (e.g. 23:00 - 07:00)
+  nightCurfewStart?: string;           // HH:MM
+  nightCurfewEnd?: string;             // HH:MM
+  earnedOnlyAccessEnabled?: boolean;   // Blocked apps locked unless unlocked via Focus Wallet
+  relapseLockdownEnabled?: boolean;    // Auto 30m lockdown + wallet penalty on session cancel / emergency unlock
   homeTileOrder?: string[];            // UI feature #1: Custom Bento section order
   hiddenHomeTiles?: string[];          // UI feature #1: Hidden Bento sections
   cardDensity?: 'compact' | 'standard' | 'spacious'; // UI density switcher
@@ -353,7 +360,7 @@ export interface TimeBlockRecord {
 export interface DelayedChange {
   id: string;
   description: string;
-  actionType: 'disable_item' | 'delete_item' | 'disable_lockdown' | 'update_limit' | 'reset_friction';
+  actionType: 'disable_item' | 'delete_item' | 'disable_lockdown' | 'update_limit' | 'reset_friction' | 'update_settings';
   payloadJson: string;
   executeAfter: number; // epoch ms (24h later)
   applied: boolean;

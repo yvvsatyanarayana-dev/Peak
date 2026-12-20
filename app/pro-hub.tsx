@@ -933,10 +933,14 @@ export default function ProHubScreen() {
                       db.settings.quickBlockActive &&
                       !!db.settings.quickBlockUntil &&
                       db.settings.quickBlockUntil > nowTick;
-                    if (t.active && (lockdown || quick)) {
+                    const strictActive =
+                      !!db.settings.earnedOnlyAccessEnabled ||
+                      !!db.settings.nightCurfewEnabled ||
+                      !!db.settings.morningDopamineGateEnabled;
+                    if (t.active && (lockdown || quick || strictActive)) {
                       Alert.alert(
                         'Protection Locked',
-                        `${t.title} cannot be turned off while Lockdown or Quick Block is active.`
+                        `${t.title} cannot be turned off while Lockdown, Quick Block, or a Strict Discipline Mode is active.`
                       );
                       return;
                     }
@@ -1021,10 +1025,14 @@ export default function ProHubScreen() {
                       db.settings.quickBlockActive &&
                       !!db.settings.quickBlockUntil &&
                       db.settings.quickBlockUntil > nowTick;
-                    if (t.active && (lockdown || quick)) {
+                    const strictActive =
+                      !!db.settings.earnedOnlyAccessEnabled ||
+                      !!db.settings.nightCurfewEnabled ||
+                      !!db.settings.morningDopamineGateEnabled;
+                    if (t.active && (lockdown || quick || strictActive)) {
                       Alert.alert(
                         'Protection Locked',
-                        `${t.title} cannot be turned off while Lockdown or Quick Block is active.`
+                        `${t.title} cannot be turned off while Lockdown, Quick Block, or a Strict Discipline Mode is active.`
                       );
                       return;
                     }

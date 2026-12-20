@@ -69,11 +69,18 @@ class PeakQuickTileService : TileService() {
   override fun onClick() {
     super.onClick()
     val rules = PeakRuleEngine.getRulesJson(this)
+    val now = System.currentTimeMillis()
     val lockdown = PeakRuleEngine.isLockdownActiveNow(this)
+    val liveSession = rules.optBoolean("sessionActive", false) && rules.optLong("sessionEndMs", 0L) > now
+    val strictBlocked =
+      lockdown ||
+        liveSession ||
+        PeakRuleEngine.isNightCurfewActiveNow(this) ||
+        PeakRuleEngine.isMorningGateActiveNow(this)
     val active = PeakRuleEngine.isQuickBlockActive(this)
     if (active) {
-      // Never allow Quick Settings tile to bypass active Lockdown
-      if (!lockdown) {
+      // Never allow Quick Settings tile to bypass Lockdown, Focus Session, Night Curfew, or Morning Gate
+      if (!strictBlocked) {
         PeakRuleEngine.setQuickBlockUntil(this, 0L)
       }
     } else {
@@ -88,13 +95,20 @@ class PeakQuickTileService : TileService() {
 class PeakWidgetActionReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     val rules = PeakRuleEngine.getRulesJson(context)
+    val now = System.currentTimeMillis()
     val lockdown = PeakRuleEngine.isLockdownActiveNow(context)
+    val liveSession = rules.optBoolean("sessionActive", false) && rules.optLong("sessionEndMs", 0L) > now
+    val strictBlocked =
+      lockdown ||
+        liveSession ||
+        PeakRuleEngine.isNightCurfewActiveNow(context) ||
+        PeakRuleEngine.isMorningGateActiveNow(context)
     when (intent.action) {
       PeakWidgetProvider.ACTION_TOGGLE_LOCK -> {
         val active = PeakRuleEngine.isQuickBlockActive(context)
         if (active) {
-          // Refuse unlocking from widget while Lockdown is active
-          if (!lockdown) {
+          // Refuse unlocking from widget while Lockdown, Focus Session, Night Curfew, or Morning Gate is active
+          if (!strictBlocked) {
             PeakRuleEngine.setQuickBlockUntil(context, 0L)
           }
         } else {

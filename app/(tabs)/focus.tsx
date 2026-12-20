@@ -534,7 +534,22 @@ export default function FocusTabScreen() {
                     title="Finish"
                     variant="emerald"
                     icon={<Check size={16} color={theme.primaryText} />}
-                    onPress={completeFocusSession}
+                    onPress={() => {
+                      const minSec = Math.min(timer.totalSec, Math.max(60, Math.floor(timer.totalSec * 0.5)));
+                      if (timer.accumulatedFocusSec < minSec) {
+                        const needMin = Math.ceil(minSec / 60);
+                        Alert.alert(
+                          'Finish Too Early?',
+                          `Focus at least ${needMin}m (50% of session) to count as completed and clear Morning Gate. Ending now counts as an early exit.`,
+                          [
+                            { text: 'Keep Focusing', style: 'cancel' },
+                            { text: 'End Early', style: 'destructive', onPress: completeFocusSession },
+                          ]
+                        );
+                        return;
+                      }
+                      completeFocusSession();
+                    }}
                     style={{ flex: 1 }}
                   />
                   <Pressable
