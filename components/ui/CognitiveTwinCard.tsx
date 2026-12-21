@@ -83,11 +83,11 @@ export const CognitiveTwinCard: React.FC = React.memo(function CognitiveTwinCard
       {/* Live 3-Metric Neural Telemetry */}
       <View style={styles.grid}>
         <View style={[styles.cell, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
-          <Text style={[styles.cellLbl, { color: theme.textMuted }]}>LOAD</Text>
+          <Text style={[styles.cellLbl, { color: theme.textMuted }]}>MENTAL LOAD</Text>
           <Text style={[styles.cellVal, { color: theme.text }]}>{twin.cognitiveLoad}%</Text>
         </View>
         <View style={[styles.cell, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
-          <Text style={[styles.cellLbl, { color: theme.textMuted }]}>RISK</Text>
+          <Text style={[styles.cellLbl, { color: theme.textMuted }]}>SCROLL RISK</Text>
           <Text
             style={[
               styles.cellVal,
@@ -98,7 +98,7 @@ export const CognitiveTwinCard: React.FC = React.memo(function CognitiveTwinCard
           </Text>
         </View>
         <View style={[styles.cell, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
-          <Text style={[styles.cellLbl, { color: theme.textMuted }]}>FLOW</Text>
+          <Text style={[styles.cellLbl, { color: theme.textMuted }]}>FOCUS FLOW</Text>
           <Text
             style={[
               styles.cellVal,
@@ -116,7 +116,7 @@ export const CognitiveTwinCard: React.FC = React.memo(function CognitiveTwinCard
         <View style={styles.footItem}>
           <Zap size={11} color={twin.flowActive ? theme.emerald : theme.textMuted} />
           <Text style={[styles.footTxt, { color: theme.textSecondary }]}>
-            {twin.flowActive ? 'FLOW GUARD ARMED' : `DEPTH ${Math.floor(twin.sessionDepthSec / 60)}M`}
+            {twin.flowActive ? 'DEEP FOCUS ACTIVE' : `FOCUSED ${Math.floor(twin.sessionDepthSec / 60)}M`}
           </Text>
         </View>
         <View style={styles.footItem}>

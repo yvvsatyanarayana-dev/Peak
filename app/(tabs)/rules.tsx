@@ -129,6 +129,8 @@ export default function RulesScreen() {
   const [rulesGatePin, setRulesGatePin] = useState('');
   const [sleepLockOpen, setSleepLockOpen] = useState(false);
   const [signatureOpen, setSignatureOpen] = useState(false);
+  const [customLockOpen, setCustomLockOpen] = useState(false);
+  const [customLockMin, setCustomLockMin] = useState('45');
   const autoPromptedRef = useRef(false);
 
   const handleUnlockRulesBiometric = useCallback(async () => {
@@ -542,8 +544,8 @@ export default function RulesScreen() {
                 key={p.id}
                 inverted={active}
                 onPress={() => {
-                  if (active && isShieldProtected) {
-                    Alert.alert('Rule Protected', 'Cannot disable an active profile while a block or focus session is running.');
+                  if (db.settings.activeProfileId && isShieldProtected) {
+                    Alert.alert('Rule Protected', 'Cannot switch or disable an active profile while a block or focus session is running.');
                     return;
                   }
                   setSelectedProfileId(p.id);
@@ -603,27 +605,88 @@ export default function RulesScreen() {
             </View>
           </View>
           {!isLockdown && (
-            <View style={styles.lockRow}>
-              {[30, 60, 180].map((m) => (
+            <>
+              <View style={styles.lockRow}>
+                {[60, 180].map((m) => (
+                  <Button
+                    key={m}
+                    title={`Lock ${m / 60}h`}
+                    variant="danger"
+                    compact
+                    style={{ flex: 1 }}
+                    onPress={() =>
+                      Alert.alert(
+                        'Start Lockdown?',
+                        `You won't be able to disable blocking rules for ${m / 60} hour(s).`,
+                        [
+                          { text: 'Cancel', style: 'cancel' },
+                          { text: 'Lock Rules', style: 'destructive', onPress: () => startLockdown(m) },
+                        ]
+                      )
+                    }
+                  />
+                ))}
                 <Button
-                  key={m}
-                  title={`Lock ${m >= 60 ? `${m / 60}h` : `${m}m`}`}
-                  variant="danger"
+                  title={customLockOpen ? 'Hide' : 'Custom'}
+                  variant="secondary"
                   compact
                   style={{ flex: 1 }}
-                  onPress={() =>
-                    Alert.alert(
-                      'Start Lockdown?',
-                      `You won't be able to disable blocking rules for ${m >= 60 ? `${m / 60} hour(s)` : `${m} minutes`}.`,
-                      [
-                        { text: 'Cancel', style: 'cancel' },
-                        { text: 'Lock Rules', style: 'destructive', onPress: () => startLockdown(m) },
-                      ]
-                    )
-                  }
+                  onPress={() => {
+                    hapticTap('light');
+                    setCustomLockOpen((v) => !v);
+                  }}
                 />
-              ))}
-            </View>
+              </View>
+              {customLockOpen && (
+                <View style={[styles.inlineRow, { marginTop: 10 }]}>
+                  <TextInput
+                    value={customLockMin}
+                    onChangeText={setCustomLockMin}
+                    keyboardType="number-pad"
+                    placeholder="Minutes (5–1440)"
+                    placeholderTextColor={theme.textMuted}
+                    maxLength={4}
+                    style={[
+                      styles.input,
+                      {
+                        flex: 1,
+                        marginBottom: 0,
+                        backgroundColor: theme.surfaceAlt,
+                        color: theme.text,
+                        borderColor: theme.border,
+                      },
+                    ]}
+                  />
+                  <Button
+                    title="Lock Now"
+                    variant="danger"
+                    compact
+                    onPress={() => {
+                      const mins = parseInt(customLockMin.trim(), 10);
+                      if (!mins || mins < 5 || mins > 1440) {
+                        Alert.alert('Invalid Duration', 'Enter a custom duration between 5 and 1440 minutes (24h).');
+                        return;
+                      }
+                      Alert.alert(
+                        'Start Lockdown?',
+                        `You won't be able to disable blocking rules for ${mins >= 60 ? `${(mins / 60).toFixed(1).replace(/\.0$/, '')} hour(s) (${mins}m)` : `${mins} minutes`}.`,
+                        [
+                          { text: 'Cancel', style: 'cancel' },
+                          {
+                            text: 'Lock Rules',
+                            style: 'destructive',
+                            onPress: () => {
+                              setCustomLockOpen(false);
+                              startLockdown(mins);
+                            },
+                          },
+                        ]
+                      );
+                    }}
+                  />
+                </View>
+              )}
+            </>
           )}
         </Card>
 
@@ -1291,13 +1354,13 @@ export default function RulesScreen() {
 
         {showAdvancedCards && (
           <>
-            <SectionHeader title="Cognitive Digital Twin" />
+            <SectionHeader title="Smart Focus Insights" />
             <CognitiveTwinCard />
 
-            <SectionHeader title="Quantum Superposition" />
+            <SectionHeader title="Quick Mode Switcher" />
             <QuantumSuperpositionCard />
 
-            <SectionHeader title="Neural-Symbolic Compiler" />
+            <SectionHeader title="Smart Rule Builder" />
             <FocusCompilerCard />
           </>
         )}

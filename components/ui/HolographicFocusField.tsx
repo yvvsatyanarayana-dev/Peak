@@ -96,6 +96,7 @@ export const HolographicFocusField: React.FC = React.memo(function HolographicFo
   const {
     theme,
     timer,
+    isTimerLocked,
     pauseFocusSession,
     resumeFocusSession,
     hapticTap,
@@ -165,10 +166,11 @@ export const HolographicFocusField: React.FC = React.memo(function HolographicFo
     };
   }, [tiltX, tiltY]);
 
-  // 2. Breathing Expansion / Contraction Worklet
+  // 2. Breathing Expansion / Contraction Worklet (exact phase-locked INHALE / EXHALE cues)
   useEffect(() => {
     const inhaleMs = breathMode === 'box' ? 4000 : breathMode === 'deep' ? 4000 : 5000;
     const exhaleMs = breathMode === 'box' ? 4000 : breathMode === 'deep' ? 7000 : 5000;
+    breath.value = 0;
     breath.value = withRepeat(
       withSequence(
         withTiming(1, { duration: inhaleMs, easing: Easing.inOut(Easing.sin) }),
@@ -177,10 +179,22 @@ export const HolographicFocusField: React.FC = React.memo(function HolographicFo
       -1,
       false
     );
-    const interval = setInterval(() => {
-      setBreathCue((c) => (c === 'INHALE' ? 'EXHALE' : 'INHALE'));
-    }, Math.round((inhaleMs + exhaleMs) / 2));
-    return () => clearInterval(interval);
+    let active = true;
+    let phaseTimer: ReturnType<typeof setTimeout> | null = null;
+    const runInhale = () => {
+      if (!active) return;
+      setBreathCue('INHALE');
+      phaseTimer = setTimeout(() => {
+        if (!active) return;
+        setBreathCue('EXHALE');
+        phaseTimer = setTimeout(runInhale, exhaleMs);
+      }, inhaleMs);
+    };
+    runInhale();
+    return () => {
+      active = false;
+      if (phaseTimer) clearTimeout(phaseTimer);
+    };
   }, [breathMode, breath]);
 
   // 3. Heart-Rate Pulse Glow Worklet
@@ -238,11 +252,14 @@ export const HolographicFocusField: React.FC = React.memo(function HolographicFo
   }));
 
   const renderFieldCanvas = (large: boolean) => {
-    const scale = large ? 1.35 : 1;
-    const boxSize = large ? 290 : 210;
+    const scale = large ? 1.32 : 1;
+    const boxSize = large ? 300 : 220;
+    const hubBg = large ? '#0B0B10' : theme.isDark ? '#0B0B10' : '#FFFFFF';
+    const hubClockColor = large ? '#FAFAFA' : theme.text;
+    const hubCueColor = large ? 'rgba(255,255,255,0.68)' : theme.textMuted;
     return (
-      <View style={[styles.canvasBox, { height: boxSize }]}>
-        <View style={{ transform: [{ scale }], alignItems: 'center', justifyContent: 'center' }}>
+      <View style={[styles.canvasBox, { width: '100%', height: boxSize }]}>
+        <View style={{ width: boxSize, height: boxSize, transform: [{ scale }], alignItems: 'center', justifyContent: 'center' }}>
           <Animated.View
             style={[
               styles.ringOuter,
@@ -273,19 +290,19 @@ export const HolographicFocusField: React.FC = React.memo(function HolographicFo
             style={[
               styles.coreHub,
               {
-                backgroundColor: theme.isDark ? '#0B0B10' : '#FFFFFF',
+                backgroundColor: hubBg,
                 borderColor: fieldColor,
               },
               coreStyle,
             ]}
           >
-            <Text style={[styles.coreDepth, { color: fieldColor }]}>
+            <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.coreDepth, { color: fieldColor }]}>
               {timer.isPaused ? 'PAUSED' : `${focusDepthPct}% FOCUS`}
             </Text>
-            <Text style={[styles.coreClock, { color: theme.text }]}>
+            <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.coreClock, { color: hubClockColor }]}>
               {timer.isRunning ? formatClock(timer.remainingSec) : 'READY'}
             </Text>
-            <Text style={[styles.coreCue, { color: theme.textMuted }]}>
+            <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.coreCue, { color: hubCueColor }]}>
               {breathCue} · {hrBpm} BPM
             </Text>
           </Animated.View>
@@ -351,9 +368,13 @@ export const HolographicFocusField: React.FC = React.memo(function HolographicFo
         onRequestClose={() => setFullScreen(false)}
       >
         <View style={[styles.fsWrap, { backgroundColor: '#040407' }]}>
-          <DotGridBackdrop inverted spacing={16} opacity={0.35} />
+          <DotGridBackdrop spacing={16} opacity={0.45} />
           <View style={styles.fsTop}>
-            <IndexLabel index="ZEN" label="BREATHING FOCUS" inverted />
+            <View style={styles.fsLabelRow}>
+              <Text style={styles.fsIndexNum}>ZEN</Text>
+              <Text style={styles.fsIndexSep}>/</Text>
+              <Text style={styles.fsIndexTxt}>BREATHING FOCUS</Text>
+            </View>
             <Pressable
               onPress={() => {
                 hapticTap('light');
@@ -374,7 +395,31 @@ export const HolographicFocusField: React.FC = React.memo(function HolographicFo
           </View>
 
           <View style={styles.fsBottom}>
-            {timer.isRunning && (
+            <View style={styles.fsControlsRow}>
+              <Pressable
+                onPress={() => {
+                  hapticTap('light');
+                  setBreathMode((m) => (m === 'coherent' ? 'box' : m === 'box' ? 'deep' : 'coherent'));
+                }}
+                style={styles.fsControlPill}
+              >
+                <Wind size={12} color={fieldColor} />
+                <Text style={styles.fsControlTxt}>
+                  {breathMode === 'coherent' ? '5-5 COHERENT' : breathMode === 'box' ? '4-4 BOX' : '4-7-8 DEEP'}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  hapticTap('light');
+                  setHrBpm((b) => (b >= 92 ? 60 : b + 8));
+                }}
+                style={styles.fsControlPill}
+              >
+                <Activity size={12} color={fieldColor} />
+                <Text style={styles.fsControlTxt}>HR {hrBpm} BPM</Text>
+              </Pressable>
+            </View>
+            {timer.isRunning && !isTimerLocked && (
               <Pressable
                 onPress={() => {
                   hapticTap('medium');
@@ -426,32 +471,33 @@ const styles = StyleSheet.create({
     letterSpacing: 0.7,
   },
   canvasBox: {
+    width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
   ringOuter: {
     position: 'absolute',
-    width: 176,
-    height: 176,
-    borderRadius: 88,
+    width: 192,
+    height: 192,
+    borderRadius: 96,
     borderWidth: 1.5,
   },
   ringMid: {
     position: 'absolute',
-    width: 132,
-    height: 132,
-    borderRadius: 66,
+    width: 148,
+    height: 148,
+    borderRadius: 74,
     borderWidth: 1.5,
   },
   coreHub: {
-    width: 96,
-    height: 96,
-    borderRadius: 48,
+    width: 108,
+    height: 108,
+    borderRadius: 54,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 6,
+    padding: 8,
   },
   coreDepth: {
     fontSize: 8.5,
@@ -501,6 +547,28 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  fsLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  fsIndexNum: {
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1.2,
+    color: 'rgba(255,255,255,0.52)',
+  },
+  fsIndexSep: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: 'rgba(255,255,255,0.3)',
+  },
+  fsIndexTxt: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.3,
+    color: 'rgba(255,255,255,0.78)',
+  },
   exitBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -519,6 +587,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.8,
   },
   fsCenter: {
+    width: '100%',
     alignItems: 'center',
     gap: 24,
   },
@@ -529,7 +598,33 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   fsBottom: {
+    width: '100%',
     alignItems: 'center',
+    gap: 12,
+  },
+  fsControlsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    width: '100%',
+    maxWidth: 320,
+  },
+  fsControlPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 36,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
+  },
+  fsControlTxt: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.5,
   },
   fsActionBtn: {
     flexDirection: 'row',

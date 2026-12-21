@@ -89,7 +89,6 @@ export const SectionHeader: React.FC<SectionHeaderProps> = React.memo(function S
   const density = getDensityTokens(db.settings.cardDensity);
   return (
     <View style={[styles.secRow, { marginTop: density.sectionGapTop, marginBottom: density.sectionGapBottom }]}>
-      <View style={[styles.secPip, { backgroundColor: theme.primary }]} />
       <Text style={[styles.secTitle, { color: theme.textMuted }]}>{title.toUpperCase()}</Text>
       <View style={[styles.secRule, { backgroundColor: theme.border }]} />
       {actionLabel && onAction ? (
@@ -142,15 +141,10 @@ const styles = StyleSheet.create({
   secRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
     marginTop: 24,
     marginBottom: 10,
     paddingHorizontal: 2,
-  },
-  secPip: {
-    width: 4,
-    height: 4,
-    borderRadius: 1,
   },
   secRule: {
     flex: 1,

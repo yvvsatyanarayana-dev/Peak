@@ -28,7 +28,9 @@ export const Badge: React.FC<BadgeProps> = React.memo(function Badge({
 
   const fg = isDanger
     ? theme.danger
-    : solid || isStrong
+    : isStrong
+    ? theme.accent
+    : solid
     ? theme.text
     : theme.textMuted;
 

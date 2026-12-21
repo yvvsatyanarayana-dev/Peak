@@ -69,7 +69,7 @@ export const BentoPageHero: React.FC<BentoPageHeroProps> = React.memo(function B
         borderColor={danger ? theme.danger : undefined}
         style={{ marginTop: 8 }}
       >
-      <DotGridBackdrop inverted={inv} spacing={14} opacity={0.8} />
+      <DotGridBackdrop inverted={inv} spacing={16} opacity={0.35} />
       <RegistrationCorners size={9} inset={10} color={ruleColor} />
       <SpecularSweep inverted={inv} />
 

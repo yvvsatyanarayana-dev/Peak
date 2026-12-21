@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Lock, Shield, ShieldCheck } from 'lucide-react-native';
 import { usePeak } from '@/context/PeakContext';
+import { getDensityTokens } from '@/constants/theme';
 import { Card } from '@/components/ui/Card';
 import { MotionView, SpecularSweep } from '@/components/ui/MotionView';
 import { DotGridBackdrop, IndexLabel, PulseDot, RegistrationCorners, SegmentedMeter } from '@/components/ui/HudPrimitives';
@@ -39,7 +40,8 @@ export const PeakHeroCard: React.FC<PeakHeroCardProps> = React.memo(function Pea
   level,
   onPressGoal,
 }) {
-  const { theme } = usePeak();
+  const { theme, db } = usePeak();
+  const density = getDensityTokens(db.settings.cardDensity);
   const inv = activeHero && !isLockdown;
   const fg = isLockdown ? theme.text : inv ? theme.primaryText : theme.text;
   const fgMuted = isLockdown
@@ -67,15 +69,15 @@ export const PeakHeroCard: React.FC<PeakHeroCardProps> = React.memo(function Pea
       >
       <DotGridBackdrop
         inverted={inv}
-        spacing={14}
-        opacity={activeHero ? 0.95 : 0.85}
+        spacing={16}
+        opacity={activeHero ? 0.45 : 0.35}
         breathing={activeHero && !isLockdown}
       />
       <RegistrationCorners size={10} inset={11} color={ruleColor} />
       <SpecularSweep inverted={inv} />
 
       {/* Main Content */}
-      <View style={styles.body}>
+      <View style={[styles.body, { paddingHorizontal: density.heroPadH, paddingTop: density.heroPadV, paddingBottom: density.heroPadV }]}>
         {/* Top Row: Status + Hardware Icon */}
         <View style={styles.topRow}>
           <View style={styles.statusLeft}>
@@ -86,7 +88,7 @@ export const PeakHeroCard: React.FC<PeakHeroCardProps> = React.memo(function Pea
             />
             <IndexLabel index="00" label={statusLabel} inverted={inv} />
           </View>
-          <View style={styles.stateInline}>
+          <View style={[styles.stateInline, { borderWidth: 1, borderColor: isLockdown ? 'rgba(229,72,77,0.45)' : ruleColor, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 }]}>
             {isLockdown ? (
               <Lock size={11} color={theme.danger} />
             ) : inv ? (

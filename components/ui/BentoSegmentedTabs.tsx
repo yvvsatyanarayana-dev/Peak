@@ -18,7 +18,10 @@ export function BentoSegmentedTabs<T extends string>({
   value,
   onChange,
 }: BentoSegmentedTabsProps<T>) {
-  const { theme, hapticTap } = usePeak();
+  const { theme, db, hapticTap } = usePeak();
+  const density = db.settings.cardDensity ?? 'standard';
+  const wrapRadius = density === 'compact' ? 12 : density === 'spacious' ? 18 : 16;
+  const pillRadius = wrapRadius - 4;
   const [containerW, setContainerW] = useState(0);
   const [slideX] = useState(() => new Animated.Value(0));
   const hasMeasuredRef = useRef(false);
@@ -55,8 +58,9 @@ export function BentoSegmentedTabs<T extends string>({
       style={[
         styles.wrap,
         {
-          backgroundColor: theme.isDark ? '#0D0D10' : '#EAEAEF',
-          borderColor: theme.border,
+          borderRadius: wrapRadius,
+          backgroundColor: theme.isDark ? '#0B0B0E' : '#EAEAEF',
+          borderColor: theme.borderStrong,
         },
       ]}
     >
@@ -67,6 +71,7 @@ export function BentoSegmentedTabs<T extends string>({
             styles.indicator,
             {
               width: tabW,
+              borderRadius: pillRadius,
               backgroundColor: theme.primary,
               transform: [{ translateX: slideX }],
             },

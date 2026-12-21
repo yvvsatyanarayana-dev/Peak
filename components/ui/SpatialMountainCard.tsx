@@ -39,10 +39,12 @@ export const SpatialMountainCard: React.FC = React.memo(function SpatialMountain
         const Sensors = await import('expo-sensors');
         const avail = await Sensors.Accelerometer.isAvailableAsync();
         if (!avail || !mounted || sub) return;
-        Sensors.Accelerometer.setUpdateInterval(100);
+        Sensors.Accelerometer.setUpdateInterval(180);
         sub = Sensors.Accelerometer.addListener(({ x, y }) => {
-          setYaw(Math.max(-24, Math.min(24, Math.round(x * 26))));
-          setPitch(Math.max(-12, Math.min(12, Math.round((y + 0.5) * 14))));
+          const nextYaw = Math.max(-24, Math.min(24, Math.round(x * 26)));
+          const nextPitch = Math.max(-12, Math.min(12, Math.round((y + 0.5) * 14)));
+          setYaw((prev) => (Math.abs(prev - nextYaw) >= 2 ? nextYaw : prev));
+          setPitch((prev) => (Math.abs(prev - nextPitch) >= 2 ? nextPitch : prev));
         });
       } catch {
         // sensor unavailable
@@ -137,7 +139,7 @@ export const SpatialMountainCard: React.FC = React.memo(function SpatialMountain
       <View style={styles.topRow}>
         <View style={styles.left}>
           <PulseDot size={5.5} active={timer.isRunning || climbProgress > 0} color={theme.primary} />
-          <IndexLabel index="3D" label="SPATIAL MOUNTAIN" />
+          <IndexLabel index="3D" label="FOCUS MOUNTAIN" />
         </View>
         <View style={styles.zoomRow}>
           <Pressable
@@ -258,17 +260,7 @@ export const SpatialMountainCard: React.FC = React.memo(function SpatialMountain
           <Circle cx={climberX} cy={climberY} r={8} fill={theme.primary} opacity={0.25} />
           <Circle cx={climberX} cy={climberY} r={4.2} fill={theme.primary} />
 
-          {/* Interactive Summit Peak Target */}
-          <Circle
-            cx={peakX}
-            cy={peakY}
-            r={12}
-            fill="transparent"
-            onPress={() => {
-              hapticTap('light');
-              setReplayOpen((v) => !v);
-            }}
-          />
+          {/* Interactive Summit Peak Dot */}
           <Circle
             cx={peakX}
             cy={peakY}
@@ -276,6 +268,22 @@ export const SpatialMountainCard: React.FC = React.memo(function SpatialMountain
             fill={climbProgress >= 1 ? theme.emerald : theme.text}
           />
         </Svg>
+
+        <Pressable
+          accessibilityLabel="Toggle summit session replay"
+          onPress={() => {
+            hapticTap('light');
+            setReplayOpen((v) => !v);
+          }}
+          style={{
+            position: 'absolute',
+            left: peakX - 16,
+            top: peakY - 16,
+            width: 32,
+            height: 32,
+            borderRadius: 16,
+          }}
+        />
 
         <View style={styles.hudOverlay}>
           <Text style={[styles.hudTag, { color: theme.textMuted }]}>

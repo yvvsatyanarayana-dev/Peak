@@ -43,8 +43,8 @@ export const QuantumSuperpositionCard: React.FC = React.memo(function QuantumSup
         <View style={styles.left}>
           <PulseDot size={5.5} active={!!activeProf} color={theme.primary} />
           <IndexLabel
-            index="QUBIT"
-            label={activeProf ? `COLLAPSED · ${activeProf.name.toUpperCase()}` : 'SUPERPOSITION'}
+            index="MODE"
+            label={activeProf ? `ACTIVE · ${activeProf.name.toUpperCase()}` : 'READY TO PICK'}
           />
         </View>
         {activeProf && (
@@ -60,7 +60,7 @@ export const QuantumSuperpositionCard: React.FC = React.memo(function QuantumSup
           >
             <Link2 size={11} color={entangledProf ? theme.primary : theme.textSecondary} />
             <Text style={[styles.entTxt, { color: entangledProf ? theme.primary : theme.textSecondary }]}>
-              {entangledProf ? `⇄ ${entangledProf.name}` : 'Entangle'}
+              {entangledProf ? `⇄ ${entangledProf.name}` : 'Link Mode'}
             </Text>
           </Pressable>
         )}

@@ -1,7 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { usePeak } from '@/context/PeakContext';
-import { Radius } from '@/constants/theme';
 
 type ButtonVariant = 'primary' | 'secondary' | 'emerald' | 'danger' | 'ghost';
 
@@ -72,7 +71,7 @@ function ButtonImpl({
         styles.base,
         {
           height,
-          borderRadius: compact ? Radius.sm : 14,
+          borderRadius: compact ? 11 : 15,
           backgroundColor: pressed
             ? variant === 'secondary'
               ? theme.surfacePressed
@@ -82,6 +81,15 @@ function ButtonImpl({
           borderColor,
           opacity: disabled ? 0.32 : pressed ? 0.86 : 1,
           transform: [{ scale: pressed && !disabled ? 0.985 : 1 }],
+          ...(isSolid || isDanger
+            ? {
+                shadowColor: theme.shadowColor,
+                shadowOpacity: theme.isDark ? 0.35 : 0.12,
+                shadowRadius: 8,
+                shadowOffset: { width: 0, height: 3 },
+                elevation: 2,
+              }
+            : null),
         },
         fullWidth && { width: '100%' },
         style,

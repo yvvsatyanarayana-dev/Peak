@@ -386,7 +386,7 @@ export default function StatsScreen() {
         <SectionHeader title="Self-Control Ratio" />
         <Card>
           <View style={[styles.rowBetween, { marginBottom: 8 }]}>
-            <IndexLabel index="C2" label="DEFLECTION" />
+            <IndexLabel index="C2" label="BLOCKED VS UNLOCKED" />
             <Text style={{ fontSize: 10, fontWeight: '700', color: theme.textMuted }}>
               {stats.totalDeflected} BLOCKED
             </Text>
@@ -468,7 +468,7 @@ export default function StatsScreen() {
         <SeismographCard />
 
         {/* Session Black Box Flight Recorder (#2) */}
-        <SectionHeader title="Session Black Box" />
+        <SectionHeader title="Session Recap" />
         <BlackBoxCard />
 
         {/* Ghost Streak Comeback Challenge (#9) */}
@@ -732,7 +732,7 @@ export default function StatsScreen() {
         <DistractionGraphCard />
 
         {/* 5-Axis Discipline Radar & 28-Day Focus Velocity Matrix */}
-        <SectionHeader title="Discipline Radar & 28-Day Velocity" />
+        <SectionHeader title="Discipline Radar & 28-Day Trend" />
         <View style={{ gap: 10 }}>
           <Card>
             <DisciplineRadarChart axes={radarAxes} />

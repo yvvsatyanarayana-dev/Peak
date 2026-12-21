@@ -93,6 +93,7 @@ export interface ActiveTimerState {
   cyclesCompleted: number;
   startedAt: number | null;
   accumulatedFocusSec: number;
+  endAtMs?: number | null;
   timetableEndMs?: number | null;
 }
 
@@ -113,7 +114,12 @@ const IDLE_TIMER: ActiveTimerState = {
   cyclesCompleted: 0,
   startedAt: null,
   accumulatedFocusSec: 0,
+  endAtMs: null,
 };
+
+function isSessionLocked(t: ActiveTimerState, _dbState: FocusDatabaseSnapshot, _now: number): boolean {
+  return t.isRunning;
+}
 
 export interface LiveEnvironmentState {
   isCharging: boolean;
@@ -186,6 +192,7 @@ interface PeakContextValue {
   deleteAutomationRule: (id: string) => void;
 
   // Focus Timer & Tasks
+  isTimerLocked: boolean;
   startFocusSession: (opts: {
     label: string;
     mode: 'custom' | 'pomodoro';
@@ -352,6 +359,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const lastCalendarPollRef = useRef<number>(0);
   const scheduledFinishNotifIdRef = useRef<string | null>(null);
   const lastRelapseArmKeyRef = useRef<string>('');
+  const totalFocusHrsRef = useRef<number>(0);
   const startFocusSessionRef = useRef<((opts: {
     label: string;
     mode: 'custom' | 'pomodoro';
@@ -481,16 +489,20 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
             lastNotifiedTtBlockRef.current = runtime.lastAutoTtBlockId;
           }
           if (runtime.timer && runtime.timer.isRunning) {
-            const elapsedSec = runtime.timer.isPaused
-              ? 0
-              : Math.max(0, Math.floor((Date.now() - runtime.savedAtMs) / 1000));
-            const rem = runtime.timer.remainingSec - elapsedSec;
+            const nowRestore = Date.now();
+            const rem = runtime.timer.isPaused
+              ? runtime.timer.remainingSec
+              : runtime.timer.endAtMs != null
+                ? Math.max(0, Math.ceil((runtime.timer.endAtMs - nowRestore) / 1000))
+                : runtime.timer.remainingSec - Math.max(0, Math.floor((nowRestore - runtime.savedAtMs) / 1000));
+            const elapsedSec = Math.max(0, runtime.timer.remainingSec - rem);
             const ttExpired =
-              !!runtime.timer.timetableEndMs && Date.now() >= runtime.timer.timetableEndMs;
+              !!runtime.timer.timetableEndMs && nowRestore >= runtime.timer.timetableEndMs;
             if (rem > 0 && !ttExpired) {
               const restored: ActiveTimerState = {
                 ...runtime.timer,
                 remainingSec: rem,
+                endAtMs: runtime.timer.isPaused ? null : runtime.timer.endAtMs ?? nowRestore + rem * 1000,
                 accumulatedFocusSec:
                   runtime.timer.accumulatedFocusSec +
                   (runtime.timer.phase === 'focus' ? elapsedSec : 0),
@@ -578,7 +590,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const remMin = diffMin > 0 ? diffMin : diffMin + 1440;
         return nowMs + Math.max(1, remMin) * 60_000;
       })();
-      const timerActive = curTimer.isRunning && curTimer.phase === 'focus';
+      const timerActive = curTimer.isRunning && !curTimer.isPaused && curTimer.phase === 'focus';
       const todayKeyStr = todayKey(nowDt);
       const todayFocusMinLive = Math.round(
         curDb.sessions
@@ -622,7 +634,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ? Math.max(nowMs + 60_000, calendarBusyEndMsRef.current || nowMs + 6 * 60_000)
         : 0;
       const sessionEndMs = timerActive
-        ? nowMs + curTimer.remainingSec * 1000
+        ? (curTimer.endAtMs ?? nowMs + curTimer.remainingSec * 1000)
         : Math.max(timetableSessionEndMs, calendarEndMs);
 
       return {
@@ -732,7 +744,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
-  }, [db, hydrated, timer.isRunning, timer.phase, systemScheme, buildNativeRulesPayload]);
+  }, [db, hydrated, timer.isRunning, timer.isPaused, timer.phase, timer.endAtMs, systemScheme, buildNativeRulesPayload]);
 
   // 2b. Persist active timer state & timetable auto-start guard every 5s or on state transition
   const timerSaveBucket = timer.isRunning && !timer.isPaused ? Math.floor(timer.remainingSec / 5) : timer.remainingSec;
@@ -943,6 +955,10 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
     []
   );
 
+  useEffect(() => {
+    totalFocusHrsRef.current = db.sessions.reduce((acc, s) => acc + s.elapsedSec, 0) / 3600;
+  }, [db.sessions]);
+
   // 4. Master 1-second real-time ticker (completely paused while backgrounded — 0 Hz JS wakeups!)
   useEffect(() => {
     if (!appActive) return;
@@ -997,6 +1013,25 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const dow = dt.getDay();
         const nowMinOfDay = dt.getHours() * 60 + dt.getMinutes();
         const todayStr = todayKey(dt);
+
+        // Midnight rollover: reset daily app usage, launch counters, and rising friction if the calendar day changed
+        if (lastSyncedDayRef.current && todayStr !== lastSyncedDayRef.current) {
+          lastSyncedDayRef.current = todayStr;
+          lastNativeSyncJsonRef.current = '';
+          setDb((prev) => ({
+            ...prev,
+            settings: {
+              ...prev.settings,
+              risingFrictionCountToday: 0,
+              risingFrictionLastDate: todayStr,
+            },
+            blockedItems: prev.blockedItems.map((it) =>
+              it.lastUsageDate === todayStr
+                ? it
+                : { ...it, usedTodaySec: 0, launchesToday: 0, lastUsageDate: todayStr }
+            ),
+          }));
+        }
 
         // Feature #2: Pre-Block Prep Reminder (5m / 10m / 15m before block start)
         const prepBlock = dbRef.current.timetableBlocks.find((b) => {
@@ -1204,22 +1239,28 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
 
-      // Active focus timer tick
+      // Active focus timer tick (anchored to wall-clock endAtMs so time never drifts or freezes)
       setTimer((prev) => {
         if (!prev.isRunning || prev.isPaused) return prev;
-        if (prev.remainingSec > 1) {
+        const nextRem =
+          prev.endAtMs != null
+            ? Math.max(0, Math.ceil((prev.endAtMs - now) / 1000))
+            : Math.max(0, prev.remainingSec - 1);
+        const step = Math.max(0, prev.remainingSec - nextRem);
+        if (nextRem > 0) {
           return {
             ...prev,
-            remainingSec: prev.remainingSec - 1,
+            remainingSec: nextRem,
+            endAtMs: prev.endAtMs ?? now + nextRem * 1000,
             accumulatedFocusSec:
-              prev.phase === 'focus' ? prev.accumulatedFocusSec + 1 : prev.accumulatedFocusSec,
+              prev.phase === 'focus' ? prev.accumulatedFocusSec + step : prev.accumulatedFocusSec,
           };
         }
         // Phase reached 0
         if (prev.mode === 'pomodoro' && prev.phase === 'focus') {
           const nextCyclesCompleted = prev.cyclesCompleted + 1;
           if (nextCyclesCompleted < prev.cyclesTarget) {
-            const cycleElapsed = prev.accumulatedFocusSec + 1;
+            const cycleElapsed = prev.accumulatedFocusSec + Math.max(1, prev.remainingSec);
             setTimeout(() => {
               if (cycleElapsed >= 5) {
                 recordFocusCompletion(prev, cycleElapsed, true);
@@ -1243,6 +1284,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
               cyclesCompleted: nextCyclesCompleted,
               totalSec: prev.breakCycleMin * 60,
               remainingSec: prev.breakCycleMin * 60,
+              endAtMs: now + prev.breakCycleMin * 60 * 1000,
               accumulatedFocusSec: 0,
             };
           }
@@ -1264,11 +1306,13 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
             phase: 'focus',
             totalSec: prev.focusCycleMin * 60,
             remainingSec: prev.focusCycleMin * 60,
+            endAtMs: now + prev.focusCycleMin * 60 * 1000,
           };
         }
 
         // Complete entire session
-        const finalElapsed = prev.accumulatedFocusSec + (prev.phase === 'focus' ? 1 : 0);
+        const finalElapsed =
+          prev.accumulatedFocusSec + (prev.phase === 'focus' ? Math.max(1, prev.remainingSec) : 0);
         setTimeout(() => {
           clearScheduledFinishNotif();
           recordFocusCompletion(prev, finalElapsed, true);
@@ -1358,8 +1402,8 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         nativeVault = PeakNative.drainPendingVaultNotifications();
         nativeScrolls = PeakNative.drainPendingScrollEvents();
 
-        // Auto-Pause Focus Timer during active phone calls or Maps navigation
-        if (timerRef.current.isRunning) {
+        // Auto-Pause Focus Timer during active phone calls or Maps navigation (never pause locked/timetable sessions)
+        if (timerRef.current.isRunning && !isSessionLocked(timerRef.current, dbRef.current, now)) {
           const fg = PeakNative.getForegroundPackage().toLowerCase();
           const isCallOrNav =
             fg.includes('dialer') ||
@@ -1369,16 +1413,31 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
             fg.includes('waze');
           if (isCallOrNav && !timerRef.current.isPaused) {
             autoPausedForSafeAppRef.current = true;
-            setTimer((prev) => (prev.isRunning && !prev.isPaused ? { ...prev, isPaused: true } : prev));
+            setTimer((prev) =>
+              prev.isRunning && !prev.isPaused
+                ? {
+                    ...prev,
+                    isPaused: true,
+                    remainingSec:
+                      prev.endAtMs != null
+                        ? Math.max(1, Math.ceil((prev.endAtMs - now) / 1000))
+                        : prev.remainingSec,
+                    endAtMs: null,
+                  }
+                : prev
+            );
           } else if (!isCallOrNav && autoPausedForSafeAppRef.current && timerRef.current.isPaused) {
             autoPausedForSafeAppRef.current = false;
-            setTimer((prev) => (prev.isRunning && prev.isPaused ? { ...prev, isPaused: false } : prev));
+            setTimer((prev) =>
+              prev.isRunning && prev.isPaused
+                ? { ...prev, isPaused: false, endAtMs: now + prev.remainingSec * 1000 }
+                : prev
+            );
           }
         } else {
           autoPausedForSafeAppRef.current = false;
         }
-        const totalFocusHrs = dbRef.current.sessions.reduce((acc, s) => acc + s.elapsedSec, 0) / 3600;
-        const mProg = Math.min(1, totalFocusHrs / 10);
+        const mProg = Math.min(1, totalFocusHrsRef.current / 10);
         if (Math.abs(mProg - lastMountainProgressRef.current) >= 0.001) {
           lastMountainProgressRef.current = mProg;
           PeakNative.syncMountainProgress(mProg);
@@ -1662,16 +1721,30 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         lastUsagePollRef.current = now;
         const usageRows = PeakNative.getUsageStatsToday();
         if (usageRows.length > 0) {
-          const usageMap = new Map(usageRows.map((u) => [u.packageName, Math.round(u.totalTimeMs / 1000)]));
+          const usageMap = new Map<string, number>();
+          const launchMap = new Map<string, number>();
+          for (const u of usageRows) {
+            const key = u.packageName.toLowerCase();
+            const sec = Math.round(u.totalTimeMs / 1000);
+            if (sec > 0) usageMap.set(key, Math.max(usageMap.get(key) ?? 0, sec));
+            if (typeof u.launchesToday === 'number' && u.launchesToday > 0) {
+              launchMap.set(key, Math.max(launchMap.get(key) ?? 0, u.launchesToday));
+            }
+          }
           setDb((prev) => {
             let changed = false;
             let walletDrainSec = 0;
             const nextItems = prev.blockedItems.map((it) => {
               if (it.type !== 'app') return it;
-              const liveSec = usageMap.get(it.identifier);
-              if (liveSec !== undefined && liveSec !== it.usedTodaySec) {
+              const pkgKey = it.identifier.toLowerCase();
+              const liveSec = usageMap.get(pkgKey);
+              const liveLaunches = launchMap.get(pkgKey);
+              const nextUsedSec = liveSec !== undefined ? liveSec : it.usedTodaySec;
+              const nextLaunches =
+                liveLaunches !== undefined ? Math.max(it.launchesToday, liveLaunches) : it.launchesToday;
+              if (nextUsedSec !== it.usedTodaySec || nextLaunches !== it.launchesToday) {
                 changed = true;
-                const delta = liveSec - it.usedTodaySec;
+                const delta = nextUsedSec - it.usedTodaySec;
                 if (
                   delta > 0 &&
                   delta <= 300 &&
@@ -1683,7 +1756,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 ) {
                   walletDrainSec += delta;
                 }
-                return { ...it, usedTodaySec: liveSec };
+                return { ...it, usedTodaySec: nextUsedSec, launchesToday: nextLaunches };
               }
               return it;
             });
@@ -1774,6 +1847,17 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (safePatch.earnedOnlyAccessEnabled === false && prev.settings.earnedOnlyAccessEnabled && isTempShieldActive) {
           delete safePatch.earnedOnlyAccessEnabled;
         }
+        if (
+          prev.settings.activeProfileId &&
+          safePatch.activeProfileId !== undefined &&
+          safePatch.activeProfileId !== prev.settings.activeProfileId
+        ) {
+          delete safePatch.activeProfileId;
+        }
+        if (isTempShieldActive) {
+          delete safePatch.nightCurfewStart;
+          delete safePatch.nightCurfewEnd;
+        }
       }
       return { ...prev, settings: { ...prev.settings, ...safePatch } };
     });
@@ -1781,17 +1865,24 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const startQuickBlock = useCallback(
     (minutes: number) => {
-      const until = Date.now() + minutes * 60 * 1000;
+      const safeMin = Math.max(1, minutes);
+      const now = Date.now();
+      const prevUntil = dbRef.current.settings.quickBlockUntil ?? 0;
+      const until = Math.max(prevUntil, now + safeMin * 60 * 1000);
       setDb((prev) => ({
         ...prev,
-        settings: { ...prev.settings, quickBlockActive: true, quickBlockUntil: until },
+        settings: {
+          ...prev.settings,
+          quickBlockActive: true,
+          quickBlockUntil: Math.max(prev.settings.quickBlockUntil ?? 0, until),
+        },
       }));
       PeakNative.setQuickBlock(until);
       clearQuickBlockNotif();
       scheduleCountdownNotification(
         'Quick Block Finished',
         'Your quick focus block has ended.',
-        minutes * 60
+        Math.max(1, Math.ceil((until - now) / 1000))
       )
         .then((id) => {
           quickBlockNotifIdRef.current = id;
@@ -1819,22 +1910,25 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const startLockdown = useCallback(
     (minutes: number) => {
-      const until = Date.now() + minutes * 60 * 1000;
+      const safeMin = Math.max(1, minutes);
+      const now = Date.now();
+      const until = Math.max(dbRef.current.settings.lockdownUntil ?? 0, now + safeMin * 60 * 1000);
+      const quickUntil = Math.max(dbRef.current.settings.quickBlockUntil ?? 0, until);
       setDb((prev) => ({
         ...prev,
         settings: {
           ...prev.settings,
           lockdownActive: true,
-          lockdownUntil: until,
+          lockdownUntil: Math.max(prev.settings.lockdownUntil ?? 0, until),
           quickBlockActive: true,
-          quickBlockUntil: Math.max(prev.settings.quickBlockUntil ?? 0, until),
+          quickBlockUntil: Math.max(prev.settings.quickBlockUntil ?? 0, quickUntil),
         },
       }));
-      PeakNative.setQuickBlock(until);
+      PeakNative.setQuickBlock(quickUntil);
       scheduleCountdownNotification(
         'Lockdown Complete',
         'Your lockdown commitment has ended.',
-        minutes * 60
+        Math.max(1, Math.ceil((until - now) / 1000))
       ).catch(() => {});
       hapticTap('warning');
     },
@@ -2044,8 +2138,27 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const grantTempUnlock = useCallback(
     (id: string, minutes: number, method: UnlockMethod, reason: string) => {
-      const until = Date.now() + minutes * 60 * 1000;
-      const today = todayKey();
+      const now = Date.now();
+      const curSettings = dbRef.current.settings;
+      const today = todayKey(new Date(now));
+      const curfewActive =
+        !!curSettings.nightCurfewEnabled &&
+        isTimeWithinWindow(curSettings.nightCurfewStart ?? '23:00', curSettings.nightCurfewEnd ?? '07:00', new Date(now));
+      if (curfewActive) {
+        hapticTap('warning');
+        return;
+      }
+      const lockdownOn =
+        curSettings.lockdownActive && !!curSettings.lockdownUntil && curSettings.lockdownUntil > now;
+      if (lockdownOn && method !== 'pin') {
+        hapticTap('warning');
+        return;
+      }
+      if (curSettings.earnedOnlyAccessEnabled && method !== 'wallet' && method !== 'pin') {
+        hapticTap('warning');
+        return;
+      }
+      const until = now + minutes * 60 * 1000;
       setDb((prev) => {
         const target = prev.blockedItems.find((b) => b.id === id);
         const event: BlockEvent = {
@@ -2104,10 +2217,21 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const updateProfile = useCallback((id: string, patch: Partial<FocusProfile>) => {
-    setDb((prev) => ({
-      ...prev,
-      profiles: prev.profiles.map((p) => (p.id === id ? { ...p, ...patch } : p)),
-    }));
+    setDb((prev) => {
+      const now = Date.now();
+      const isLockdown =
+        prev.settings.lockdownActive && !!prev.settings.lockdownUntil && prev.settings.lockdownUntil > now;
+      const isQuick =
+        prev.settings.quickBlockActive && !!prev.settings.quickBlockUntil && prev.settings.quickBlockUntil > now;
+      const isProtected = prev.settings.activeProfileId === id && (isLockdown || isQuick || timerRef.current.isRunning);
+      if (isProtected && (patch.itemIds !== undefined || patch.mode !== undefined || patch.strict === false)) {
+        return prev;
+      }
+      return {
+        ...prev,
+        profiles: prev.profiles.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+      };
+    });
   }, []);
 
   const deleteProfile = useCallback((id: string) => {
@@ -2117,7 +2241,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         prev.settings.lockdownActive && !!prev.settings.lockdownUntil && prev.settings.lockdownUntil > now;
       const isQuick =
         prev.settings.quickBlockActive && !!prev.settings.quickBlockUntil && prev.settings.quickBlockUntil > now;
-      if (prev.settings.activeProfileId === id && (isLockdown || isQuick)) {
+      if (prev.settings.activeProfileId === id && (isLockdown || isQuick || timerRef.current.isRunning)) {
         return prev;
       }
       return {
@@ -2198,17 +2322,31 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [hapticTap]);
 
   const updateAutomationRule = useCallback((id: string, patch: Partial<AutomationRule>) => {
-    setDb((prev) => ({
-      ...prev,
-      automationRules: prev.automationRules.map((r) => (r.id === id ? { ...r, ...patch } : r)),
-    }));
+    setDb((prev) => {
+      const now = Date.now();
+      const isLockdown =
+        prev.settings.lockdownActive && !!prev.settings.lockdownUntil && prev.settings.lockdownUntil > now;
+      if (isLockdown && (patch.enabled === false || patch.conditions !== undefined || patch.actions !== undefined)) {
+        return prev;
+      }
+      return {
+        ...prev,
+        automationRules: prev.automationRules.map((r) => (r.id === id ? { ...r, ...patch } : r)),
+      };
+    });
   }, []);
 
   const deleteAutomationRule = useCallback((id: string) => {
-    setDb((prev) => ({
-      ...prev,
-      automationRules: prev.automationRules.filter((r) => r.id !== id),
-    }));
+    setDb((prev) => {
+      const now = Date.now();
+      const isLockdown =
+        prev.settings.lockdownActive && !!prev.settings.lockdownUntil && prev.settings.lockdownUntil > now;
+      if (isLockdown) return prev;
+      return {
+        ...prev,
+        automationRules: prev.automationRules.filter((r) => r.id !== id),
+      };
+    });
   }, []);
 
   // Focus timer
@@ -2223,7 +2361,17 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
       profileId?: string | null;
       timetableEndMs?: number | null;
     }) => {
+      // Guard: never overwrite an active running timer with a new/shorter session
+      if (timerRef.current.isRunning) {
+        hapticTap('warning');
+        return;
+      }
+      const now = Date.now();
       const totalSec = Math.max(60, Math.round(opts.focusMin * 60));
+      const endAtMs = opts.timetableEndMs
+        ? Math.min(now + totalSec * 1000, opts.timetableEndMs)
+        : now + totalSec * 1000;
+      const initialRemainingSec = Math.max(1, Math.ceil((endAtMs - now) / 1000));
       setTimer({
         sessionId: generateId('sess'),
         label: opts.label.trim() || 'Deep Focus',
@@ -2234,13 +2382,14 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         taskId: opts.taskId ?? null,
         profileId: opts.profileId ?? null,
         totalSec,
-        remainingSec: totalSec,
+        remainingSec: initialRemainingSec,
         focusCycleMin: opts.focusMin,
         breakCycleMin: opts.breakMin ?? 5,
         cyclesTarget: opts.cyclesTarget ?? (opts.mode === 'pomodoro' ? 4 : 1),
         cyclesCompleted: 0,
-        startedAt: Date.now(),
+        startedAt: now,
         accumulatedFocusSec: 0,
+        endAtMs,
         timetableEndMs: opts.timetableEndMs ?? null,
       });
       clearScheduledFinishNotif();
@@ -2265,12 +2414,24 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [startFocusSession]);
 
   const pauseFocusSession = useCallback(() => {
+    const now = Date.now();
+    if (isSessionLocked(timerRef.current, dbRef.current, now)) {
+      hapticTap('warning');
+      return;
+    }
     clearScheduledFinishNotif();
-    setTimer((prev) => ({ ...prev, isPaused: true }));
+    setTimer((prev) => ({
+      ...prev,
+      isPaused: true,
+      remainingSec:
+        prev.endAtMs != null ? Math.max(1, Math.ceil((prev.endAtMs - now) / 1000)) : prev.remainingSec,
+      endAtMs: null,
+    }));
     hapticTap('light');
   }, [hapticTap, clearScheduledFinishNotif]);
 
   const resumeFocusSession = useCallback(() => {
+    const now = Date.now();
     const cur = timerRef.current;
     if (cur.isRunning && cur.remainingSec >= 2) {
       clearScheduledFinishNotif();
@@ -2284,7 +2445,11 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         })
         .catch(() => {});
     }
-    setTimer((prev) => ({ ...prev, isPaused: false }));
+    setTimer((prev) => ({
+      ...prev,
+      isPaused: false,
+      endAtMs: prev.isRunning ? now + prev.remainingSec * 1000 : prev.endAtMs,
+    }));
     hapticTap('light');
   }, [hapticTap, clearScheduledFinishNotif]);
 
@@ -2312,6 +2477,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
               ...prev,
               totalSec: prev.totalSec + addSec,
               remainingSec: prev.remainingSec + addSec,
+              endAtMs: prev.endAtMs ? prev.endAtMs + addSec * 1000 : prev.endAtMs,
               timetableEndMs: prev.timetableEndMs ? prev.timetableEndMs + addSec * 1000 : prev.timetableEndMs,
             }
           : prev
@@ -2322,8 +2488,12 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const completeFocusSession = useCallback(() => {
-    clearScheduledFinishNotif();
     const cur = timerRef.current;
+    if (cur.isRunning && cur.remainingSec > 0) {
+      hapticTap('warning');
+      return;
+    }
+    clearScheduledFinishNotif();
     const minCompleteSec = Math.min(cur.totalSec, Math.max(60, Math.floor(cur.totalSec * 0.5)));
     const genuineCompletion = cur.accumulatedFocusSec >= minCompleteSec;
     if (cur.isRunning && cur.accumulatedFocusSec >= 5) {
@@ -2353,6 +2523,10 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [hapticTap, recordFocusCompletion, clearScheduledFinishNotif]);
 
   const cancelFocusSession = useCallback(() => {
+    if (isSessionLocked(timerRef.current, dbRef.current, Date.now())) {
+      hapticTap('warning');
+      return;
+    }
     clearScheduledFinishNotif();
     const cur = timerRef.current;
     if (cur.isRunning && cur.accumulatedFocusSec >= 30) {
@@ -2436,15 +2610,8 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ),
       };
     });
-    // Only auto-complete the linked focus session when checking the task DONE after reaching 50% focus threshold
-    const cur = timerRef.current;
-    const minCompleteSec = Math.min(cur.totalSec, Math.max(60, Math.floor(cur.totalSec * 0.5)));
-    if (willBeDone && cur.isRunning && cur.taskId === id && cur.accumulatedFocusSec >= minCompleteSec) {
-      completeFocusSession();
-    } else {
-      hapticTap('success');
-    }
-  }, [completeFocusSession, hapticTap]);
+    hapticTap('success');
+  }, [hapticTap]);
 
   const deleteTask = useCallback((id: string) => {
     setDb((prev) => ({
@@ -2576,29 +2743,147 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const elapsedBgSec = Math.max(0, Math.floor((now - lastTickWallRef.current) / 1000));
         lastTickWallRef.current = now;
         lastNativeDrainRef.current = 0; // drain queued events immediately on return
+        lastUsagePollRef.current = 0; // refresh Android UsageStats & opens/day immediately on return
         const resumeDay = todayKey(new Date(now));
         if (resumeDay !== lastSyncedDayRef.current) {
           lastSyncedDayRef.current = resumeDay;
           lastNativeSyncJsonRef.current = '';
+          setDb((prev) => ({
+            ...prev,
+            settings: {
+              ...prev.settings,
+              risingFrictionCountToday:
+                prev.settings.risingFrictionLastDate === resumeDay
+                  ? prev.settings.risingFrictionCountToday
+                  : 0,
+              risingFrictionLastDate: resumeDay,
+            },
+            blockedItems: prev.blockedItems.map((it) =>
+              it.lastUsageDate === resumeDay
+                ? it
+                : { ...it, usedTodaySec: 0, launchesToday: 0, lastUsageDate: resumeDay }
+            ),
+          }));
           PeakNative.syncRules(buildNativeRulesPayload(dbRef.current, timerRef.current, systemScheme));
         }
         setNowMs(now);
 
-        // Fast-forward active focus timer by real elapsed background seconds
-        if (elapsedBgSec > 1) {
+        // Fast-forward active focus timer by exact wall-clock elapsed time
+        if (timerRef.current.isRunning && !timerRef.current.isPaused) {
           setTimer((prev) => {
             if (!prev.isRunning || prev.isPaused) return prev;
             const ttExpired = !!prev.timetableEndMs && now >= prev.timetableEndMs;
-            if (prev.remainingSec > elapsedBgSec && !ttExpired) {
+            const nextRem =
+              prev.endAtMs != null
+                ? Math.max(0, Math.ceil((prev.endAtMs - now) / 1000))
+                : Math.max(0, prev.remainingSec - elapsedBgSec);
+            const step = Math.max(0, prev.remainingSec - nextRem);
+            if (nextRem > 0 && !ttExpired) {
               return {
                 ...prev,
-                remainingSec: prev.remainingSec - elapsedBgSec,
+                remainingSec: nextRem,
+                endAtMs: prev.endAtMs ?? now + nextRem * 1000,
                 accumulatedFocusSec:
                   prev.phase === 'focus'
-                    ? prev.accumulatedFocusSec + elapsedBgSec
+                    ? prev.accumulatedFocusSec + step
                     : prev.accumulatedFocusSec,
               };
             }
+            // Fast-forward multi-cycle Pomodoro across completed focus/break phases in background
+            if (!ttExpired && prev.mode === 'pomodoro') {
+              let phase: 'focus' | 'break' = prev.phase;
+              let cyclesCompleted = prev.cyclesCompleted;
+              let overshootSec =
+                prev.endAtMs != null
+                  ? Math.max(0, Math.floor((now - prev.endAtMs) / 1000))
+                  : Math.max(0, elapsedBgSec - prev.remainingSec);
+              let totalFocused =
+                prev.accumulatedFocusSec + (phase === 'focus' ? prev.remainingSec : 0);
+              const focusSec = Math.max(60, prev.focusCycleMin * 60);
+              const breakSec = Math.max(60, prev.breakCycleMin * 60);
+
+              let guard = 0;
+              while (guard++ < 48) {
+                if (phase === 'focus') {
+                  cyclesCompleted += 1;
+                  if (cyclesCompleted >= prev.cyclesTarget) {
+                    const finalFocused = totalFocused;
+                    setTimeout(() => {
+                      clearScheduledFinishNotif();
+                      if (finalFocused >= 5) recordFocusCompletion(prev, finalFocused, true);
+                      sendInstantNotification('Focus Session Complete', 'All Pomodoro cycles finished!');
+                    }, 0);
+                    return {
+                      ...IDLE_TIMER,
+                      focusCycleMin: prev.focusCycleMin,
+                      breakCycleMin: prev.breakCycleMin,
+                      cyclesTarget: prev.cyclesTarget,
+                      totalSec: focusSec,
+                      remainingSec: focusSec,
+                    };
+                  }
+                  if (overshootSec < breakSec) {
+                    const rem = Math.max(1, breakSec - overshootSec);
+                    const doneFocus = totalFocused;
+                    setTimeout(() => {
+                      clearScheduledFinishNotif();
+                      if (doneFocus >= 5) recordFocusCompletion(prev, doneFocus, true);
+                      scheduleCountdownNotification(
+                        'Break Over',
+                        `Time to start focus cycle ${cyclesCompleted + 1} of ${prev.cyclesTarget}.`,
+                        rem
+                      )
+                        .then((id) => {
+                          scheduledFinishNotifIdRef.current = id;
+                        })
+                        .catch(() => {});
+                    }, 0);
+                    return {
+                      ...prev,
+                      phase: 'break',
+                      cyclesCompleted,
+                      totalSec: breakSec,
+                      remainingSec: rem,
+                      endAtMs: now + rem * 1000,
+                      accumulatedFocusSec: 0,
+                    };
+                  }
+                  overshootSec -= breakSec;
+                  phase = 'break';
+                } else {
+                  if (overshootSec < focusSec) {
+                    const rem = Math.max(1, focusSec - overshootSec);
+                    const doneFocus = totalFocused;
+                    setTimeout(() => {
+                      clearScheduledFinishNotif();
+                      if (doneFocus >= 5) recordFocusCompletion(prev, doneFocus, true);
+                      scheduleCountdownNotification(
+                        'Focus Cycle Complete!',
+                        `${prev.label} — take a break.`,
+                        rem
+                      )
+                        .then((id) => {
+                          scheduledFinishNotifIdRef.current = id;
+                        })
+                        .catch(() => {});
+                    }, 0);
+                    return {
+                      ...prev,
+                      phase: 'focus',
+                      cyclesCompleted,
+                      totalSec: focusSec,
+                      remainingSec: rem,
+                      endAtMs: now + rem * 1000,
+                      accumulatedFocusSec: overshootSec,
+                    };
+                  }
+                  overshootSec -= focusSec;
+                  totalFocused += focusSec;
+                  phase = 'focus';
+                }
+              }
+            }
+
             const usedSec = prev.remainingSec;
             const totalFocused =
               prev.accumulatedFocusSec + (prev.phase === 'focus' ? usedSec : 0);
@@ -2660,6 +2945,16 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const restoreSnapshot = useCallback(async (snapshot: FocusDatabaseSnapshot) => {
+    const now = Date.now();
+    const curSettings = dbRef.current.settings;
+    const hasActiveLock =
+      timerRef.current.isRunning ||
+      (curSettings.lockdownActive && !!curSettings.lockdownUntil && curSettings.lockdownUntil > now) ||
+      (curSettings.quickBlockActive && !!curSettings.quickBlockUntil && curSettings.quickBlockUntil > now);
+    if (hasActiveLock) {
+      hapticTap('warning');
+      throw new Error('Backups cannot be restored while a focus timer, Lockdown, or Quick Block is active.');
+    }
     const base = createInitialSnapshot();
     const merged: FocusDatabaseSnapshot = {
       ...base,
@@ -2673,6 +2968,16 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [hapticTap]);
 
   const resetAllData = useCallback(async () => {
+    const now = Date.now();
+    const curSettings = dbRef.current.settings;
+    const hasActiveLock =
+      timerRef.current.isRunning ||
+      (curSettings.lockdownActive && !!curSettings.lockdownUntil && curSettings.lockdownUntil > now) ||
+      (curSettings.quickBlockActive && !!curSettings.quickBlockUntil && curSettings.quickBlockUntil > now);
+    if (hasActiveLock) {
+      hapticTap('warning');
+      return;
+    }
     soundEngine.stop();
     setSoundPresetState('off');
     setTimer(IDLE_TIMER);
@@ -3328,14 +3633,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         };
       }),
     }));
-    if (patch.status === 'done' && timerRef.current.isRunning && timerRef.current.taskId === id) {
-      const cur = timerRef.current;
-      const minCompleteSec = Math.min(cur.totalSec, Math.max(60, Math.floor(cur.totalSec * 0.5)));
-      if (cur.accumulatedFocusSec >= minCompleteSec) {
-        completeFocusSession();
-      }
-    }
-  }, [completeFocusSession]);
+  }, []);
 
   const deletePlannerTask = useCallback((id: string) => {
     setDb((prev) => ({
@@ -3548,6 +3846,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
       nowMs,
       db,
       timer,
+      isTimerLocked: timer.isRunning,
       env,
       celebration,
       dismissCelebration,

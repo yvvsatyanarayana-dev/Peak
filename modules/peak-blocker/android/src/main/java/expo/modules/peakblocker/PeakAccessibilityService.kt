@@ -99,6 +99,7 @@ class PeakAccessibilityService : AccessibilityService() {
     // Battery Saver: ignore events completely while the screen is off
     if (powerManager?.isInteractive == false) {
       cancelLimitWatchdog()
+      PeakRuleEngine.lastForegroundPkg = ""
       PeakRuleEngine.clearActiveSessionIfDifferent("")
       return
     }
@@ -154,6 +155,8 @@ class PeakAccessibilityService : AccessibilityService() {
             cls.contains("quicksettings") ||
             cls.contains("volume")
         if (userLeftApp && !PeakOverlayManager.isJustShown()) {
+          PeakRuleEngine.lastForegroundPkg = ""
+          PeakRuleEngine.clearActiveSessionIfDifferent("")
           lastBlockedPkg = null
           PeakOverlayManager.hide(this)
           PeakOverlayManager.setDimVeil(this, 0f)
@@ -334,6 +337,7 @@ class PeakAccessibilityService : AccessibilityService() {
       if (budget > 0) {
         if (nextSwipes >= budget) {
           val scrollEval = RuleEvaluation(true, "Scroll budget ($budget swipes) reached", appRule?.optString("id"), appRule?.optString("name", pkg) ?: pkg, "app", 300L)
+          PeakRuleEngine.recordAntiHopTrigger(pkg)
           PeakRuleEngine.enqueueBlockEvent(this, scrollEval)
           PeakOverlayManager.setDimVeil(this, 0f)
           PeakOverlayManager.show(this, pkg, "${scrollEval.itemName} Paused", scrollEval.reason, 300L)

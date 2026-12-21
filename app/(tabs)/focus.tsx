@@ -41,6 +41,7 @@ import { AdversarialArenaCard } from '@/components/ui/AdversarialArenaCard';
 import { SwipeableRow } from '@/components/ui/SwipeableRow';
 import { ZenStandbyModal } from '@/components/ui/ZenStandbyModal';
 import { BentoSegmentedTabs } from '@/components/ui/BentoSegmentedTabs';
+import { SplitFlapClock } from '@/components/ui/SplitFlapClock';
 import { predictOptimalSession } from '@/utils/flowIntelligence';
 import { FOCUS_SOUND_OPTIONS, soundEngine } from '@/services/soundEngine';
 import { getDensityTokens, Radius, Spacing } from '@/constants/theme';
@@ -56,6 +57,7 @@ export default function FocusTabScreen() {
     db,
     nowMs,
     timer,
+    isTimerLocked,
     soundPreset,
     setSoundPreset,
     updateSettings,
@@ -199,6 +201,11 @@ export default function FocusTabScreen() {
     () => db.habits.reduce((acc, h) => (h.completedDates.includes(today) ? acc + 1 : acc), 0),
     [db.habits, today]
   );
+  const nowHourBucket = Math.floor(nowMs / 3_600_000);
+  const flowPrediction = React.useMemo(
+    () => predictOptimalSession(db.sessions, nowHourBucket * 3_600_000),
+    [db.sessions, nowHourBucket]
+  );
 
   const handleStart = () => {
     const fMin = Math.max(1, parseInt(focusMin, 10) || 25);
@@ -293,11 +300,17 @@ export default function FocusTabScreen() {
                       index={timer.phase === 'break' ? 'BRK' : 'TMR'}
                       label={timer.isRunning ? (timer.isPaused ? 'PAUSED' : 'LIVE') : 'READY'}
                     />
-                    <Text style={[styles.clockText, { color: theme.text }]}>
-                      {timer.isRunning
-                        ? formatClock(timer.remainingSec)
-                        : formatClock((parseInt(focusMin, 10) || 25) * 60)}
-                    </Text>
+                    <SplitFlapClock
+                      formatted={
+                        timer.isRunning
+                          ? formatClock(timer.remainingSec)
+                          : formatClock((parseInt(focusMin, 10) || 25) * 60)
+                      }
+                      scrubMinutes={parseInt(focusMin, 10) || 25}
+                      canScrub={!timer.isRunning}
+                      onScrubMinutes={(nextMin) => setFocusMin(String(nextMin))}
+                      onScrubTick={() => hapticTap('light')}
+                    />
                     <Text style={[styles.clockSub, { color: theme.textMuted }]}>
                       {timer.isRunning
                         ? `${timer.label} · Ends ${new Date(nowMs + timer.remainingSec * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
@@ -523,41 +536,41 @@ export default function FocusTabScreen() {
                 </View>
               ) : (
                 <View style={styles.activeControls}>
-                  <Button
-                    title={timer.isPaused ? 'Resume' : 'Pause'}
-                    variant="secondary"
-                    icon={timer.isPaused ? <Play size={16} color={theme.text} /> : <Pause size={16} color={theme.text} />}
-                    onPress={timer.isPaused ? resumeFocusSession : pauseFocusSession}
-                    style={{ flex: 1 }}
-                  />
-                  <Button
-                    title="Finish"
-                    variant="emerald"
-                    icon={<Check size={16} color={theme.primaryText} />}
-                    onPress={() => {
-                      const minSec = Math.min(timer.totalSec, Math.max(60, Math.floor(timer.totalSec * 0.5)));
-                      if (timer.accumulatedFocusSec < minSec) {
-                        const needMin = Math.ceil(minSec / 60);
-                        Alert.alert(
-                          'Finish Too Early?',
-                          `Focus at least ${needMin}m (50% of session) to count as completed and clear Morning Gate. Ending now counts as an early exit.`,
-                          [
-                            { text: 'Keep Focusing', style: 'cancel' },
-                            { text: 'End Early', style: 'destructive', onPress: completeFocusSession },
-                          ]
-                        );
-                        return;
-                      }
-                      completeFocusSession();
-                    }}
-                    style={{ flex: 1 }}
-                  />
-                  <Pressable
-                    onPress={cancelFocusSession}
-                    style={[styles.cancelIcon, { backgroundColor: theme.dangerSoft }]}
+                  <View
+                    style={[
+                      styles.activeLockPill,
+                      { backgroundColor: theme.surfaceAlt, borderColor: theme.border },
+                    ]}
                   >
-                    <Square size={16} color={theme.danger} />
-                  </Pressable>
+                    <Lock size={14} color={theme.primary} />
+                    <Text style={[styles.activeLockTxt, { color: theme.textSecondary }]}>
+                      {timer.timetableEndMs ? 'Timetable Locked · Runs Until End' : 'Timer Locked · Runs Until Complete'}
+                    </Text>
+                  </View>
+                  {!isTimerLocked && (
+                    <>
+                      <Button
+                        title={timer.isPaused ? 'Resume' : 'Pause'}
+                        variant="secondary"
+                        icon={timer.isPaused ? <Play size={16} color={theme.text} /> : <Pause size={16} color={theme.text} />}
+                        onPress={timer.isPaused ? resumeFocusSession : pauseFocusSession}
+                        style={{ flex: 1 }}
+                      />
+                      <Button
+                        title="Finish"
+                        variant="emerald"
+                        icon={<Check size={16} color={theme.primaryText} />}
+                        onPress={completeFocusSession}
+                        style={{ flex: 1 }}
+                      />
+                      <Pressable
+                        onPress={cancelFocusSession}
+                        style={[styles.cancelIcon, { backgroundColor: theme.dangerSoft }]}
+                      >
+                        <Square size={16} color={theme.danger} />
+                      </Pressable>
+                    </>
+                  )}
                 </View>
               )}
               </View>
@@ -592,7 +605,7 @@ export default function FocusTabScreen() {
 
             {/* Adaptive Flow Predictor (#4) */}
             {!timer.isRunning && (() => {
-              const pred = predictOptimalSession(db.sessions, Math.floor(nowMs / 3_600_000) * 3_600_000);
+              const pred = flowPrediction;
               return (
                 <Card style={{ gap: 8 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -1351,6 +1364,18 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   activeControls: { flexDirection: 'row', alignItems: 'center', gap: 10, width: '100%' },
+  activeLockPill: {
+    flex: 1,
+    height: 46,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+  },
+  activeLockTxt: { fontSize: 13, fontWeight: '700' },
   cancelIcon: {
     width: 48,
     height: 48,

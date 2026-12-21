@@ -18,6 +18,7 @@ export interface InstalledAppInfo {
 export interface UsageStatEntry {
   packageName: string;
   totalTimeMs: number;
+  launchesToday?: number;
 }
 
 export interface NativeBlockEvent {

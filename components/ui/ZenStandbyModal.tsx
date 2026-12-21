@@ -14,6 +14,7 @@ export const ZenStandbyModal: React.FC<ZenStandbyModalProps> = React.memo(
     const {
       db,
       timer,
+      isTimerLocked,
       nowMs,
       soundPreset,
       setSoundPreset,
@@ -110,7 +111,7 @@ export const ZenStandbyModal: React.FC<ZenStandbyModalProps> = React.memo(
           </View>
 
           <View style={styles.controls}>
-            {timer.isRunning && (
+            {timer.isRunning && !isTimerLocked && (
               <Pressable
                 onPress={() => {
                   hapticTap('light');

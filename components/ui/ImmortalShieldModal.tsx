@@ -92,7 +92,7 @@ export const ImmortalShieldModal: React.FC<ImmortalShieldModalProps> = React.mem
                     active
                     color={healthy ? theme.emerald : theme.danger}
                   />
-                  <IndexLabel index="SYS" label="IMMORTAL SHIELD" />
+                  <IndexLabel index="SYS" label="PROTECTION HEALTH" />
                 </View>
                 <View style={styles.topActions}>
                   <Pressable
@@ -115,7 +115,7 @@ export const ImmortalShieldModal: React.FC<ImmortalShieldModalProps> = React.mem
                   </Text>
                   <Text style={[styles.scoreSub, { color: theme.textMuted }]}>
                     {available
-                      ? `${armedCount}/${SUBSYSTEMS.length} SUBSYSTEMS ARMED`
+                      ? `${armedCount}/${SUBSYSTEMS.length} CHECKS ACTIVE`
                       : 'NATIVE ANDROID BUILD REQUIRED'}
                   </Text>
                 </View>

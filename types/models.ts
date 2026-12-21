@@ -122,6 +122,7 @@ export interface SettingsRecord {
   boredomDeckEnabled?: boolean;        // Show 30s micro-task alternative on block screens
   homeTileOrder?: string[];            // UI feature #1: Custom Bento section order
   hiddenHomeTiles?: string[];          // UI feature #1: Hidden Bento sections
+  homeTileSizes?: Record<string, '1x1' | '2x1'>; // UI feature #5: 1x1 vs 2x1 Bento tile sizes
   cardDensity?: 'compact' | 'standard' | 'spacious'; // UI density switcher
   appSwitchLoopBreakerEnabled?: boolean; // Trigger 30s Pattern-Interrupt on rapid app-switching
   semanticFirewallEnabled?: boolean;     // Allow study-matching YouTube/Web content, block off-topic

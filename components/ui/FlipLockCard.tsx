@@ -5,6 +5,7 @@ import { usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel } from '@/components/ui/HudPrimitives';
 import { Radius } from '@/constants/theme';
+import { sendInstantNotification } from '@/services/notificationService';
 
 /**
  * "Phone Down" Flip-Lock Alarm (#1):
@@ -17,6 +18,10 @@ export const FlipLockCard: React.FC = React.memo(function FlipLockCard() {
   const [lifts, setLifts] = useState(0);
   const wasFaceDownRef = useRef(false);
   const lastAlertMsRef = useRef(0);
+  const timerRunningRef = useRef(timer.isRunning);
+  useEffect(() => {
+    timerRunningRef.current = timer.isRunning;
+  }, [timer.isRunning]);
 
   useEffect(() => {
     if (!armed || Platform.OS === 'web') return;
@@ -33,11 +38,12 @@ export const FlipLockCard: React.FC = React.memo(function FlipLockCard() {
           setArmed(false);
           return;
         }
-        Sensors.Accelerometer.setUpdateInterval(500);
-        sub = Sensors.Accelerometer.addListener(({ z }) => {
-          const isDown = z > 0.78;
-          const isLifted = z < 0.45;
-          if (isDown) {
+        Sensors.Accelerometer.setUpdateInterval(400);
+        sub = Sensors.Accelerometer.addListener(({ x, y, z }) => {
+          // Android face-down is z ≈ -1.0, face-up is z ≈ +1.0 (iOS is inverted) -> |z| > 0.82 & low tilt detects flat on any device
+          const isFlat = Math.abs(z) > 0.82 && Math.abs(x) < 0.35 && Math.abs(y) < 0.35;
+          const isLifted = Math.abs(z) < 0.65 || Math.abs(x) > 0.45 || Math.abs(y) > 0.45;
+          if (isFlat) {
             wasFaceDownRef.current = true;
             setFaceDown(true);
           } else if (isLifted && wasFaceDownRef.current) {
@@ -48,15 +54,17 @@ export const FlipLockCard: React.FC = React.memo(function FlipLockCard() {
               lastAlertMsRef.current = now;
               setLifts((n) => n + 1);
               hapticTap('error');
+              const liftReason = timerRunningRef.current ? 'Phone lifted mid-focus session' : 'Phone lifted during Flip-Lock';
               logBlockEvent({
                 itemId: null,
                 itemName: 'Phone Flip-Lock',
                 itemType: 'app',
                 unlocked: false,
                 unlockMethod: null,
-                reason: timer.isRunning ? 'Phone lifted mid-focus session' : 'Phone lifted during Flip-Lock',
+                reason: liftReason,
                 durationSec: 0,
               });
+              sendInstantNotification('Flip-Lock Alert', liftReason).catch(() => {});
             }
           }
         });
@@ -68,7 +76,7 @@ export const FlipLockCard: React.FC = React.memo(function FlipLockCard() {
       cancelled = true;
       sub?.remove();
     };
-  }, [armed, timer.isRunning, hapticTap, logBlockEvent]);
+  }, [armed, hapticTap, logBlockEvent]);
 
   const handleToggle = () => {
     if (Platform.OS === 'web') {

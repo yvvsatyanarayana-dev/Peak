@@ -37,6 +37,7 @@ import { FocusDuelTicket } from '@/components/ui/FocusDuelTicket';
 import { MicroSparkline } from '@/components/ui/MicroSparkline';
 import { LiveRuleMatrix } from '@/components/ui/LiveRuleMatrix';
 import { TimeLeftCard } from '@/components/ui/TimeLeftCard';
+import { BentoSwimlaneRibbon } from '@/components/ui/BentoSwimlaneRibbon';
 import { ChameleonEmblem } from '@/components/ui/ChameleonEmblem';
 import { Radius, Spacing } from '@/constants/theme';
 import { daysUntilDate, formatClock, formatMinutesCompact, formatRemainingMs, todayKey } from '@/utils/time';
@@ -109,6 +110,10 @@ export default function HomeScreen() {
     [db.blockedItems]
   );
   const nowMinBucket = Math.floor(nowMs / 60_000);
+  const headerClockLabel = useMemo(
+    () => new Date(nowMinBucket * 60_000).toLocaleTimeString([], { hour12: true, hour: 'numeric', minute: '2-digit' }),
+    [nowMinBucket]
+  );
   const activeTimetableInfo = useMemo(() => {
     const now = new Date(nowMinBucket * 60_000);
     const dow = now.getDay();
@@ -241,6 +246,44 @@ export default function HomeScreen() {
     updateSettings({ hiddenHomeTiles: Array.from(next) });
   };
 
+  const homeTileSizes = useMemo(() => db.settings.homeTileSizes ?? {}, [db.settings.homeTileSizes]);
+
+  const toggleHomeTileSize = (id: string) => {
+    const cur = homeTileSizes[id] ?? '2x1';
+    const nextSize: '1x1' | '2x1' = cur === '1x1' ? '2x1' : '1x1';
+    hapticTap('light');
+    updateSettings({
+      homeTileSizes: {
+        ...homeTileSizes,
+        [id]: nextSize,
+      },
+    });
+  };
+
+  const groupHomeRows = (ids: string[]) => {
+    const rows: string[][] = [];
+    let pendingHalf: string | null = null;
+    for (const id of ids) {
+      const sz = homeTileSizes[id] ?? '2x1';
+      if (sz === '1x1') {
+        if (pendingHalf) {
+          rows.push([pendingHalf, id]);
+          pendingHalf = null;
+        } else {
+          pendingHalf = id;
+        }
+      } else {
+        if (pendingHalf) {
+          rows.push([pendingHalf]);
+          pendingHalf = null;
+        }
+        rows.push([id]);
+      }
+    }
+    if (pendingHalf) rows.push([pendingHalf]);
+    return rows;
+  };
+
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
       <GlassAmbientBackdrop />
@@ -271,7 +314,7 @@ export default function HomeScreen() {
                   }
                 />
                 <Text style={[styles.metaLabel, { color: theme.textMuted }]} numberOfLines={1}>
-                  {new Date(nowMs).toLocaleTimeString([], { hour12: true, hour: 'numeric', minute: '2-digit' })} · {env.nativeBridgeAvailable ? 'LIVE' : 'OFFLINE'}
+                  {headerClockLabel} · {env.nativeBridgeAvailable ? 'LIVE' : 'OFFLINE'}
                 </Text>
               </View>
             </View>
@@ -1197,7 +1240,12 @@ export default function HomeScreen() {
         </Card>
                 );
               case 'time':
-                return <TimeLeftCard key="time" />;
+                return (
+                  <View key="time" style={{ gap: densityGap }}>
+                    <TimeLeftCard />
+                    {belowFoldReady && <BentoSwimlaneRibbon />}
+                  </View>
+                );
               case 'matrix':
                 return <LiveRuleMatrix key="matrix" />;
               case 'hubs':
@@ -1362,9 +1410,20 @@ export default function HomeScreen() {
             );
           }
 
-          return orderedHomeSections
-            .filter((id) => !hiddenHomeSet.has(id))
-            .map((id) => renderSection(id));
+          const visibleIds = orderedHomeSections.filter((id) => !hiddenHomeSet.has(id));
+          const rows = groupHomeRows(visibleIds);
+          return rows.map((row) =>
+            row.length === 2 ? (
+              <View key={`row-${row[0]}-${row[1]}`} style={{ flexDirection: 'row', gap: densityGap }}>
+                <View style={{ flex: 1 }}>{renderSection(row[0])}</View>
+                <View style={{ flex: 1 }}>{renderSection(row[1])}</View>
+              </View>
+            ) : (
+              <React.Fragment key={`row-${row[0]}`}>
+                {renderSection(row[0])}
+              </React.Fragment>
+            )
+          );
         })()}
 
         {/* BENTO ROW 7: Telemetry Strip */}
@@ -1424,14 +1483,61 @@ export default function HomeScreen() {
             <SwipeSheet onClose={() => setLayoutModalOpen(false)} style={{ maxHeight: '78%' }} isScrolledToTopRef={layoutScrollTopRef}>
             <Card>
               <View style={[styles.rowBetween, { marginBottom: 10 }]}>
-                <IndexLabel index="BENTO" label="HOME LAYOUT EDITOR" />
+                <IndexLabel index="BENTO" label="HOME LAYOUT STUDIO" />
                 <Pressable onPress={() => setLayoutModalOpen(false)} hitSlop={8}>
                   <X size={18} color={theme.textMuted} />
                 </Pressable>
               </View>
+
+              {/* Live Miniature Bento Grid Preview */}
+              <View
+                style={{
+                  padding: 8,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderColor: theme.border,
+                  backgroundColor: theme.isDark ? '#070709' : '#EFEFF4',
+                  gap: 4,
+                  marginBottom: 10,
+                }}
+              >
+                <Text style={{ fontSize: 8.5, fontWeight: '900', letterSpacing: 1, color: theme.textMuted }}>
+                  LIVE GRID PREVIEW
+                </Text>
+                {groupHomeRows(orderedHomeSections.filter((id) => !hiddenHomeSet.has(id))).map((row, rIdx) => (
+                  <View key={rIdx} style={{ flexDirection: 'row', gap: 4 }}>
+                    {row.map((cellId) => {
+                      const isHalf = (homeTileSizes[cellId] ?? '2x1') === '1x1';
+                      return (
+                        <View
+                          key={cellId}
+                          style={{
+                            flex: 1,
+                            height: 18,
+                            borderRadius: 5,
+                            borderWidth: 1,
+                            borderColor: isHalf ? theme.primary : theme.borderStrong,
+                            backgroundColor: isHalf ? theme.primarySoft : theme.surfaceAlt,
+                            justifyContent: 'center',
+                            paddingHorizontal: 6,
+                          }}
+                        >
+                          <Text
+                            numberOfLines={1}
+                            style={{ fontSize: 8, fontWeight: '800', color: isHalf ? theme.accent : theme.textSecondary }}
+                          >
+                            {isHalf ? '1×1' : '2×1'} · {HOME_SECTION_LABELS[cellId] ?? cellId}
+                          </Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+                ))}
+              </View>
+
               <ScrollView
                 showsVerticalScrollIndicator={false}
-                style={{ maxHeight: 340 }}
+                style={{ maxHeight: 300 }}
                 scrollEventThrottle={16}
                 onScroll={(e) => {
                   layoutScrollTopRef.current = e.nativeEvent.contentOffset.y <= 2;
@@ -1440,6 +1546,7 @@ export default function HomeScreen() {
                 <View style={{ gap: 6 }}>
                   {orderedHomeSections.map((id, idx) => {
                     const isHidden = hiddenHomeSet.has(id);
+                    const tileSize = homeTileSizes[id] ?? '2x1';
                     return (
                       <View
                         key={id}
@@ -1456,9 +1563,31 @@ export default function HomeScreen() {
                           opacity: isHidden ? 0.5 : 1,
                         }}
                       >
-                        <Text style={{ flex: 1, fontSize: 12, fontWeight: '700', color: theme.text }}>
+                        <Text style={{ flex: 1, fontSize: 12, fontWeight: '700', color: theme.text }} numberOfLines={1}>
                           {HOME_SECTION_LABELS[id] ?? id}
                         </Text>
+                        <Pressable
+                          onPress={() => toggleHomeTileSize(id)}
+                          hitSlop={4}
+                          style={{
+                            paddingHorizontal: 7,
+                            paddingVertical: 3,
+                            borderRadius: 6,
+                            borderWidth: 1,
+                            borderColor: tileSize === '1x1' ? theme.primary : theme.borderStrong,
+                            backgroundColor: tileSize === '1x1' ? theme.primarySoft : theme.surface,
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 9.5,
+                              fontWeight: '900',
+                              color: tileSize === '1x1' ? theme.accent : theme.textSecondary,
+                            }}
+                          >
+                            {tileSize === '1x1' ? '1×1' : '2×1'}
+                          </Text>
+                        </Pressable>
                         <Pressable onPress={() => moveHomeSection(id, -1)} disabled={idx === 0} hitSlop={6}>
                           <ArrowUp size={15} color={idx === 0 ? theme.borderStrong : theme.textSecondary} />
                         </Pressable>
@@ -1487,7 +1616,7 @@ export default function HomeScreen() {
               <Pressable
                 onPress={() => {
                   hapticTap('medium');
-                  updateSettings({ homeTileOrder: [...DEFAULT_HOME_SECTIONS], hiddenHomeTiles: [] });
+                  updateSettings({ homeTileOrder: [...DEFAULT_HOME_SECTIONS], hiddenHomeTiles: [], homeTileSizes: {} });
                 }}
                 style={{
                   marginTop: 12,

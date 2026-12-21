@@ -62,6 +62,7 @@ export default function SettingsScreen() {
   const {
     theme,
     db,
+    timer,
     nowMs,
     updateSettings,
     restoreSnapshot,
@@ -125,11 +126,11 @@ export default function SettingsScreen() {
     db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
   const isQuickActive =
     db.settings.quickBlockActive && !!db.settings.quickBlockUntil && db.settings.quickBlockUntil > nowMs;
-  const isShielded = isLockdown || isQuickActive;
+  const isShielded = isLockdown || isQuickActive || timer.isRunning;
 
   const handleSavePin = async () => {
     if (isShielded && db.settings.pinHash) {
-      Alert.alert('Shield Active', 'Partner PIN cannot be changed while Lockdown or Quick Block is active.');
+      Alert.alert('Shield Active', 'Partner PIN cannot be changed while a focus timer, Lockdown, or Quick Block is active.');
       return;
     }
     const clean = pinInput.trim();
@@ -168,7 +169,7 @@ export default function SettingsScreen() {
 
   const handleRestore = async () => {
     if (isShielded) {
-      Alert.alert('Shield Active', 'Backups cannot be restored while Lockdown or Quick Block is active.');
+      Alert.alert('Shield Active', 'Backups cannot be restored while a focus timer, Lockdown, or Quick Block is active.');
       return;
     }
     try {
@@ -184,7 +185,7 @@ export default function SettingsScreen() {
 
   const handleReset = () => {
     if (isShielded) {
-      Alert.alert('Shield Active', 'Local data cannot be reset while Lockdown or Quick Block is active.');
+      Alert.alert('Shield Active', 'Local data cannot be reset while a focus timer, Lockdown, or Quick Block is active.');
       return;
     }
     Alert.alert(
@@ -237,7 +238,7 @@ export default function SettingsScreen() {
           </Text>
           <Text style={{ color: theme.textSecondary, fontSize: 13 }}>
             {db.settings.biometricLockEnabled
-              ? 'Biometric lock is enabled for Settings.'
+              ? 'Fingerprint / Face lock is enabled for Settings.'
               : 'Parent Mode requires your Partner PIN.'}
           </Text>
           {db.settings.biometricLockEnabled && (
@@ -835,7 +836,7 @@ export default function SettingsScreen() {
                 }}
               />
               <Button
-                title="Immortal Shield Forensic Monitor"
+                title="Protection Health Monitor"
                 variant="secondary"
                 compact
                 onPress={() => {
@@ -907,7 +908,7 @@ export default function SettingsScreen() {
           <View style={styles.rowBetween}>
             <IndexLabel index="VER" label={`PEAK V${getAppVersionLabel()}`} />
             <Text style={{ fontSize: 10, fontWeight: '700', color: theme.textMuted }}>
-              OTA + RELEASES
+              LIVE + APK UPDATES
             </Text>
           </View>
           <Text style={{ fontSize: 11.5, color: theme.textSecondary, lineHeight: 16 }}>

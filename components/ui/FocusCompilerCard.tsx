@@ -21,7 +21,16 @@ const PRESET_SPECS = [
   },
 ];
 
-type InspectorTab = 'ast' | 'proofs' | 'kotlin' | 'tla';
+type InspectorTab = 'rules' | 'safety' | 'preview';
+
+const KIND_META: Record<string, { badge: string }> = {
+  schedule: { badge: 'SCHEDULE' },
+  app_limit: { badge: 'APP RULE' },
+  app_taper: { badge: 'TAPER' },
+  semantic_allow: { badge: 'STUDY FILTER' },
+  switch_loop_guard: { badge: 'SWITCH GUARD' },
+  calendar_sync: { badge: 'CALENDAR' },
+};
 
 export const FocusCompilerCard: React.FC = React.memo(function FocusCompilerCard() {
   const {
@@ -34,7 +43,8 @@ export const FocusCompilerCard: React.FC = React.memo(function FocusCompilerCard
     hapticTap,
   } = usePeak();
   const [spec, setSpec] = useState(PRESET_SPECS[0].text);
-  const [tab, setTab] = useState<InspectorTab>('ast');
+  const [tab, setTab] = useState<InspectorTab>('rules');
+  const [showTechDetails, setShowTechDetails] = useState(false);
 
   const compiled = useMemo(() => compileNaturalFocusRule(spec), [spec]);
 
@@ -109,17 +119,21 @@ export const FocusCompilerCard: React.FC = React.memo(function FocusCompilerCard
     }
 
     Alert.alert(
-      'Policy Verified & Hot-Deployed',
-      `Compiled & deployed ${applied} rule${applied === 1 ? '' : 's'} to Peak Native Engine:\n\n${compiled.actions.map((a) => `• ${a.summary}`).join('\n')}`
+      'Rules Applied',
+      `Activated ${applied} rule${applied === 1 ? '' : 's'} in Peak:\n\n${compiled.actions.map((a) => `• ${a.summary}`).join('\n')}`
     );
   };
+
+  const scheduleCount = compiled.actions.filter((a) => a.kind === 'schedule').length;
+  const appCount = compiled.actions.filter((a) => a.kind === 'app_limit' || a.kind === 'app_taper').length;
+  const allChecksPassed = compiled.proofs.every((p) => p.proved);
 
   return (
     <Card flush style={{ padding: 14, gap: 10 }}>
       <View style={styles.topRow}>
         <View style={styles.left}>
           <Cpu size={13} color={theme.primary} />
-          <IndexLabel index="AUTO" label="PLAIN-ENGLISH RULES" />
+          <IndexLabel index="SMART" label="PLAIN-ENGLISH RULE BUILDER" />
         </View>
         <View
           style={[
@@ -141,7 +155,7 @@ export const FocusCompilerCard: React.FC = React.memo(function FocusCompilerCard
               { color: compiled.ok ? theme.emerald : theme.danger },
             ]}
           >
-            {compiled.ok ? 'VERIFIED' : 'CONFLICT'}
+            {compiled.ok ? 'READY' : 'CONFLICT'}
           </Text>
         </View>
       </View>
@@ -150,7 +164,7 @@ export const FocusCompilerCard: React.FC = React.memo(function FocusCompilerCard
         value={spec}
         onChangeText={setSpec}
         multiline
-        placeholder="Describe a multi-clause focus policy in plain English..."
+        placeholder="Type what you want in plain English (e.g. Block Instagram 9am–5pm weekdays)..."
         placeholderTextColor={theme.textMuted}
         style={[
           styles.input,
@@ -190,29 +204,34 @@ export const FocusCompilerCard: React.FC = React.memo(function FocusCompilerCard
         ))}
       </View>
 
-      {/* 5-Stage Verification Pipeline Strip */}
+      {/* Human-Readable Status Strip */}
       <View style={styles.stageRow}>
-        {compiled.stages.map((st) => (
+        {[
+          { label: 'RULES', sub: `${compiled.actions.length} detected`, ok: compiled.actions.length > 0 },
+          { label: 'SCHEDULES', sub: `${scheduleCount} windows`, ok: true },
+          { label: 'APPS', sub: `${appCount} targeted`, ok: true },
+          { label: 'SAFETY', sub: allChecksPassed ? 'Verified' : 'Check', ok: allChecksPassed },
+        ].map((st) => (
           <View
-            key={st.id}
+            key={st.label}
             style={[
               styles.stagePill,
               {
-                backgroundColor: st.passed ? theme.surfaceAlt : theme.dangerSoft,
-                borderColor: st.passed ? theme.borderStrong : theme.danger,
+                backgroundColor: st.ok ? theme.surfaceAlt : theme.dangerSoft,
+                borderColor: st.ok ? theme.borderStrong : theme.danger,
               },
             ]}
           >
             <Text
               style={[
                 styles.stageLabel,
-                { color: st.passed ? theme.emerald : theme.danger },
+                { color: st.ok ? theme.emerald : theme.danger },
               ]}
             >
               {st.label}
             </Text>
             <Text style={[styles.stageSub, { color: theme.textMuted }]} numberOfLines={1}>
-              {st.summary}
+              {st.sub}
             </Text>
           </View>
         ))}
@@ -222,10 +241,9 @@ export const FocusCompilerCard: React.FC = React.memo(function FocusCompilerCard
       <View style={[styles.tabRow, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
         {(
           [
-            { id: 'ast', label: 'RULES' },
-            { id: 'proofs', label: 'CHECKS' },
-            { id: 'kotlin', label: 'CODE' },
-            { id: 'tla', label: 'SUMMARY' },
+            { id: 'rules', label: 'RULES' },
+            { id: 'safety', label: 'SAFETY CHECKS' },
+            { id: 'preview', label: 'SUMMARY' },
           ] as const
         ).map((t) => {
           const active = tab === t.id;
@@ -261,41 +279,58 @@ export const FocusCompilerCard: React.FC = React.memo(function FocusCompilerCard
           { backgroundColor: theme.isDark ? '#07070A' : '#F4F4F8', borderColor: theme.border },
         ]}
       >
-        {tab === 'ast' && (
-          <View style={{ gap: 6 }}>
+        {tab === 'rules' && (
+          <View style={{ gap: 7 }}>
             <Text style={[styles.astLbl, { color: theme.textMuted }]}>
-              DETECTED RULES ({compiled.actions.length} ACTIONS)
+              WHAT WILL BE APPLIED ({compiled.actions.length} RULE{compiled.actions.length === 1 ? '' : 'S'})
             </Text>
-            <Text style={[styles.astVal, { color: theme.primary }]} selectable>
-              {compiled.symbolicAst}
-            </Text>
-            <View style={{ gap: 3, marginTop: 2 }}>
-              {compiled.actions.map((a, idx) => (
-                <Text key={idx} style={[styles.actionLine, { color: theme.textSecondary }]}>
-                  • {a.summary}
-                </Text>
-              ))}
-            </View>
+            {compiled.actions.length === 0 ? (
+              <Text style={[styles.actionLine, { color: theme.textMuted }]}>
+                Type a rule above, like &ldquo;Block Instagram and TikTok after 10 PM&rdquo;.
+              </Text>
+            ) : (
+              compiled.actions.map((a, idx) => {
+                const meta = KIND_META[a.kind] ?? { badge: 'RULE' };
+                return (
+                  <View
+                    key={idx}
+                    style={[
+                      styles.actionCard,
+                      { backgroundColor: theme.surfaceAlt, borderColor: theme.border },
+                    ]}
+                  >
+                    <View style={[styles.actionBadge, { backgroundColor: theme.primarySoft }]}>
+                      <Text style={[styles.actionBadgeTxt, { color: theme.primary }]}>
+                        {meta.badge}
+                      </Text>
+                    </View>
+                    <Text style={[styles.actionLine, { color: theme.text, flex: 1 }]}>
+                      {a.summary}
+                    </Text>
+                  </View>
+                );
+              })
+            )}
           </View>
         )}
 
-        {tab === 'proofs' && (
-          <View style={{ gap: 6 }}>
+        {tab === 'safety' && (
+          <View style={{ gap: 7 }}>
             <Text style={[styles.astLbl, { color: theme.textMuted }]}>
-              RULE SAFETY CHECKS
+              AUTOMATIC SAFETY CHECKS
             </Text>
             {compiled.proofs.map((p) => (
               <View key={p.name} style={styles.proofRow}>
                 <ShieldCheck
-                  size={12}
+                  size={13}
                   color={p.proved ? theme.emerald : theme.danger}
                 />
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.proofName, { color: theme.text }]}>
-                    {p.name} · {p.proved ? 'PROVED' : 'FAILED'}
+                    {p.name} · {p.proved ? 'OK' : 'NEEDS FIX'}
                   </Text>
                   <Text style={[styles.proofFormula, { color: theme.textMuted }]}>
-                    {p.formula} ({p.detail})
+                    {p.detail}
                   </Text>
                 </View>
               </View>
@@ -303,20 +338,30 @@ export const FocusCompilerCard: React.FC = React.memo(function FocusCompilerCard
           </View>
         )}
 
-        {tab === 'kotlin' && (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <Text style={[styles.codeVal, { color: theme.text }]} selectable>
-              {compiled.kotlinIr}
+        {tab === 'preview' && (
+          <View style={{ gap: 8 }}>
+            <Text style={[styles.astLbl, { color: theme.textMuted }]}>
+              POLICY OVERVIEW
             </Text>
-          </ScrollView>
-        )}
-
-        {tab === 'tla' && (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <Text style={[styles.codeVal, { color: theme.text }]} selectable>
-              {compiled.tlaSpec}
+            <Text style={[styles.actionLine, { color: theme.textSecondary }]}>
+              {compiled.contradictionReport}
             </Text>
-          </ScrollView>
+            <Pressable
+              onPress={() => setShowTechDetails((v) => !v)}
+              style={{ alignSelf: 'flex-start', paddingVertical: 2 }}
+            >
+              <Text style={{ fontSize: 10, fontWeight: '800', color: theme.primary }}>
+                {showTechDetails ? 'Hide Technical Spec ▲' : 'Show Technical Spec ▼'}
+              </Text>
+            </Pressable>
+            {showTechDetails && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <Text style={[styles.codeVal, { color: theme.textMuted }]} selectable>
+                  {compiled.symbolicAst}
+                </Text>
+              </ScrollView>
+            )}
+          </View>
         )}
       </View>
 
@@ -326,7 +371,7 @@ export const FocusCompilerCard: React.FC = React.memo(function FocusCompilerCard
       >
         <Play size={13} color={theme.primaryText} fill={theme.primaryText} />
         <Text style={[styles.deployTxt, { color: theme.primaryText }]}>
-          Apply Rules Now
+          Apply {compiled.actions.length} Rule{compiled.actions.length === 1 ? '' : 's'} Now
         </Text>
       </Pressable>
     </Card>
@@ -440,9 +485,28 @@ const styles = StyleSheet.create({
     fontFamily: 'monospace',
   },
   actionLine: {
-    fontSize: 10.5,
+    fontSize: 11,
     fontWeight: '600',
-    lineHeight: 15,
+    lineHeight: 16,
+  },
+  actionCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 7,
+    borderRadius: 9,
+    borderWidth: 1,
+  },
+  actionBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  actionBadgeTxt: {
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 0.6,
   },
   proofRow: {
     flexDirection: 'row',

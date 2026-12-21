@@ -62,7 +62,7 @@ export const BlackBoxCard: React.FC = React.memo(function BlackBoxCard() {
       <View style={styles.rowBetween}>
         <View style={styles.iconRow}>
           <Radio size={14} color={theme.text} />
-          <IndexLabel index="REC" label="SESSION BLACK BOX" />
+          <IndexLabel index="REC" label="SESSION RECAP" />
         </View>
         {rec && (
           <Text style={[styles.pctText, { color: theme.text }]}>

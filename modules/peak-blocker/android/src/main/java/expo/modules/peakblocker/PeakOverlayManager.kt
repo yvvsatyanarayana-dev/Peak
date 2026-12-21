@@ -690,7 +690,10 @@ object PeakOverlayManager {
       val regretEnabled = rules.optBoolean("regretReplayEnabled", true)
       val regretsArr = blockedRule?.optJSONArray("recentRegrets")
       val usedTodayMin = (blockedRule?.optInt("usedTodaySec", 0) ?: 0) / 60
-      val launchesToday = blockedRule?.optInt("launchesToday", 0) ?: 0
+      val launchesToday = maxOf(
+        blockedRule?.optInt("launchesToday", 0) ?: 0,
+        PeakRuleEngine.getNativeLaunchesToday(context, pkg)
+      )
       val hasRegretData =
         regretEnabled &&
           blockedRule != null &&

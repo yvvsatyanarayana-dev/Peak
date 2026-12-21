@@ -25,6 +25,9 @@ import { verifyPin } from '@/utils/crypto';
 import { formatClock, formatRemainingMs, getRisingFrictionSeconds, isTimeWithinWindow, todayKey } from '@/utils/time';
 import { Radius, Spacing } from '@/constants/theme';
 
+let persistedPinFailures = 0;
+let persistedPinLockUntil = 0;
+
 export default function BlockInterventionScreen() {
   const router = useRouter();
   const { itemId } = useLocalSearchParams<{ itemId?: string }>();
@@ -108,8 +111,8 @@ export default function BlockInterventionScreen() {
   const [typedText, setTypedText] = useState('');
   const [pinInput, setPinInput] = useState('');
   const [intentionNote, setIntentionNote] = useState('');
-  const [pinFailures, setPinFailures] = useState(0);
-  const [pinLockUntil, setPinLockUntil] = useState(0);
+  const [pinFailures, setPinFailures] = useState(persistedPinFailures);
+  const [pinLockUntil, setPinLockUntil] = useState(persistedPinLockUntil);
 
   useEffect(() => {
     if (unlockMode !== 'friction') return;
@@ -132,6 +135,7 @@ export default function BlockInterventionScreen() {
 
   const boredomEnabled = db.settings.boredomDeckEnabled !== false;
   const [microDone, setMicroDone] = useState(false);
+  const [microLeft, setMicroLeft] = useState<number | null>(null);
   const microPrompt = React.useMemo(() => {
     const dueCard = unlockCards[0];
     if (dueCard) return `Review flashcard: "${dueCard.front}"`;
@@ -169,11 +173,15 @@ export default function BlockInterventionScreen() {
         return;
       }
       if (isMorningGateActive && method !== 'pin') {
-        Alert.alert('Morning Dopamine Gate', 'Complete a focus session first to unlock blocked apps today.');
+        Alert.alert('Morning Focus Gate', 'Complete a focus session first to unlock blocked apps today.');
         return;
       }
       if (isLockdownActive && method !== 'pin') {
         Alert.alert('Lockdown Active', 'Strict Lockdown is active until its timer ends.');
+        return;
+      }
+      if (db.settings.earnedOnlyAccessEnabled && method !== 'wallet' && method !== 'pin') {
+        Alert.alert('Earned-Only Mode', 'Only Focus Wallet time or Partner PIN can unlock apps while Earned-Only Mode is active.');
         return;
       }
       const finalReason = intentionNote.trim()
@@ -196,28 +204,49 @@ export default function BlockInterventionScreen() {
       if (router.canGoBack()) router.back();
       else router.replace('/(tabs)');
     },
-    [item, grantTempUnlock, unlockMinutes, selectedReason, intentionNote, logBlockEvent, router, isNightCurfewActive, isMorningGateActive, isLockdownActive, effectiveRegretLeft]
+    [item, grantTempUnlock, unlockMinutes, selectedReason, intentionNote, logBlockEvent, router, isNightCurfewActive, isMorningGateActive, isLockdownActive, effectiveRegretLeft, db.settings.earnedOnlyAccessEnabled]
   );
 
-  // Live Hold-to-Unlock ticker
+  // Real 30s Boredom Micro-Task countdown
+  useEffect(() => {
+    if (microLeft === null || microLeft <= 0) return;
+    const id = setTimeout(() => {
+      if (microLeft <= 1) {
+        setMicroLeft(null);
+        setMicroDone(true);
+        const lastMicroTx = db.walletTransactions.find(
+          (tx) => tx.reason === '30s Boredom Micro-Task reset'
+        );
+        const onCooldown = !!lastMicroTx && Date.now() - lastMicroTx.timestamp < 5 * 60 * 1000;
+        if (!onCooldown) {
+          addWalletSeconds(60, '30s Boredom Micro-Task reset');
+        }
+        hapticTap('success');
+      } else {
+        setMicroLeft(microLeft - 1);
+      }
+    }, 1000);
+    return () => clearTimeout(id);
+  }, [microLeft, db.walletTransactions, addWalletSeconds, hapticTap]);
+
+  // Live Hold-to-Unlock ticker (side-effect-free timer)
   useEffect(() => {
     if (unlockMode !== 'hold' || !holding) {
       return;
     }
-    const id = setInterval(() => {
-      setHoldElapsed((prev) => {
-        const next = Number((prev + 0.1).toFixed(1));
-        if (next >= holdTargetSec) {
-          setHolding(false);
-          hapticTap('success');
-          finishUnlock('hold');
-          return 0;
-        }
-        return next;
-      });
+    const id = setTimeout(() => {
+      const next = Number((holdElapsed + 0.1).toFixed(1));
+      if (next >= holdTargetSec) {
+        setHolding(false);
+        setHoldElapsed(0);
+        hapticTap('success');
+        finishUnlock('hold');
+      } else {
+        setHoldElapsed(next);
+      }
     }, 100);
-    return () => clearInterval(id);
-  }, [unlockMode, holding, holdTargetSec, hapticTap, finishUnlock]);
+    return () => clearTimeout(id);
+  }, [unlockMode, holding, holdElapsed, holdTargetSec, hapticTap, finishUnlock]);
 
   const handleGoBackSafe = () => {
     logBlockEvent({
@@ -240,7 +269,7 @@ export default function BlockInterventionScreen() {
       return;
     }
     if (isMorningGateActive) {
-      Alert.alert('Morning Dopamine Gate', 'Complete a focus session first before spending Focus Wallet minutes.');
+      Alert.alert('Morning Focus Gate', 'Complete a focus session first before spending Focus Wallet minutes.');
       return;
     }
     if (isLockdownActive) {
@@ -266,11 +295,15 @@ export default function BlockInterventionScreen() {
     const ok = await verifyPin(pinInput, db.settings.pinHash);
     if (!ok) {
       const nextFails = pinFailures + 1;
+      persistedPinFailures = nextFails;
       setPinFailures(nextFails);
       setPinInput('');
       hapticTap('error');
       if (nextFails >= 5) {
-        setPinLockUntil(Date.now() + 60_000);
+        const lockUntil = Date.now() + 60_000;
+        persistedPinLockUntil = lockUntil;
+        persistedPinFailures = 0;
+        setPinLockUntil(lockUntil);
         setPinFailures(0);
         Alert.alert('PIN Locked (60s)', '5 wrong attempts detected. Please wait 60 seconds.');
       } else {
@@ -278,6 +311,8 @@ export default function BlockInterventionScreen() {
       }
       return;
     }
+    persistedPinFailures = 0;
+    persistedPinLockUntil = 0;
     setPinFailures(0);
     setPinLockUntil(0);
     finishUnlock('pin');
@@ -307,7 +342,7 @@ export default function BlockInterventionScreen() {
           </Card>
 
           {regretEnabled && (recentRegrets.length > 0 || (item && (item.launchesToday > 0 || todayUsedMin > 0))) && (
-            <Card>
+            <Card style={{ marginTop: 14 }}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                 <IndexLabel index="REPLAY" label="REGRET HISTORY" />
                 <Text style={{ fontSize: 10.5, fontWeight: '900', color: effectiveRegretLeft > 0 ? theme.amber : theme.emerald }}>
@@ -334,39 +369,38 @@ export default function BlockInterventionScreen() {
             title="Go Back (Keep Streak Safe)"
             variant="emerald"
             fullWidth
+            style={{ marginTop: 14 }}
             icon={<ArrowLeft size={17} color={theme.primaryText} />}
             onPress={handleGoBackSafe}
           />
 
           {boredomEnabled && (
-            <Card>
+            <Card style={{ marginTop: 14 }}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                 <IndexLabel index="RESET" label="30S MICRO-TASK" />
                 <Text style={{ fontSize: 10.5, fontWeight: '800', color: microDone ? theme.emerald : theme.textMuted }}>
-                  {microDone ? 'DONE (+1M)' : 'IDLE-THUMB DECK'}
+                  {microDone ? 'DONE (+1M)' : 'QUICK RESET'}
                 </Text>
               </View>
               <Text style={{ fontSize: 12.5, fontWeight: '700', color: theme.text, marginTop: 8 }}>
                 {microPrompt}
               </Text>
               <Button
-                title={microDone ? 'Micro-Reset Completed' : 'Complete 30s Reset (+1m Wallet)'}
+                title={
+                  microDone
+                    ? 'Micro-Reset Completed (+1m)'
+                    : microLeft !== null
+                      ? `Breathe & Reset... ${microLeft}s`
+                      : 'Start 30s Reset (+1m Wallet)'
+                }
                 variant="secondary"
                 compact
-                disabled={microDone}
-                style={{ marginTop: 10 }}
+                disabled={microDone || microLeft !== null}
+                style={{ marginTop: 14 }}
                 onPress={() => {
-                  if (microDone) return;
-                  setMicroDone(true);
-                  const lastMicroTx = db.walletTransactions.find(
-                    (tx) => tx.reason === '30s Boredom Micro-Task reset'
-                  );
-                  const onCooldown = !!lastMicroTx && Date.now() - lastMicroTx.timestamp < 5 * 60 * 1000;
-                  if (!onCooldown) {
-                    addWalletSeconds(60, '30s Boredom Micro-Task reset');
-                  }
-                  hapticTap('success');
-                  handleGoBackSafe();
+                  if (microDone || microLeft !== null) return;
+                  hapticTap('light');
+                  setMicroLeft(30);
                 }}
               />
             </Card>
@@ -378,7 +412,7 @@ export default function BlockInterventionScreen() {
               title={`Open ${item.redirectName || 'Productive App'} Instead →`}
               variant="secondary"
               fullWidth
-              style={{ marginTop: 10 }}
+              style={{ marginTop: 14 }}
               onPress={() => {
                 hapticTap('medium');
                 const ok = PeakNative.launchApp(item.redirectPackage!);
@@ -585,7 +619,13 @@ export default function BlockInterventionScreen() {
               </Text>
             </Card>
 
-            <Card onPress={() => setUnlockMode('friction')} style={styles.optCard}>
+            <Card
+              onPress={() => {
+                if (unlockMode !== 'friction') setFrictionLeft(frictionTotal);
+                setUnlockMode('friction');
+              }}
+              style={styles.optCard}
+            >
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                 <IndexLabel index="02" label="WAIT" />
                 <Lock size={15} color={theme.text} />
@@ -622,7 +662,7 @@ export default function BlockInterventionScreen() {
               fullWidth
               icon={<KeyRound size={15} color={theme.text} />}
               onPress={() => setUnlockMode('pin')}
-              style={{ marginTop: 10 }}
+              style={{ marginTop: 14 }}
             />
           )}
 
@@ -721,10 +761,18 @@ export default function BlockInterventionScreen() {
                     </Text>
                   </Pressable>
                   <Button
-                    title={fcIdx + 1 >= unlockCards.length ? 'Got It & Unlock App' : 'Got It → Next Card'}
+                    title={
+                      !fcFlipped
+                        ? 'Tap Card Above to Reveal'
+                        : fcIdx + 1 >= unlockCards.length
+                          ? 'Got It & Unlock App'
+                          : 'Got It → Next Card'
+                    }
                     fullWidth
                     compact
+                    disabled={!fcFlipped}
                     onPress={() => {
+                      if (!fcFlipped) return;
                       reviewFlashcard(unlockCards[fcIdx].id, true);
                       if (fcIdx + 1 >= unlockCards.length) {
                         finishUnlock('flashcard');
@@ -764,7 +812,16 @@ export default function BlockInterventionScreen() {
               </Text>
               <TextInput
                 value={typedText}
-                onChangeText={setTypedText}
+                onChangeText={(next) => {
+                  if (next.length - typedText.length > 4) {
+                    Alert.alert('Typing Required', 'Please type the paragraph manually — pasting is disabled.');
+                    return;
+                  }
+                  setTypedText(next);
+                }}
+                contextMenuHidden
+                autoCorrect={false}
+                autoComplete="off"
                 multiline
                 placeholder="Start typing here..."
                 placeholderTextColor={theme.textMuted}
@@ -775,7 +832,7 @@ export default function BlockInterventionScreen() {
                 disabled={!typingMatches}
                 fullWidth
                 onPress={() => finishUnlock('typing')}
-                style={{ marginTop: 10 }}
+                style={{ marginTop: 14 }}
               />
             </Card>
           )}

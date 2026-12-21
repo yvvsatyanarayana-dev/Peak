@@ -87,6 +87,18 @@ object PeakRuleEngine {
     return prefs(context).getInt(nativeLaunchPrefKey(pkg), 0)
   }
 
+  fun getAllNativeLaunchesToday(context: Context): Map<String, Int> {
+    val prefix = "native_launches_${todayDateKey()}_"
+    val all = prefs(context).all
+    val out = HashMap<String, Int>()
+    for ((k, v) in all) {
+      if (k.startsWith(prefix) && v is Int && v > 0) {
+        out[k.removePrefix(prefix)] = v
+      }
+    }
+    return out
+  }
+
   fun recordAllowedAppLaunch(context: Context, pkg: String) {
     val clean = pkg.lowercase()
     val p = prefs(context)
@@ -637,7 +649,7 @@ object PeakRuleEngine {
       if (item.optBoolean("isEnabled", true)) {
       if (quickBlockUntil > now) {
         val mMin = maxOf(item.optInt("usedTodaySec", 0).toLong(), getLiveUsageTodaySec(context, packageName)) / 60L
-        val mLaunches = item.optInt("launchesToday", 0)
+        val mLaunches = maxOf(item.optInt("launchesToday", 0), getNativeLaunchesToday(context, packageName))
         val qReason = if (mMin > 0L || mLaunches > 0) {
           "Quick Block active · ${mLaunches}× opened · ${mMin}m today"
         } else {
@@ -735,7 +747,8 @@ object PeakRuleEngine {
         if (sameDay) item.optInt("launchesToday", 0) else 0,
         getNativeLaunchesToday(context, packageName)
       )
-      if (launchLimit > 0 && launchesToday >= launchLimit) {
+      val cleanPkg = packageName.lowercase()
+      if (launchLimit > 0 && (launchesToday > launchLimit || (launchesToday == launchLimit && activeSessionPkg != cleanPkg))) {
         return RuleEvaluation(
           true,
           "Daily launch limit ($launchLimit) reached · Resets at midnight",
@@ -748,7 +761,6 @@ object PeakRuleEngine {
 
       val sessionCapMin = item.optInt("sessionCapMin", 0)
       if (sessionCapMin > 0) {
-        val cleanPkg = packageName.lowercase()
         normalizeActiveSessionWindow(cleanPkg, now)
         val cooldownEnd = sessionCapCooldownUntil[cleanPkg] ?: 0L
         if (cooldownEnd > now) {
@@ -822,7 +834,7 @@ object PeakRuleEngine {
       if (dailyLimitMin == 0) {
         val mirrorSec = maxOf(item.optInt("usedTodaySec", 0).toLong(), getLiveUsageTodaySec(context, packageName))
         val mirrorMin = mirrorSec / 60L
-        val launches = item.optInt("launchesToday", 0)
+        val launches = maxOf(item.optInt("launchesToday", 0), getNativeLaunchesToday(context, packageName))
         val mirrorMsg = if (mirrorMin > 0L || launches > 0) {
           "Blocked by your Peak rule · ${launches}× opened · ${mirrorMin}m today"
         } else {
@@ -871,11 +883,15 @@ object PeakRuleEngine {
       .removePrefix("http://")
       .removePrefix("www.")
     val now = System.currentTimeMillis()
-    val nightCurfew = isNightCurfewActiveNow(context)
+    val rules = getRulesJson(context)
+    val hardShield =
+      isNightCurfewActiveNow(context) ||
+        isQuickBlockActive(context) ||
+        (rules.optBoolean("lockdownActive", false) && rules.optLong("lockdownUntil", 0L) > now)
 
     for (rule in webRules) {
       val tempUntil = rule.item.optLong("tempUnlockUntil", 0L)
-      if (!nightCurfew && tempUntil > now) continue
+      if (!hardShield && tempUntil > now) continue
 
       val matched = when (rule.type) {
         "url_path" -> normalized.startsWith(rule.cleanLower) || normalized.contains(rule.cleanLower)

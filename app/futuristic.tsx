@@ -95,9 +95,6 @@ export default function FuturisticLabScreen() {
     incrementScrollEvents,
     startTwoMinuteFocus,
     startFocusSession,
-    pauseFocusSession,
-    resumeFocusSession,
-    completeFocusSession,
     hapticTap,
   } = usePeak();
   const stats = useFocusStats();
@@ -1602,19 +1599,22 @@ export default function FuturisticLabScreen() {
                 onPress={() => startFocusSession({ label: currentTask?.title ?? 'Desk Focus', mode: 'pomodoro', focusMin: 25, breakMin: 5, cyclesTarget: 4 })}
               />
             ) : (
-              <>
-                <Button
-                  title={timer.isPaused ? 'Resume' : 'Pause'}
-                  variant="secondary"
-                  style={{ flex: 1 }}
-                  onPress={timer.isPaused ? resumeFocusSession : pauseFocusSession}
-                />
-                <Button
-                  title="Finish"
-                  style={{ flex: 1 }}
-                  onPress={completeFocusSession}
-                />
-              </>
+              <View
+                style={{
+                  flex: 1,
+                  height: 46,
+                  borderRadius: Radius.lg,
+                  borderWidth: 1,
+                  borderColor: theme.border,
+                  backgroundColor: theme.surfaceAlt,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Text style={{ color: theme.textSecondary, fontSize: 13, fontWeight: '700' }}>
+                  Timer Locked · Runs Until Complete
+                </Text>
+              </View>
             )}
           </View>
         </SafeAreaView>

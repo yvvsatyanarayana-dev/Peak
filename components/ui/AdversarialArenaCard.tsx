@@ -136,10 +136,10 @@ export const AdversarialArenaCard: React.FC = React.memo(function AdversarialAre
           <View style={styles.lureBtns}>
             <Pressable
               onPress={() => handleRespond(true)}
-              style={[styles.respBtn, { backgroundColor: theme.emerald }]}
+              style={[styles.respBtn, { backgroundColor: theme.primary }]}
             >
-              <ShieldCheck size={13} color="#FFFFFF" />
-              <Text style={styles.respTxt}>RESIST (+1)</Text>
+              <ShieldCheck size={13} color={theme.primaryText} />
+              <Text style={[styles.respTxt, { color: theme.primaryText }]}>RESIST (+1)</Text>
             </Pressable>
             <Pressable
               onPress={() => handleRespond(false)}

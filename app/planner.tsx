@@ -39,6 +39,8 @@ import { WeekTimetableGrid } from '@/components/ui/WeekTimetableGrid';
 import { CircadianChronosphere } from '@/components/ui/CircadianChronosphere';
 import { SectionHeader } from '@/components/ui/ToggleRow';
 import { IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
+import { NightCurfewCard } from '@/components/ui/NightCurfewCard';
+import { BentoSwimlaneRibbon } from '@/components/ui/BentoSwimlaneRibbon';
 import {
   AutomationSoundPreset,
   PlannerArea,
@@ -684,6 +686,12 @@ export default function PlannerScreen() {
                 </Card>
               );
             })()}
+
+            {/* 24-Hour Bento Day Swimlane */}
+            <BentoSwimlaneRibbon />
+
+            {/* Student Night Curfew Schedule */}
+            <NightCurfewCard showToggle index="CURFEW" />
 
             {/* Feature #7: 1-Tap Routine Presets (Normal vs Exam Week) */}
             <Card>

@@ -37,6 +37,7 @@ import { BentoSegmentedTabs } from '@/components/ui/BentoSegmentedTabs';
 import { SwipeSheet } from '@/components/ui/SwipeSheet';
 import { MotionView } from '@/components/ui/MotionView';
 import { GlassAmbientBackdrop, IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
+import { NightCurfewCard } from '@/components/ui/NightCurfewCard';
 import { ProgressRing } from '@/components/ui/ProgressRing';
 import { ANDROID_APP_CATALOG } from '@/constants/catalog';
 import { PeakNative, InstalledAppInfo } from '@/modules/peak-blocker/src';
@@ -297,25 +298,26 @@ export default function BlockScreen() {
     }
     if (activeTtTitle) return `Timetable block "${activeTtTitle}" is active`;
     if (env.activeScheduleId) return 'A scheduled block is active';
+    const minuteDt = new Date(nowMinBucket * 60_000);
     if (
       db.settings.nightCurfewEnabled &&
-      isTimeWithinWindow(db.settings.nightCurfewStart ?? '23:00', db.settings.nightCurfewEnd ?? '07:00', new Date(nowMs))
+      isTimeWithinWindow(db.settings.nightCurfewStart ?? '23:00', db.settings.nightCurfewEnd ?? '07:00', minuteDt)
     ) {
       return 'Strict Night Curfew is active';
     }
-    const todayStr = todayKey(new Date(nowMs));
+    const todayStr = todayKey(minuteDt);
     const clearedToday = db.sessions.some(
       (s) => s.completed && todayKey(new Date(s.startTime)) === todayStr
     );
     if (db.settings.morningDopamineGateEnabled && !clearedToday) {
-      return 'Morning Dopamine Gate is active';
+      return 'Morning Focus Gate is active';
     }
     if (db.settings.earnedOnlyAccessEnabled) {
       return 'Earned-Only Mode is active';
     }
     if (
       db.settings.windDownEnabled &&
-      isTimeWithinWindow(db.settings.windDownStart ?? '22:00', '06:00', new Date(nowMs))
+      isTimeWithinWindow(db.settings.windDownStart ?? '22:00', '06:00', minuteDt)
     ) {
       return 'Bedtime Wind-Down is active';
     }
@@ -940,6 +942,8 @@ export default function BlockScreen() {
                 </View>
               ))}
             </View>
+
+            {db.settings.nightCurfewEnabled && <NightCurfewCard />}
 
             <SectionHeader title="Configured Apps" actionLabel="+ Add App" onAction={() => setAddModalOpen(true)} />
 

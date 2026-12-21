@@ -15,6 +15,7 @@ import {
   ArrowUpRight,
   ChevronDown,
   ChevronUp,
+  Lock,
   Pause,
   Play,
   Plus,
@@ -53,6 +54,7 @@ export const LiveMiniTimerBar: React.FC<LiveMiniTimerBarProps> = React.memo(
       theme,
       db,
       timer,
+      isTimerLocked,
       soundPreset,
       setSoundPreset,
       pauseFocusSession,
@@ -141,22 +143,28 @@ export const LiveMiniTimerBar: React.FC<LiveMiniTimerBarProps> = React.memo(
             >
               <ChevronUp size={13} color={theme.textSecondary} />
             </Pressable>
-            <Pressable
-              onPress={(e) => {
-                e.stopPropagation();
-                hapticTap('light');
-                if (timer.isPaused) resumeFocusSession();
-                else pauseFocusSession();
-              }}
-              hitSlop={8}
-              style={[styles.ctrlBtn, { backgroundColor: theme.primary }]}
-            >
-              {timer.isPaused ? (
-                <Play size={11} color={theme.primaryText} fill={theme.primaryText} />
-              ) : (
-                <Pause size={11} color={theme.primaryText} fill={theme.primaryText} />
-              )}
-            </Pressable>
+            {isTimerLocked ? (
+              <View style={[styles.ctrlBtn, { backgroundColor: theme.surfaceAlt }]}>
+                <Lock size={11} color={theme.primary} />
+              </View>
+            ) : (
+              <Pressable
+                onPress={(e) => {
+                  e.stopPropagation();
+                  hapticTap('light');
+                  if (timer.isPaused) resumeFocusSession();
+                  else pauseFocusSession();
+                }}
+                hitSlop={8}
+                style={[styles.ctrlBtn, { backgroundColor: theme.primary }]}
+              >
+                {timer.isPaused ? (
+                  <Play size={11} color={theme.primaryText} fill={theme.primaryText} />
+                ) : (
+                  <Pause size={11} color={theme.primaryText} fill={theme.primaryText} />
+                )}
+              </Pressable>
+            )}
           </Pressable>
         ) : (
           <View
@@ -215,23 +223,37 @@ export const LiveMiniTimerBar: React.FC<LiveMiniTimerBarProps> = React.memo(
 
             {/* Action Pills */}
             <View style={styles.actionRow}>
-              <Pressable
-                onPress={() => {
-                  hapticTap('light');
-                  if (timer.isPaused) resumeFocusSession();
-                  else pauseFocusSession();
-                }}
-                style={[styles.actionBtnPrimary, { backgroundColor: theme.primary }]}
-              >
-                {timer.isPaused ? (
-                  <Play size={13} color={theme.primaryText} fill={theme.primaryText} />
-                ) : (
-                  <Pause size={13} color={theme.primaryText} fill={theme.primaryText} />
-                )}
-                <Text style={[styles.actionBtnPrimaryTxt, { color: theme.primaryText }]}>
-                  {timer.isPaused ? 'Resume' : 'Pause'}
-                </Text>
-              </Pressable>
+              {isTimerLocked ? (
+                <View
+                  style={[
+                    styles.actionBtnPrimary,
+                    { backgroundColor: theme.surfaceAlt, borderWidth: 1, borderColor: theme.border },
+                  ]}
+                >
+                  <Lock size={13} color={theme.primary} />
+                  <Text style={[styles.actionBtnPrimaryTxt, { color: theme.textSecondary }]}>
+                    {timer.timetableEndMs ? 'Timetable Lock' : 'Locked'}
+                  </Text>
+                </View>
+              ) : (
+                <Pressable
+                  onPress={() => {
+                    hapticTap('light');
+                    if (timer.isPaused) resumeFocusSession();
+                    else pauseFocusSession();
+                  }}
+                  style={[styles.actionBtnPrimary, { backgroundColor: theme.primary }]}
+                >
+                  {timer.isPaused ? (
+                    <Play size={13} color={theme.primaryText} fill={theme.primaryText} />
+                  ) : (
+                    <Pause size={13} color={theme.primaryText} fill={theme.primaryText} />
+                  )}
+                  <Text style={[styles.actionBtnPrimaryTxt, { color: theme.primaryText }]}>
+                    {timer.isPaused ? 'Resume' : 'Pause'}
+                  </Text>
+                </Pressable>
+              )}
 
               <Pressable
                 onPress={() => extendFocusSession(5)}
