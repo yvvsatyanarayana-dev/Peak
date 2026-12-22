@@ -7,6 +7,8 @@ import { PeakProvider, usePeak } from '@/context/PeakContext';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { SessionCelebrationBanner } from '@/components/ui/SessionCelebrationBanner';
 import { PeakDialogHost } from '@/components/ui/PeakDialogHost';
+import { BentoDock } from '@/components/ui/BentoDock';
+import { LiveMiniTimerBar } from '@/components/ui/LiveMiniTimerBar';
 import { installThemedAlertOverride } from '@/utils/peakAlert';
 
 installThemedAlertOverride();
@@ -37,6 +39,13 @@ const RootNavigator: React.FC = () => {
     );
   }
 
+  const showFloatingDock =
+    !!segments[0] &&
+    segments[0] !== '(tabs)' &&
+    segments[0] !== 'onboarding' &&
+    segments[0] !== 'block-screen' &&
+    segments[0] !== 'unlock-challenge';
+
   return (
     <>
       <StatusBar style={theme.isDark ? 'light' : 'dark'} />
@@ -60,6 +69,12 @@ const RootNavigator: React.FC = () => {
         <Stack.Screen name="guide" options={{ presentation: 'modal' }} />
         <Stack.Screen name="settings" options={{ presentation: 'modal' }} />
       </Stack>
+      {showFloatingDock && (
+        <>
+          <LiveMiniTimerBar visible />
+          <BentoDock />
+        </>
+      )}
       {celebration && <SessionCelebrationBanner />}
       <PeakDialogHost />
     </>

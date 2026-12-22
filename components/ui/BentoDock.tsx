@@ -29,11 +29,19 @@ interface BentoTabRoute {
 }
 
 interface BentoDockProps {
-  state: {
+  state?: {
     index: number;
     routes: BentoTabRoute[];
   };
 }
+
+const DEFAULT_ROUTES: BentoTabRoute[] = [
+  { key: 'index', name: 'index' },
+  { key: 'block', name: 'block' },
+  { key: 'focus', name: 'focus' },
+  { key: 'rules', name: 'rules' },
+  { key: 'stats', name: 'stats' },
+];
 
 const TAB_META: Record<
   string,
@@ -69,19 +77,21 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
   const [navWidth, setNavWidth] = useState(0);
   const [pillX] = useState(() => new Animated.Value(0));
 
-  const count = Math.max(1, state.routes.length);
+  const routes = state?.routes ?? DEFAULT_ROUTES;
+  const activeIndex = state?.index ?? -1;
+  const count = Math.max(1, routes.length);
   const slotWidth = navWidth > 0 ? (navWidth - NAV_PAD * 2) / count : 0;
 
   useEffect(() => {
-    if (slotWidth <= 0) return;
+    if (slotWidth <= 0 || activeIndex < 0) return;
     Animated.spring(pillX, {
-      toValue: state.index * slotWidth,
+      toValue: activeIndex * slotWidth,
       stiffness: 380,
       damping: 29,
       mass: 0.65,
       useNativeDriver: Platform.OS !== 'web',
     }).start();
-  }, [state.index, slotWidth, pillX]);
+  }, [activeIndex, slotWidth, pillX]);
 
   const handleNavLayout = (e: LayoutChangeEvent) => {
     const w = e.nativeEvent.layout.width;
@@ -346,7 +356,7 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
             pointerEvents="none"
             style={[styles.topRim, { backgroundColor: topHighlight }]}
           />
-          {slotWidth > 0 && (
+          {slotWidth > 0 && activeIndex >= 0 && (
             <Animated.View
               pointerEvents="none"
               style={[
@@ -360,10 +370,10 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
             />
           )}
 
-          {state.routes.map((route, idx) => {
+          {routes.map((route, idx) => {
             const meta = TAB_META[route.name] ?? TAB_META.index;
             const { Icon, label, href } = meta;
-            const focused = state.index === idx;
+            const focused = activeIndex === idx;
 
             return (
               <Pressable
@@ -372,7 +382,7 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
                 onPress={() => {
                   if (quickWheelOpen) setQuickWheelOpen(false);
                   if (!focused) {
-                    router.replace(href);
+                    router.navigate(href);
                     hapticTap('light');
                   }
                 }}

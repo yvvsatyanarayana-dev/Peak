@@ -1391,25 +1391,52 @@ export default function PlannerScreen() {
                         <Circle size={18} color={theme.textMuted} />
                       )}
                     </Pressable>
-                    <View style={{ flex: 1 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        <Text
-                          style={[
-                            styles.itemTitle,
-                            {
-                              color: isDoneToday ? theme.textMuted : theme.text,
-                              textDecorationLine: isDoneToday ? 'line-through' : 'none',
-                            },
-                          ]}
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      {isActiveNow && (
+                        <View
+                          style={{
+                            alignSelf: 'flex-start',
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 4,
+                            paddingHorizontal: 6,
+                            paddingVertical: 2,
+                            borderRadius: 6,
+                            backgroundColor: theme.emeraldSoft,
+                            marginBottom: 3,
+                          }}
                         >
-                          {b.title}
-                        </Text>
-                        {isActiveNow && (
-                          <Text style={{ fontSize: 9, fontWeight: '900', color: theme.emerald }}>
-                            LIVE
+                          <View
+                            style={{
+                              width: 5,
+                              height: 5,
+                              borderRadius: 2.5,
+                              backgroundColor: theme.emerald,
+                            }}
+                          />
+                          <Text
+                            style={{
+                              fontSize: 8.5,
+                              fontWeight: '900',
+                              letterSpacing: 0.6,
+                              color: theme.emerald,
+                            }}
+                          >
+                            LIVE NOW
                           </Text>
-                        )}
-                      </View>
+                        </View>
+                      )}
+                      <Text
+                        style={[
+                          styles.itemTitle,
+                          {
+                            color: isDoneToday ? theme.textMuted : theme.text,
+                            textDecorationLine: isDoneToday ? 'line-through' : 'none',
+                          },
+                        ]}
+                      >
+                        {b.title}
+                      </Text>
                       <Text style={[styles.metaTxt, { color: theme.textMuted }]}>
                         {fmt12h(b.startTime)} – {fmt12h(b.endTime)} · {b.category.toUpperCase()}
                         {b.autoBlock ? ' · SHIELD' : ''}
@@ -2471,7 +2498,7 @@ export default function PlannerScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  scroll: { paddingHorizontal: Spacing.lg, paddingTop: Spacing.sm },
+  scroll: { paddingHorizontal: Spacing.lg, paddingTop: Spacing.sm, paddingBottom: 120 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: Spacing.md },
   headerIcon: { width: 38, height: 38, borderRadius: 11, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 19, fontWeight: '900', letterSpacing: 2 },

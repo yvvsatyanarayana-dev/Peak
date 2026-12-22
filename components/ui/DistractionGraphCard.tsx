@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Line, Text as SvgText } from 'react-native-svg';
 import { usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
@@ -134,10 +134,6 @@ export const DistractionGraphCard: React.FC = React.memo(function DistractionGra
                       fill={isSel ? theme.primary : theme.surfaceAlt}
                       stroke={isSel ? theme.primary : theme.text}
                       strokeWidth={isSel ? 2 : 1.2}
-                      onPress={() => {
-                        hapticTap('light');
-                        setSelectedNodeId((prev) => (prev === node.id ? null : node.id));
-                      }}
                     />
                     <SvgText
                       x={node.x}
@@ -163,6 +159,24 @@ export const DistractionGraphCard: React.FC = React.memo(function DistractionGra
                 );
               })}
             </Svg>
+            {positioned.map((node) => (
+              <Pressable
+                key={`hit_${node.id}`}
+                accessibilityLabel={`Select ${node.label}`}
+                onPress={() => {
+                  hapticTap('light');
+                  setSelectedNodeId((prev) => (prev === node.id ? null : node.id));
+                }}
+                style={{
+                  position: 'absolute',
+                  left: node.x - node.r - 4,
+                  top: node.y - node.r - 4,
+                  width: (node.r + 4) * 2,
+                  height: (node.r + 4) * 2,
+                  borderRadius: node.r + 4,
+                }}
+              />
+            ))}
           </View>
 
           {selectedNodeId && (() => {

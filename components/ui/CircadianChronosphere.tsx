@@ -176,11 +176,6 @@ export const CircadianChronosphere: React.FC<CircadianChronosphereProps> = React
                   strokeWidth={selected ? 15 : 11}
                   strokeLinecap="butt"
                   fill="none"
-                  onPress={() => {
-                    hapticTap('light');
-                    setPickedId((prev) => (prev === b.id ? null : b.id));
-                    onSelectBlock?.(b);
-                  }}
                 />
               );
             })}
@@ -237,6 +232,34 @@ export const CircadianChronosphere: React.FC<CircadianChronosphereProps> = React
               strokeWidth={1.5}
             />
           </Svg>
+
+          {/* Web-safe touch hit targets along each block arc */}
+          {dayBlocks.map((b) => {
+            const sM = parseHHMM(b.startTime);
+            const eM = parseHHMM(b.endTime);
+            const effEnd = eM > sM ? eM : 1440;
+            const midDeg = (((sM + effEnd) / 2) / 1440) * 360;
+            const pt = polarToXY(CX, CY, R_RING, midDeg);
+            return (
+              <Pressable
+                key={`hit_${b.id}`}
+                accessibilityLabel={`Inspect ${b.title}`}
+                onPress={() => {
+                  hapticTap('light');
+                  setPickedId((prev) => (prev === b.id ? null : b.id));
+                  onSelectBlock?.(b);
+                }}
+                style={{
+                  position: 'absolute',
+                  left: pt.x - 14,
+                  top: pt.y - 14,
+                  width: 28,
+                  height: 28,
+                  borderRadius: 14,
+                }}
+              />
+            );
+          })}
 
           {/* Center Readout */}
           <View pointerEvents="none" style={styles.centerOverlay}>

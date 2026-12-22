@@ -230,9 +230,12 @@ export const LiveMiniTimerBar: React.FC<LiveMiniTimerBarProps> = React.memo(
                     { backgroundColor: theme.surfaceAlt, borderWidth: 1, borderColor: theme.border },
                   ]}
                 >
-                  <Lock size={13} color={theme.primary} />
-                  <Text style={[styles.actionBtnPrimaryTxt, { color: theme.textSecondary }]}>
-                    {timer.timetableEndMs ? 'Timetable Lock' : 'Locked'}
+                  <Lock size={12} color={theme.primary} />
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.actionBtnPrimaryTxt, { color: theme.textSecondary }]}
+                  >
+                    Locked
                   </Text>
                 </View>
               ) : (
@@ -454,16 +457,17 @@ const styles = StyleSheet.create({
     gap: 7,
   },
   actionBtnPrimary: {
-    flex: 1.2,
+    flex: 1.25,
     height: 34,
     borderRadius: 11,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 8,
     gap: 5,
   },
   actionBtnPrimaryTxt: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '800',
   },
   actionBtn: {

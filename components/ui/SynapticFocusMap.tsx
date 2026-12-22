@@ -216,10 +216,6 @@ export const SynapticFocusMap: React.FC = React.memo(function SynapticFocusMap()
                   fill={theme.surface}
                   stroke={nodeCol}
                   strokeWidth={1.8}
-                  onPress={() => {
-                    hapticTap('light');
-                    setSelectedCluster(n.item.category?.toLowerCase() === 'social' ? 'social' : 'short');
-                  }}
                 />
                 <SvgText
                   x={n.x}
@@ -259,6 +255,24 @@ export const SynapticFocusMap: React.FC = React.memo(function SynapticFocusMap()
             {timer.isRunning ? 'LIVE' : 'PEAK'}
           </SvgText>
         </Svg>
+        {nodes.map((n) => (
+          <Pressable
+            key={`hit_${n.item.id}`}
+            accessibilityLabel={`Inspect ${n.item.name}`}
+            onPress={() => {
+              hapticTap('light');
+              setSelectedCluster(n.item.category?.toLowerCase() === 'social' ? 'social' : 'short');
+            }}
+            style={{
+              position: 'absolute',
+              left: `${((n.x - n.r - 4) / W) * 100}%`,
+              top: n.y - n.r - 4,
+              width: (n.r + 4) * 2,
+              height: (n.r + 4) * 2,
+              borderRadius: n.r + 4,
+            }}
+          />
+        ))}
       </View>
 
       {/* Cluster Inspector & Surgical Actions */}

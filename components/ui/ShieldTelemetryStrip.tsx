@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Lock, Shield, ShieldCheck } from 'lucide-react-native';
 import { usePeak } from '@/context/PeakContext';
@@ -12,18 +12,42 @@ export const ShieldTelemetryStrip: React.FC = React.memo(function ShieldTelemetr
     db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
   const isQuick =
     db.settings.quickBlockActive && !!db.settings.quickBlockUntil && db.settings.quickBlockUntil > nowMs;
-  const isCurfew =
-    !!db.settings.nightCurfewEnabled &&
-    isTimeWithinWindow(db.settings.nightCurfewStart ?? '23:00', db.settings.nightCurfewEnd ?? '07:00', new Date(nowMs));
-  const todayStr = todayKey(new Date(nowMs));
-  const morningCleared = db.sessions.some(
-    (s) => s.completed && todayKey(new Date(s.startTime)) === todayStr
-  );
+  const nowMinBucket = Math.floor(nowMs / 60_000);
+  const { isCurfew, morningCleared } = useMemo(() => {
+    const dt = new Date(nowMinBucket * 60_000);
+    const todayStr = todayKey(dt);
+    const dow = dt.getDay();
+    const nowMin = dt.getHours() * 60 + dt.getMinutes();
+    const curfew =
+      !!db.settings.nightCurfewEnabled &&
+      isTimeWithinWindow(db.settings.nightCurfewStart ?? '23:00', db.settings.nightCurfewEnd ?? '07:00', dt);
+    const cleared =
+      db.sessions.some((s) => s.completed && todayKey(new Date(s.startTime)) === todayStr) ||
+      db.timetableBlocks.some((b) => {
+        if ((!b.autoBlock && !b.autoPomodoro) || b.day !== dow) return false;
+        const [sh, sm] = b.startTime.split(':').map(Number);
+        const [eh, em] = b.endTime.split(':').map(Number);
+        const sMin = (sh || 0) * 60 + (sm || 0);
+        const eMin = (eh || 0) * 60 + (em || 0);
+        return sMin < eMin && eMin <= nowMin;
+      });
+    return { isCurfew: curfew, morningCleared: cleared };
+  }, [
+    nowMinBucket,
+    db.settings.nightCurfewEnabled,
+    db.settings.nightCurfewStart,
+    db.settings.nightCurfewEnd,
+    db.sessions,
+    db.timetableBlocks,
+  ]);
   const isMorningGate = !!db.settings.morningDopamineGateEnabled && !morningCleared;
   const isFocus = timer.isRunning && timer.phase === 'focus';
 
   const armed = isLockdown || isQuick || isCurfew || isMorningGate || isFocus;
-  const enabledRules = db.blockedItems.filter((i) => i.isEnabled && !i.isWhitelisted).length;
+  const enabledRules = useMemo(
+    () => db.blockedItems.filter((i) => i.isEnabled && !i.isWhitelisted).length,
+    [db.blockedItems]
+  );
 
   const statusText = isLockdown
     ? `LOCKDOWN · ${formatRemainingMs(db.settings.lockdownUntil, nowMs)}`

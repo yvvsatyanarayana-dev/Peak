@@ -17,10 +17,11 @@ interface WeekTimetableGridProps {
 type GridFilter = 'all' | 'shielded' | 'free';
 
 const DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
-const HOUR_PX = 42;
-const COL_W = 104;
-const COL_GAP = 5;
-const GUTTER_W = 44;
+const HOUR_PX = 56;
+const COL_W = 108;
+const COL_GAP = 6;
+const GUTTER_W = 46;
+const HEADER_H = 38;
 
 function formatHourAxis(h: number): string {
   if (h === 0 || h === 24) return '12 AM';
@@ -43,7 +44,7 @@ export const WeekTimetableGrid: React.FC<WeekTimetableGridProps> = React.memo(
     const [filter, setFilter] = useState<GridFilter>('all');
 
     useEffect(() => {
-      const targetX = Math.max(0, todayDay * (COL_W + COL_GAP) - COL_W * 0.4);
+      const targetX = Math.max(0, todayDay * (COL_W + COL_GAP) - COL_W * 0.35);
       const t = setTimeout(() => {
         scrollRef.current?.scrollTo({ x: targetX, animated: false });
       }, 60);
@@ -75,10 +76,10 @@ export const WeekTimetableGrid: React.FC<WeekTimetableGridProps> = React.memo(
         if (b.autoBlock || b.autoPomodoro) shielded += 1;
         const sM = parseHHMM(b.startTime);
         const eM = parseHHMM(b.endTime);
-        const dur = eM > sM ? eM - sM : 60;
+        const dur = eM > sM ? eM - sM : eM + 1440 - sM;
         minsPerDay[b.day] += dur;
         const sH = Math.floor(sM / 60);
-        const eH = Math.ceil((eM > sM ? eM : sM + 60) / 60);
+        const eH = eM > sM ? Math.ceil(eM / 60) : 23;
         if (sH < minH) minH = sH;
         if (eH > maxH) maxH = Math.min(24, eH);
       }
@@ -88,10 +89,12 @@ export const WeekTimetableGrid: React.FC<WeekTimetableGridProps> = React.memo(
         const list = grouped[d].sort((a, b) => parseHHMM(a.startTime) - parseHHMM(b.startTime));
         for (let i = 0; i < list.length; i++) {
           const s1 = parseHHMM(list[i].startTime);
-          const e1 = parseHHMM(list[i].endTime);
+          const rawE1 = parseHHMM(list[i].endTime);
+          const e1 = rawE1 > s1 ? rawE1 : 1440;
           for (let j = i + 1; j < list.length; j++) {
             const s2 = parseHHMM(list[j].startTime);
-            const e2 = parseHHMM(list[j].endTime);
+            const rawE2 = parseHHMM(list[j].endTime);
+            const e2 = rawE2 > s2 ? rawE2 : 1440;
             if (s1 < e2 && s2 < e1) conflicts += 1;
           }
         }
@@ -113,12 +116,56 @@ export const WeekTimetableGrid: React.FC<WeekTimetableGridProps> = React.memo(
     const nowOffsetPx = ((nowMin - startHour * 60) / 60) * HOUR_PX;
     const showNowLine = nowOffsetPx >= 0 && nowOffsetPx <= gridHeight;
 
+    const dayLayouts = useMemo(() => {
+      return byDay.map((dayBlocks) => {
+        const dayList = dayBlocks.map((b) => {
+          const sM = parseHHMM(b.startTime);
+          const eM = parseHHMM(b.endTime);
+          const effectiveEnd = eM > sM ? eM : endHour * 60;
+          const actualDurationMin = eM > sM ? eM - sM : eM + 1440 - sM;
+          return { b, sM, effectiveEnd, actualDurationMin };
+        });
+        return dayList.map(({ b, sM, effectiveEnd, actualDurationMin }, idx) => {
+          const overlapping = dayList.filter(
+            (other) => other.sM < effectiveEnd && sM < other.effectiveEnd
+          );
+          const hasConflict = overlapping.length > 1;
+          const laneCount = Math.max(1, overlapping.length);
+          const laneIdx = Math.max(
+            0,
+            overlapping.findIndex((o) => o.b.id === b.id)
+          );
+          const lanePct = 100 / laneCount;
+          const top = Math.max(0, ((sM - startHour * 60) / 60) * HOUR_PX);
+          const rawHeight = ((effectiveEnd - sM) / 60) * HOUR_PX - 2;
+          const nextItem = !hasConflict ? dayList[idx + 1] : undefined;
+          const maxGapHeight = nextItem
+            ? Math.max(13, ((nextItem.sM - startHour * 60) / 60) * HOUR_PX - top - 2)
+            : gridHeight - top;
+          const height = Math.max(13, Math.min(rawHeight, maxGapHeight));
+          const compact = height < 26;
+          return {
+            b,
+            sM,
+            effectiveEnd,
+            actualDurationMin,
+            hasConflict,
+            laneIdx,
+            lanePct,
+            top,
+            height,
+            compact,
+          };
+        });
+      });
+    }, [byDay, startHour, endHour, gridHeight]);
+
     const getCatStyle = (cat: PlannerBlockCategory, autoBlock: boolean, isLive: boolean) => {
       if (!autoBlock) {
         return {
           bg: theme.surfaceAlt,
-          border: isLive ? theme.primary : theme.border,
-          accent: theme.textMuted,
+          border: isLive ? theme.danger : theme.border,
+          accent: isLive ? theme.danger : theme.textMuted,
           fg: theme.textSecondary,
         };
       }
@@ -126,11 +173,11 @@ export const WeekTimetableGrid: React.FC<WeekTimetableGridProps> = React.memo(
         case 'study':
           return { bg: theme.primarySoft, border: theme.primary, accent: theme.primary, fg: theme.text };
         case 'lab':
-          return { bg: theme.emeraldSoft, border: theme.emerald, accent: theme.emerald, fg: theme.emerald };
+          return { bg: theme.emeraldSoft, border: theme.emerald, accent: theme.emerald, fg: theme.text };
         case 'class':
-          return { bg: theme.cyanSoft, border: theme.cyan, accent: theme.cyan, fg: theme.cyan };
+          return { bg: theme.cyanSoft, border: theme.cyan, accent: theme.cyan, fg: theme.text };
         case 'work':
-          return { bg: theme.amberSoft, border: theme.amber, accent: theme.amber, fg: theme.amber };
+          return { bg: theme.amberSoft, border: theme.amber, accent: theme.amber, fg: theme.text };
         default:
           return { bg: theme.surfaceAlt, border: theme.borderStrong, accent: theme.text, fg: theme.text };
       }
@@ -175,10 +222,7 @@ export const WeekTimetableGrid: React.FC<WeekTimetableGridProps> = React.memo(
                     hapticTap('light');
                     setFilter(opt.id);
                   }}
-                  style={[
-                    styles.filterBtn,
-                    active ? { backgroundColor: theme.primary } : null,
-                  ]}
+                  style={[styles.filterBtn, active ? { backgroundColor: theme.primary } : null]}
                 >
                   <Text
                     style={[
@@ -196,8 +240,8 @@ export const WeekTimetableGrid: React.FC<WeekTimetableGridProps> = React.memo(
 
         {/* Scrollable 7-Day Grid with Sticky Hour Axis */}
         <View style={{ flexDirection: 'row' }}>
-          {/* Sticky Left Time Axis */}
-          <View style={{ width: GUTTER_W, paddingTop: 42 }}>
+          {/* Sticky Left Time Axis + Live Now Pill */}
+          <View style={{ width: GUTTER_W, paddingTop: HEADER_H + 6, position: 'relative' }}>
             {Array.from({ length: totalHours }).map((_, i) => {
               const h = startHour + i;
               return (
@@ -208,6 +252,17 @@ export const WeekTimetableGrid: React.FC<WeekTimetableGridProps> = React.memo(
                 </View>
               );
             })}
+            {showNowLine && (
+              <View
+                pointerEvents="none"
+                style={[
+                  styles.gutterNowPill,
+                  { top: HEADER_H + 6 + nowOffsetPx - 8, backgroundColor: theme.danger },
+                ]}
+              >
+                <Text style={styles.nowTagTxt}>{nowClockLabel}</Text>
+              </View>
+            )}
           </View>
 
           {/* Horizontally Scrollable 7-Day Columns */}
@@ -326,29 +381,21 @@ export const WeekTimetableGrid: React.FC<WeekTimetableGridProps> = React.memo(
                         </React.Fragment>
                       ))}
 
-                      {(() => {
-                        const dayList = byDay[dayIdx].map((b) => {
-                          const sM = parseHHMM(b.startTime);
-                          const eM = parseHHMM(b.endTime);
-                          const effectiveEnd = eM > sM ? eM : endHour * 60;
-                          return { b, sM, effectiveEnd };
-                        });
-                        return dayList.map(({ b, sM, effectiveEnd }) => {
-                          const overlapping = dayList.filter(
-                            (other) => other.sM < effectiveEnd && sM < other.effectiveEnd
-                          );
-                          const hasConflict = overlapping.length > 1;
-                          const laneCount = Math.max(1, overlapping.length);
-                          const laneIdx = Math.max(
-                            0,
-                            overlapping.findIndex((o) => o.b.id === b.id)
-                          );
-                          const lanePct = 100 / laneCount;
-                          const top = Math.max(0, ((sM - startHour * 60) / 60) * HOUR_PX);
-                          const height = Math.max(22, ((effectiveEnd - sM) / 60) * HOUR_PX - 2);
+                      {dayLayouts[dayIdx].map(
+                        ({
+                          b,
+                          sM,
+                          effectiveEnd,
+                          actualDurationMin,
+                          hasConflict,
+                          laneIdx,
+                          lanePct,
+                          top,
+                          height,
+                          compact,
+                        }) => {
                           const isLive = isToday && nowMin >= sM && nowMin < effectiveEnd;
                           const st = getCatStyle(b.category, b.autoBlock, isLive);
-                          const durationMin = Math.max(5, effectiveEnd - sM);
                           return (
                             <Pressable
                               key={b.id}
@@ -364,6 +411,7 @@ export const WeekTimetableGrid: React.FC<WeekTimetableGridProps> = React.memo(
                                   height,
                                   left: `${laneIdx * lanePct + 1.5}%`,
                                   width: `${lanePct - 3}%`,
+                                  paddingVertical: compact ? 1 : 4,
                                   backgroundColor: st.bg,
                                   borderColor: hasConflict ? theme.amber : isLive ? theme.danger : st.border,
                                   borderWidth: hasConflict || isLive ? 1.5 : 1,
@@ -374,8 +422,14 @@ export const WeekTimetableGrid: React.FC<WeekTimetableGridProps> = React.memo(
                             >
                               <View style={styles.blockTopRow}>
                                 <Text
-                                  numberOfLines={height > 36 && !hasConflict ? 2 : 1}
-                                  style={{ flex: 1, fontSize: 9.5, fontWeight: '800', color: st.fg, lineHeight: 11.5 }}
+                                  numberOfLines={height > 44 && !hasConflict ? 2 : 1}
+                                  style={{
+                                    flex: 1,
+                                    fontSize: compact ? 8.5 : 9.5,
+                                    fontWeight: '800',
+                                    color: st.fg,
+                                    lineHeight: compact ? 10.5 : 12,
+                                  }}
                                 >
                                   {b.title}
                                 </Text>
@@ -386,14 +440,19 @@ export const WeekTimetableGrid: React.FC<WeekTimetableGridProps> = React.memo(
                                 )}
                               </View>
 
-                              {height >= 34 && (
+                              {!compact && height >= 32 && (
                                 <View style={styles.blockMetaRow}>
                                   <Text
                                     numberOfLines={1}
-                                    style={{ fontSize: 8, fontWeight: '700', color: st.fg, opacity: 0.78 }}
+                                    style={{
+                                      fontSize: 8,
+                                      fontWeight: '800',
+                                      color: isLive ? theme.danger : st.fg,
+                                      opacity: isLive ? 1 : 0.78,
+                                    }}
                                   >
                                     {isLive ? 'LIVE · ' : ''}
-                                    {formatDurationLabel(durationMin)}
+                                    {formatDurationLabel(actualDurationMin)}
                                   </Text>
                                   {!hasConflict && (b.autoBlock || b.autoPomodoro) && (
                                     <View style={styles.iconStrip}>
@@ -405,10 +464,10 @@ export const WeekTimetableGrid: React.FC<WeekTimetableGridProps> = React.memo(
                               )}
                             </Pressable>
                           );
-                        });
-                      })()}
+                        }
+                      )}
 
-                      {/* Live Now Line */}
+                      {/* Live Now Line (clean indicator without overlapping card text) */}
                       {isToday && showNowLine && (
                         <View
                           pointerEvents="none"
@@ -419,9 +478,6 @@ export const WeekTimetableGrid: React.FC<WeekTimetableGridProps> = React.memo(
                         >
                           <View style={[styles.nowHalo, { backgroundColor: theme.danger }]} />
                           <View style={[styles.nowDot, { backgroundColor: theme.danger }]} />
-                          <View style={[styles.nowTag, { backgroundColor: theme.danger }]}>
-                            <Text style={styles.nowTagTxt}>{nowClockLabel}</Text>
-                          </View>
                         </View>
                       )}
                     </View>
@@ -487,7 +543,7 @@ const styles = StyleSheet.create({
   filterTxt: { fontSize: 9.5, fontWeight: '800' },
   headerRow: { flexDirection: 'row', alignItems: 'center' },
   dayHeader: {
-    height: 36,
+    height: HEADER_H,
     borderRadius: 10,
     borderWidth: 1,
     alignItems: 'center',
@@ -502,6 +558,14 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
     textAlign: 'right',
   },
+  gutterNowPill: {
+    position: 'absolute',
+    right: 4,
+    paddingHorizontal: 4,
+    paddingVertical: 2,
+    borderRadius: 5,
+    zIndex: 12,
+  },
   dayCol: {
     borderLeftWidth: StyleSheet.hairlineWidth,
     position: 'relative',
@@ -510,7 +574,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     borderRadius: 7,
     paddingHorizontal: 5,
-    paddingVertical: 3,
     overflow: 'hidden',
     justifyContent: 'space-between',
   },
@@ -564,17 +627,9 @@ const styles = StyleSheet.create({
     height: 6,
     borderRadius: 3,
   },
-  nowTag: {
-    position: 'absolute',
-    right: 3,
-    top: -7,
-    paddingHorizontal: 4,
-    paddingVertical: 1,
-    borderRadius: 4,
-  },
   nowTagTxt: {
     color: '#FFFFFF',
-    fontSize: 7.5,
+    fontSize: 8,
     fontWeight: '900',
     fontVariant: ['tabular-nums'],
   },

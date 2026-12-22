@@ -6,7 +6,7 @@ import { LiveMiniTimerBar } from '@/components/ui/LiveMiniTimerBar';
 export default function TabsLayout() {
   const renderTabBar = useCallback(
     (props: { state: React.ComponentProps<typeof BentoDock>['state'] }) => {
-      const currentRouteName = props.state.routes[props.state.index]?.name;
+      const currentRouteName = props.state?.routes[props.state.index]?.name;
       return (
         <>
           <LiveMiniTimerBar visible={currentRouteName !== 'focus'} />

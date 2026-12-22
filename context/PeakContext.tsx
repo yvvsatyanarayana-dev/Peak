@@ -400,7 +400,10 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     let mounted = true;
     (async () => {
-      const loaded = await loadDatabaseSnapshot();
+      const [loaded, runtime] = await Promise.all([
+        loadDatabaseSnapshot(),
+        loadRuntimeTimerState<ActiveTimerState>().catch(() => null),
+      ]);
       if (!mounted) return;
       // Daily rollover check
       const today = todayKey();
@@ -480,14 +483,13 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
           plannerTasks: backfilledPlannerTasks,
         };
       }
-      setDb(patched);
       setActiveNotificationSound(patched.settings.notificationSound ?? 'default');
       // Restore active focus timer & today's timetable auto-start guard across app restarts
       try {
-        const runtime = await loadRuntimeTimerState<ActiveTimerState>();
         if (runtime) {
           if (runtime.lastAutoTtDate === todayKey() && runtime.lastAutoTtBlockId) {
             lastNotifiedTtBlockRef.current = runtime.lastAutoTtBlockId;
+            lastAutoPomodoroTtIdRef.current = runtime.lastAutoTtBlockId;
           }
           if (runtime.timer && runtime.timer.isRunning) {
             const nowRestore = Date.now();
@@ -565,6 +567,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch {
         // non-fatal
       }
+      setDb(patched);
       setHydrated(true);
       // Defer notification channel configuration until after the first UI frame
       setTimeout(() => {
