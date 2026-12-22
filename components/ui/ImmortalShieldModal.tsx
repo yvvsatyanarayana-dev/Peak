@@ -92,7 +92,7 @@ export const ImmortalShieldModal: React.FC<ImmortalShieldModalProps> = React.mem
                     active
                     color={healthy ? theme.emerald : theme.danger}
                   />
-                  <IndexLabel index="SYS" label="PROTECTION HEALTH" />
+                  <IndexLabel index="SHIELD" label="PROTECTION HEALTH" />
                 </View>
                 <View style={styles.topActions}>
                   <Pressable

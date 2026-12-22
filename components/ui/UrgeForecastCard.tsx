@@ -135,7 +135,7 @@ export const UrgeForecastCard: React.FC = React.memo(function UrgeForecastCard()
 
         <Card style={styles.splitCard}>
           <View style={styles.rowBetween}>
-            <IndexLabel index="LEDGER" label="FOCUS DEBT" />
+            <IndexLabel index="BALANCE" label="FOCUS DEBT" />
             <TrendingUp size={13} color={debtMin > 0 ? theme.danger : theme.textMuted} />
           </View>
           <Text

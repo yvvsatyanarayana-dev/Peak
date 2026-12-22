@@ -102,10 +102,12 @@ export const ProgressRing: React.FC<ProgressRingProps> = React.memo(function Pro
         style={[StyleSheet.absoluteFill, { transform: [{ rotate: '-90deg' }] }]}
       >
         {showTicks &&
-          Array.from({ length: 24 }).map((_, i) => {
-            const angle = (i / 24) * Math.PI * 2;
+          Array.from({ length: 60 }).map((_, i) => {
+            const angle = (i / 60) * Math.PI * 2;
+            const isMajor = i % 5 === 0;
             const rOut = radius - strokeWidth / 2 - 4;
-            const rIn = rOut - (i % 6 === 0 ? 7 : 4);
+            const rIn = rOut - (isMajor ? 7 : 3.5);
+            const isLit = i / 60 <= clamped && clamped > 0;
             return (
               <Line
                 key={i}
@@ -113,8 +115,9 @@ export const ProgressRing: React.FC<ProgressRingProps> = React.memo(function Pro
                 y1={half + Math.sin(angle) * rIn}
                 x2={half + Math.cos(angle) * rOut}
                 y2={half + Math.sin(angle) * rOut}
-                stroke={theme.borderStrong}
-                strokeWidth={i % 6 === 0 ? 1.5 : 1}
+                stroke={isLit ? ringColor : theme.borderStrong}
+                strokeOpacity={isLit ? 0.9 : isMajor ? 0.85 : 0.45}
+                strokeWidth={isMajor ? 1.5 : 1}
               />
             );
           })}
@@ -137,6 +140,16 @@ export const ProgressRing: React.FC<ProgressRingProps> = React.memo(function Pro
           strokeDashoffset={`${offset}`}
           strokeLinecap="round"
         />
+        {clamped > 0.01 && clamped < 0.995 && (
+          <Circle
+            cx={half + Math.cos(clamped * Math.PI * 2) * radius}
+            cy={half + Math.sin(clamped * Math.PI * 2) * radius}
+            r={Math.max(2.5, strokeWidth * 0.42)}
+            fill={theme.surface}
+            stroke={ringColor}
+            strokeWidth={2}
+          />
+        )}
       </Svg>
       <View style={styles.center}>{children}</View>
     </View>

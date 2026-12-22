@@ -59,7 +59,7 @@ const HOME_SECTION_LABELS: Record<string, string> = {
   trend: '07–08 · 7D Trend & Next Task',
   actions: 'Primary Command Bar',
   time: 'Day Clock & Routine Countdown',
-  matrix: 'Real-Time Shield Switchboard',
+  matrix: 'Live Shield Controls',
   hubs: 'Pro Suite, Labs & Planner',
   feed: 'Activity Feed & Focus Duel',
 };
@@ -340,8 +340,8 @@ export default function HomeScreen() {
               })}
             >
               <SlidersHorizontal size={14} color={theme.text} />
-              <Text style={{ fontSize: 10, fontWeight: '900', letterSpacing: 0.8, color: theme.text }}>
-                CTRL
+              <Text style={{ fontSize: 10.5, fontWeight: '800', letterSpacing: 0.2, color: theme.text }}>
+                Controls
               </Text>
               {(isMinimalHome || stats.pendingVaultCount > 0) && (
                 <View
@@ -931,7 +931,7 @@ export default function HomeScreen() {
               <MotionView key="summary" delay={40} distance={8}>
         <FlipTelemetryCard
           backIndex="PCB"
-          backTitle="FOCUS TELEMETRY"
+          backTitle="FOCUS STATS"
           style={{ marginTop: 8 }}
           metrics={[
             { label: 'TODAY', value: `${stats.todayFocusMin}m` },
@@ -1041,7 +1041,7 @@ export default function HomeScreen() {
               <View style={{ flex: 1, gap: 8, alignSelf: 'stretch' }}>
                 <Card
                   inverted={stats.todayDeflected > 0}
-                  style={{ flex: 1, justifyContent: 'space-between', minHeight: 98, padding: 15, width: '100%' }}
+                  style={{ flex: 1, justifyContent: 'space-between', minHeight: 98, width: '100%' }}
                   onPress={() => router.push('/(tabs)/stats')}
                 >
                   <View style={styles.rowBetween}>
@@ -1071,7 +1071,7 @@ export default function HomeScreen() {
                   </View>
                 </Card>
 
-                <Card style={{ flex: 1, justifyContent: 'space-between', minHeight: 108, padding: 15, width: '100%' }}>
+                <Card style={{ flex: 1, justifyContent: 'space-between', minHeight: 108, width: '100%' }}>
                   <View style={styles.rowBetween}>
                     <IndexLabel index="06" label="POWER" />
                   </View>
@@ -1254,7 +1254,7 @@ export default function HomeScreen() {
         <View style={[styles.bentoRow, { marginTop: 8 }]}>
           <Card
             onPress={() => router.push('/pro-hub')}
-            style={{ flex: 1, paddingVertical: 14 }}
+            style={{ flex: 1 }}
           >
             <View style={styles.rowBetween}>
               <IndexLabel index="PRO" label="SUITE" />
@@ -1268,7 +1268,7 @@ export default function HomeScreen() {
           <Card
             inverted
             onPress={() => router.push('/futuristic')}
-            style={{ flex: 1, paddingVertical: 14 }}
+            style={{ flex: 1 }}
           >
             <DotGridBackdrop inverted spacing={12} opacity={0.65} />
             <View style={styles.rowBetween}>
@@ -1285,7 +1285,7 @@ export default function HomeScreen() {
             hapticTap('light');
             router.push('/planner' as never);
           }}
-          style={{ marginTop: 8, paddingVertical: 14 }}
+          style={{ marginTop: 8 }}
         >
           <View style={styles.rowBetween}>
             <View style={{ flex: 1, paddingRight: 8 }}>

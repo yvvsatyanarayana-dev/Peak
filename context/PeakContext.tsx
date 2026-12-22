@@ -58,9 +58,12 @@ import { PeakNative } from '@/modules/peak-blocker/src';
 import {
   cancelScheduledNotification,
   configureNotifications,
+  dismissLiveFocusNotification,
   scheduleCountdownNotification,
   sendInstantNotification,
   setActiveNotificationSound,
+  showLiveFocusNotification,
+  syncNightCurfewNotification,
   syncScheduleNotifications,
   syncTimetableNotifications,
   syncWindDownNotification,
@@ -394,6 +397,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (id) {
       cancelScheduledNotification(id).catch(() => {});
     }
+    dismissLiveFocusNotification().catch(() => {});
   }, []);
 
   // 1. Hydrate from SQLite / localStorage on launch
@@ -773,14 +777,14 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hydrated, timer.isRunning, timer.isPaused, timer.sessionId, timer.phase, timerSaveBucket]);
 
-  // 2c. Sync OS-level weekly local notifications for Timetable blocks (fires even when app is closed)
+  // 2c. Sync OS-level weekly local notifications for Timetable blocks & prep reminders
   useEffect(() => {
     if (!hydrated) return;
     const t = setTimeout(() => {
       syncTimetableNotifications(db.timetableBlocks).catch(() => {});
     }, 500);
     return () => clearTimeout(t);
-  }, [hydrated, db.timetableBlocks]);
+  }, [hydrated, db.timetableBlocks, db.settings.notificationSound]);
 
   // 2d. Sync OS-level weekly reminders for Schedules (handles add, edit, toggle, and delete)
   useEffect(() => {
@@ -789,16 +793,29 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
       syncScheduleNotifications(db.schedules).catch(() => {});
     }, 500);
     return () => clearTimeout(t);
-  }, [hydrated, db.schedules]);
+  }, [hydrated, db.schedules, db.settings.notificationSound]);
 
-  // 2e. Sync OS-level daily Bedtime Wind-Down notification
+  // 2e. Sync OS-level daily Bedtime Wind-Down & Night Curfew notifications
   useEffect(() => {
     if (!hydrated) return;
     const t = setTimeout(() => {
       syncWindDownNotification(db.settings.windDownEnabled, db.settings.windDownStart).catch(() => {});
+      syncNightCurfewNotification(
+        !!db.settings.nightCurfewEnabled,
+        db.settings.nightCurfewStart ?? '23:00',
+        db.settings.nightCurfewEnd ?? '07:00'
+      ).catch(() => {});
     }, 500);
     return () => clearTimeout(t);
-  }, [hydrated, db.settings.windDownEnabled, db.settings.windDownStart]);
+  }, [
+    hydrated,
+    db.settings.windDownEnabled,
+    db.settings.windDownStart,
+    db.settings.nightCurfewEnabled,
+    db.settings.nightCurfewStart,
+    db.settings.nightCurfewEnd,
+    db.settings.notificationSound,
+  ]);
 
   // 3. Real-time battery & charging listeners (expo-battery)
   useEffect(() => {
@@ -1057,11 +1074,15 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const prepKey = `${todayStr}:${prepBlock.id}:${prepBlock.prepMinutes}`;
           if (lastPrepNotifiedTtKeyRef.current !== prepKey) {
             lastPrepNotifiedTtKeyRef.current = prepKey;
-            const locSuffix = prepBlock.location ? ` · ${prepBlock.location}` : '';
-            sendInstantNotification(
-              `Up Next in ${prepBlock.prepMinutes}m: ${prepBlock.title}`,
-              `Starts at ${prepBlock.startTime}${locSuffix}`
-            ).catch(() => {});
+            if (Platform.OS !== 'android') {
+              const locSuffix = prepBlock.location ? ` · ${prepBlock.location}` : '';
+              sendInstantNotification(
+                `Up Next in ${prepBlock.prepMinutes}m: ${prepBlock.title}`,
+                `Starts at ${prepBlock.startTime}${locSuffix}`,
+                undefined,
+                '/planner'
+              ).catch(() => {});
+            }
           }
         }
 
@@ -1075,11 +1096,13 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const curAnyId = curAnyBlock?.id ?? null;
         if (curAnyBlock && curAnyId !== lastNotifiedTtBlockRef.current) {
           lastNotifiedTtBlockRef.current = curAnyId;
-          if (curAnyBlock.notifyStart !== false) {
+          if (curAnyBlock.notifyStart !== false && Platform.OS !== 'android') {
             const suffix = curAnyBlock.autoBlock ? ' · App blocking ON' : '';
             sendInstantNotification(
               curAnyBlock.title,
-              `${curAnyBlock.startTime}–${curAnyBlock.endTime}${suffix}`
+              `${curAnyBlock.startTime}–${curAnyBlock.endTime}${suffix}`,
+              undefined,
+              '/planner'
             ).catch(() => {});
           }
           // Feature #5: Per-Block Profile, Auto-DND & Lo-Fi Track Binding
@@ -2430,10 +2453,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         })
         .catch(() => {});
       if (db.settings.liveLockTimerEnabled && Platform.OS !== 'web') {
-        sendInstantNotification(
-          `Focus Live · ${opts.focusMin}m`,
-          `${opts.label} — staying locked until complete.`
-        ).catch(() => {});
+        showLiveFocusNotification(opts.label.trim() || 'Deep Focus', endAtMs).catch(() => {});
       }
       hapticTap('success');
     },
@@ -2501,6 +2521,10 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
             scheduledFinishNotifIdRef.current = id;
           })
           .catch(() => {});
+        if (dbRef.current.settings.liveLockTimerEnabled && Platform.OS !== 'web') {
+          const nextEnd = (cur.endAtMs ?? Date.now() + cur.remainingSec * 1000) + addSec * 1000;
+          showLiveFocusNotification(cur.label, nextEnd).catch(() => {});
+        }
       }
       setTimer((prev) =>
         prev.isRunning

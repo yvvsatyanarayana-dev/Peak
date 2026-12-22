@@ -31,7 +31,7 @@ import {
 } from 'lucide-react-native';
 import { usePeak, useFocusStats } from '@/context/PeakContext';
 import { BentoPageHero } from '@/components/ui/BentoPageHero';
-import { Card } from '@/components/ui/Card';
+import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { QuickCaptureModal } from '@/components/ui/QuickCaptureModal';
 import { SwipeableRow } from '@/components/ui/SwipeableRow';
@@ -2277,16 +2277,18 @@ export default function PlannerScreen() {
             </Card>
 
             <SectionHeader title="Weekly Review" />
-            <View style={styles.pairRow}>
-              <Card style={{ flex: 1 }}>
-                <IndexLabel index="01" label="FINISHED" />
-                <Text style={[styles.bentoVal, { color: theme.text }]}>{progressStats.doneTasks}</Text>
-              </Card>
-              <Card style={{ flex: 1 }}>
-                <IndexLabel index="02" label="PENDING" />
-                <Text style={[styles.bentoVal, { color: theme.text }]}>{progressStats.pendingTasks}</Text>
-              </Card>
-            </View>
+            <BentoHousing>
+              <View style={{ flexDirection: 'row', gap: 1 }}>
+                <BentoCell>
+                  <IndexLabel index="01" label="FINISHED" />
+                  <Text style={[styles.bentoVal, { color: theme.text }]}>{progressStats.doneTasks}</Text>
+                </BentoCell>
+                <BentoCell>
+                  <IndexLabel index="02" label="PENDING" />
+                  <Text style={[styles.bentoVal, { color: theme.text }]}>{progressStats.pendingTasks}</Text>
+                </BentoCell>
+              </View>
+            </BentoHousing>
 
             <SectionHeader title="Time by Area" />
             <Card style={{ gap: 12 }}>

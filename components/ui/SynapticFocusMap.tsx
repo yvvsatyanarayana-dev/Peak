@@ -91,10 +91,10 @@ export const SynapticFocusMap: React.FC = React.memo(function SynapticFocusMap()
     const cMin = finalCluster.reduce((acc, a) => acc + Math.round(a.usedTodaySec / 60), 0);
     const cTitle =
       selectedCluster === 'short'
-        ? 'Short-form Loop'
+        ? 'Short Videos'
         : selectedCluster === 'social'
-        ? 'Social Gravity Well'
-        : 'All Distraction Nodes';
+        ? 'Social Apps'
+        : 'All Distracting Apps';
 
     return {
       nodes: nList,
@@ -112,7 +112,7 @@ export const SynapticFocusMap: React.FC = React.memo(function SynapticFocusMap()
       updateBlockedItem(it.id, { isEnabled: true, dailyLimitMin: 0 });
     }
     Alert.alert(
-      'Cluster Severed',
+      'Apps Blocked',
       `${clusterItems.length} app${clusterItems.length === 1 ? '' : 's'} in "${clusterTitle}" set to Full Block.`
     );
   };
@@ -126,7 +126,7 @@ export const SynapticFocusMap: React.FC = React.memo(function SynapticFocusMap()
     for (const it of clusterItems) {
       updateBlockedItem(it.id, { isEnabled: true, dailyLimitMin: 15 });
     }
-    Alert.alert('Cluster Capped', `${clusterItems.length} app(s) set to 15m/day.`);
+    Alert.alert('Daily Limit Set', `${clusterItems.length} app(s) set to 15m/day.`);
   };
 
   return (
@@ -145,9 +145,9 @@ export const SynapticFocusMap: React.FC = React.memo(function SynapticFocusMap()
       <View style={styles.chipRow}>
         {(
           [
-            { id: 'short', label: 'Short-form' },
+            { id: 'short', label: 'Short Videos' },
             { id: 'social', label: 'Social' },
-            { id: 'all', label: 'All Nodes' },
+            { id: 'all', label: 'All Apps' },
           ] as const
         ).map((c) => {
           const active = selectedCluster === c.id;
@@ -292,7 +292,7 @@ export const SynapticFocusMap: React.FC = React.memo(function SynapticFocusMap()
             style={[styles.cBtnPrimary, { backgroundColor: theme.danger }]}
           >
             <ShieldBan size={12} color="#FFFFFF" />
-            <Text style={[styles.cBtnTxt, { color: '#FFFFFF' }]}>Sever Cluster</Text>
+            <Text style={[styles.cBtnTxt, { color: '#FFFFFF' }]}>Block All</Text>
           </Pressable>
           <Pressable
             onPress={handleAllow15m}

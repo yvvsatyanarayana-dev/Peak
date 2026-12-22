@@ -1,5 +1,5 @@
-import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { usePeak } from '@/context/PeakContext';
 import { getDensityTokens, Radius, Spacing } from '@/constants/theme';
 
@@ -24,6 +24,17 @@ export const ToggleRow: React.FC<ToggleRowProps> = React.memo(function ToggleRow
 }) {
   const { theme, db, hapticTap } = usePeak();
   const density = getDensityTokens(db.settings.cardDensity);
+  const [knobX] = useState(() => new Animated.Value(value ? 18 : 0));
+
+  useEffect(() => {
+    Animated.spring(knobX, {
+      toValue: value ? 18 : 0,
+      stiffness: 420,
+      damping: 28,
+      mass: 0.6,
+      useNativeDriver: Platform.OS !== 'web',
+    }).start();
+  }, [value, knobX]);
 
   const handlePress = () => {
     if (disabled) return;
@@ -60,15 +71,30 @@ export const ToggleRow: React.FC<ToggleRowProps> = React.memo(function ToggleRow
           },
         ]}
       >
-        <View
+        <Animated.View
           style={[
             styles.thumb,
             {
-              transform: [{ translateX: value ? 18 : 0 }],
+              transform: [{ translateX: knobX }],
               backgroundColor: value ? theme.primaryText : theme.textMuted,
+              shadowColor: theme.shadowColor,
+              shadowOpacity: value ? 0.28 : 0.1,
+              shadowRadius: 3,
+              shadowOffset: { width: 0, height: 1 },
+              elevation: 2,
             },
           ]}
-        />
+        >
+          <View
+            style={[
+              styles.thumbLed,
+              {
+                backgroundColor: value ? theme.primary : 'transparent',
+                opacity: value ? 0.9 : 0,
+              },
+            ]}
+          />
+        </Animated.View>
       </View>
     </Pressable>
   );
@@ -137,6 +163,13 @@ const styles = StyleSheet.create({
     width: 18,
     height: 18,
     borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  thumbLed: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
   },
   secRow: {
     flexDirection: 'row',

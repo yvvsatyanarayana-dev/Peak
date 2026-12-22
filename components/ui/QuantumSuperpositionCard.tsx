@@ -20,7 +20,7 @@ export const QuantumSuperpositionCard: React.FC = React.memo(function QuantumSup
 
   const collapseMode = (id: string) => {
     if (activeId === id && isProtected) {
-      Alert.alert('State Locked', 'Cannot uncollapse active profile while focus or lockdown is running.');
+      Alert.alert('Mode Locked', 'Cannot turn off the active mode while focus or lockdown is running.');
       return;
     }
     hapticTap('success');

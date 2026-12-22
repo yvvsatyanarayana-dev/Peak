@@ -283,7 +283,7 @@ export default function SettingsScreen() {
               style={{ width: 32, height: 32, borderRadius: 9 }}
             />
             <View>
-              <IndexLabel index="SYS" label="CONFIGURATION" />
+              <IndexLabel index="APP" label="PREFERENCES" />
               <Text style={[styles.title, { color: theme.text, marginTop: 2 }]}>SETTINGS</Text>
             </View>
           </View>
@@ -293,14 +293,14 @@ export default function SettingsScreen() {
         </View>
 
         <BentoPageHero
-          index="SYS"
-          eyebrow="CONFIGURATION"
+          index="APP"
+          eyebrow="PREFERENCES"
           pillText={PeakNative.isAvailable() ? 'ACTIVE' : 'STANDBY'}
           headline={db.settings.theme.toUpperCase()}
           subtitle={`Goal ${db.settings.dailyGoalMinutes}m · ${db.settings.earnRatioFocusMin}:${db.settings.earnRatioRewardMin} earn ratio`}
           inverted={PeakNative.isAvailable()}
           stats={[
-            { label: 'ENGINE', value: PeakNative.isAvailable() ? 'ON' : 'OFF' },
+            { label: 'SHIELD', value: PeakNative.isAvailable() ? 'ON' : 'OFF' },
             { label: 'PIN', value: db.settings.pinHash ? 'SET' : 'NONE' },
             { label: 'HAPTICS', value: db.settings.hapticsEnabled ? 'ON' : 'OFF' },
             { label: 'SOUNDS', value: db.settings.soundsEnabled ? 'ON' : 'OFF' },
@@ -308,18 +308,13 @@ export default function SettingsScreen() {
         />
 
         {/* App Guide */}
-        <Pressable
+        <Card
           onPress={() => {
             hapticTap('light');
             router.push('/guide' as never);
           }}
           style={{
             marginTop: 10,
-            padding: 14,
-            borderRadius: Radius.lg,
-            borderWidth: 1,
-            borderColor: theme.border,
-            backgroundColor: theme.surface,
             flexDirection: 'row',
             alignItems: 'center',
             gap: 12,
@@ -346,7 +341,7 @@ export default function SettingsScreen() {
             </Text>
           </View>
           <ArrowRight size={17} color={theme.textMuted} />
-        </Pressable>
+        </Card>
 
         {/* Appearance */}
         <SectionHeader title="Appearance" />
@@ -817,7 +812,7 @@ export default function SettingsScreen() {
             <SectionHeader title="Quick Tile & Live Widgets" />
             <Card style={{ gap: 10 }}>
               <View style={styles.rowBetween}>
-                <IndexLabel index="SYS" label="ANDROID SHADE & HOME" />
+                <IndexLabel index="ANDROID" label="QUICK TILE & WIDGETS" />
                 <Text style={{ fontSize: 10, fontWeight: '700', color: theme.textMuted }}>
                   1-TAP PIN
                 </Text>
@@ -977,7 +972,7 @@ export default function SettingsScreen() {
         <SectionHeader title="Backup & Restore (.peak)" />
         <Card>
           <View style={[styles.rowBetween, { marginBottom: 8 }]}>
-            <IndexLabel index="VAULT" label="PORTABLE .PEAK SNAPSHOT" />
+            <IndexLabel index="BACKUP" label="SAVE OR RESTORE FILE" />
             <Text style={{ fontSize: 10, fontWeight: '700', color: theme.textMuted }}>
               {db.settings.lastBackupAt
                 ? `LAST ${new Date(db.settings.lastBackupAt).toLocaleDateString()}`
@@ -1027,7 +1022,7 @@ export default function SettingsScreen() {
         </Card>
 
         {/* Android Native & Uninstall Protection */}
-        <SectionHeader title="Protection Engine" />
+        <SectionHeader title="App Blocking & Permissions" />
         <Card>
           <DotGridBackdrop spacing={14} opacity={0.45} />
           <View style={styles.rowBetween}>
@@ -1148,18 +1143,17 @@ export default function SettingsScreen() {
               </Text>
             </Pressable>
           </View>
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
-            <Button
-              title="Run Setup Wizard"
-              variant="secondary"
-              compact
-              onPress={() => router.push('/onboarding')}
-              style={{ flex: 1 }}
-            />
-          </View>
           <Button
-            title="Open Pro Suite (Anti-Bypass · Auto-DND · Battery Shield)"
+            title="Run Setup Wizard"
             variant="secondary"
+            compact
+            fullWidth
+            onPress={() => router.push('/onboarding')}
+            style={{ marginTop: 10 }}
+          />
+          <Button
+            title="Open Pro Suite · Locks & Controls"
+            variant="primary"
             fullWidth
             style={{ marginTop: 8 }}
             onPress={() => router.push('/pro-hub')}

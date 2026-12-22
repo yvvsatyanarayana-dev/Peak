@@ -29,7 +29,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { usePeak, useFocusStats } from '@/context/PeakContext';
-import { Card } from '@/components/ui/Card';
+import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { BentoPageHero } from '@/components/ui/BentoPageHero';
@@ -53,6 +53,7 @@ export default function ProHubScreen() {
     theme,
     db,
     env,
+    nowMs: nowTick,
     updateSettings,
     startFocusSession,
     setSoundPreset,
@@ -82,13 +83,6 @@ export default function ProHubScreen() {
   const [tplProjectId, setTplProjectId] = useState<string | null>(null);
   const [breathOpen, setBreathOpen] = useState(false);
   const [hourlyRateInput, setHourlyRateInput] = useState(String(db.settings.hourlyValue ?? 500));
-  const [nowTick, setNowTick] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!db.settings.breakGlassUnlockAt) return;
-    const id = setInterval(() => setNowTick(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [db.settings.breakGlassUnlockAt]);
   const [ruleCodeInput, setRuleCodeInput] = useState('');
   const [ruleImportResult, setRuleImportResult] = useState<string | null>(null);
   const [ruleScannerOpen, setRuleScannerOpen] = useState(false);
@@ -322,7 +316,7 @@ export default function ProHubScreen() {
               style={{ width: 32, height: 32, borderRadius: 9 }}
             />
             <View>
-              <IndexLabel index="PRO" label="WORK · ANTI-BYPASS · SHARE" />
+              <IndexLabel index="PRO" label="WORK · LOCKS · SHARE" />
               <Text style={[styles.title, { color: theme.text }]}>PRO SUITE</Text>
             </View>
           </View>
@@ -454,7 +448,7 @@ export default function ProHubScreen() {
             {/* Focus Session Templates (One-Tap Workflows) */}
             <SectionHeader title="Focus Session Templates" />
             <Card style={{ gap: 10 }}>
-              <IndexLabel index="WF" label="ONE-TAP DEEP-WORK WORKFLOWS" />
+              <IndexLabel index="QUICK" label="ONE-TAP FOCUS ROUTINES" />
               <TextInput
                 value={tplName}
                 onChangeText={setTplName}
@@ -762,34 +756,34 @@ export default function ProHubScreen() {
               );
             })()}
 
-            <SectionHeader title="Priority Matrix (Q1–Q4)" />
-            <View style={[styles.ruledHousing, { borderColor: theme.border, backgroundColor: theme.border }]}>
+            <SectionHeader title="Task Priority (4 Quadrants)" />
+            <BentoHousing>
               {[
                 [
-                  { key: 'q1', label: 'DO NOW', sub: 'Urgent + Important' },
-                  { key: 'q2', label: 'SCHEDULE', sub: 'Important' },
+                  { key: 'q1', idx: '01', label: 'DO NOW', sub: 'Urgent + Important' },
+                  { key: 'q2', idx: '02', label: 'SCHEDULE', sub: 'Important' },
                 ],
                 [
-                  { key: 'q3', label: 'DELEGATE', sub: 'Urgent' },
-                  { key: 'q4', label: 'DROP', sub: 'Low impact' },
+                  { key: 'q3', idx: '03', label: 'DELEGATE', sub: 'Urgent' },
+                  { key: 'q4', idx: '04', label: 'DROP', sub: 'Low impact' },
                 ],
               ].map((pair, rIdx) => (
                 <View key={rIdx} style={styles.ruledRow}>
                   {pair.map((q) => {
                     const count = db.tasks.filter((t) => !t.done && (t.priority ?? 'q1') === q.key).length;
                     return (
-                      <View key={q.key} style={[styles.ruledCell, { backgroundColor: theme.surface }]}>
-                        <IndexLabel index={q.key.toUpperCase()} label={q.label} />
+                      <BentoCell key={q.key}>
+                        <IndexLabel index={q.idx} label={q.label} />
                         <Text style={{ color: theme.text, fontSize: 24, fontWeight: '900', fontVariant: ['tabular-nums'], marginTop: 6 }}>
                           {count}
                         </Text>
                         <Text style={{ color: theme.textMuted, fontSize: 10 }}>{q.sub}</Text>
-                      </View>
+                      </BentoCell>
                     );
                   })}
                 </View>
               ))}
-            </View>
+            </BentoHousing>
 
             {/* Distraction Notepad */}
             <SectionHeader title="Distraction Notepad" />
@@ -911,156 +905,174 @@ export default function ProHubScreen() {
               <SegmentedMeter value={activeLayers / 5} segments={5} height={5} style={{ marginTop: 12 }} />
             </Card>
 
-            {/* Anti-Bypass 2-Column Bento Matrix */}
+            {/* Lock Protection Bento Grid (2 + 2 + 1) */}
             <SectionHeader title="Lock Protection" />
-            <View style={styles.matrixGrid}>
+            <BentoHousing>
               {[
-                { idx: '01', title: 'Reboot Resume', sub: 'Keep blocking after restart', active: db.settings.rebootResume, toggle: () => updateSettings({ rebootResume: !db.settings.rebootResume }) },
-                { idx: '02', title: 'Clock Guard', sub: 'Stop time changes', active: db.settings.clockTamperGuard, toggle: () => updateSettings({ clockTamperGuard: !db.settings.clockTamperGuard }) },
-                { idx: '03', title: 'Settings Guard', sub: 'Protect permissions', active: db.settings.settingsGuard, toggle: () => updateSettings({ settingsGuard: !db.settings.settingsGuard }) },
-                { idx: '04', title: 'Split-Screen', sub: 'Block floating windows', active: db.settings.splitScreenBlock, toggle: () => updateSettings({ splitScreenBlock: !db.settings.splitScreenBlock }) },
-                { idx: '05', title: 'In-App Browser', sub: 'Filter links opened inside apps', active: db.settings.inAppBrowserBlock, toggle: () => updateSettings({ inAppBrowserBlock: !db.settings.inAppBrowserBlock }) },
-              ].map((t) => (
-                <Card
-                  key={t.idx}
-                  inverted={t.active}
-                  onPress={() => {
-                    const lockdown =
-                      db.settings.lockdownActive &&
-                      !!db.settings.lockdownUntil &&
-                      db.settings.lockdownUntil > nowTick;
-                    const quick =
-                      db.settings.quickBlockActive &&
-                      !!db.settings.quickBlockUntil &&
-                      db.settings.quickBlockUntil > nowTick;
-                    const strictActive =
-                      !!db.settings.earnedOnlyAccessEnabled ||
-                      !!db.settings.nightCurfewEnabled ||
-                      !!db.settings.morningDopamineGateEnabled;
-                    if (t.active && (lockdown || quick || strictActive)) {
-                      Alert.alert(
-                        'Protection Locked',
-                        `${t.title} cannot be turned off while Lockdown, Quick Block, or a Strict Discipline Mode is active.`
-                      );
-                      return;
-                    }
-                    hapticTap('light');
-                    t.toggle();
-                  }}
-                  style={styles.matrixCell}
-                >
-                  <IndexLabel index={t.idx} label={t.active ? 'ON' : 'OFF'} inverted={t.active} />
-                  <Text style={{ color: t.active ? theme.primaryText : theme.text, fontSize: 13.5, fontWeight: '800', marginTop: 10 }}>
-                    {t.title}
-                  </Text>
-                  <Text style={{ color: t.active ? theme.primaryText : theme.textMuted, opacity: t.active ? 0.72 : 1, fontSize: 10.5, fontWeight: '600', marginTop: 2 }}>
-                    {t.sub}
-                  </Text>
-                </Card>
-              ))}
-            </View>
-
-            {/* Deep Focus 2-Column Bento Matrix */}
-            <SectionHeader title="Deep Focus Controls" />
-            <View style={styles.matrixGrid}>
-              {[
-                {
-                  idx: '01',
-                  title: 'Auto DND',
-                  sub: 'Silence notifications',
-                  active: db.settings.autoDndEnabled,
-                  toggle: () => {
-                    const next = !db.settings.autoDndEnabled;
-                    if (next) {
-                      const perms = PeakNative.getPermissionStatus();
-                      if (!perms.dndAccess) {
-                        Alert.alert(
-                          'Enable DND Access',
-                          'Allow Do Not Disturb access so Peak can silence alerts during Focus sessions and restore your sound mode afterwards.',
-                          [
-                            { text: 'Later', style: 'cancel' },
-                            { text: 'Open Settings', onPress: () => PeakNative.openPermissionSettings('dnd') },
-                          ]
-                        );
-                      }
-                    }
-                    updateSettings({ autoDndEnabled: next });
-                  },
-                },
-                {
-                  idx: '02',
-                  title: 'Calendar Block',
-                  sub: 'Sync busy events',
-                  active: db.settings.calendarBlockingEnabled,
-                  toggle: async () => {
-                    const next = !db.settings.calendarBlockingEnabled;
-                    if (next && Platform.OS !== 'web') {
-                      try {
-                        const Cal = await import('expo-calendar');
-                        const perm = await Cal.requestCalendarPermissionsAsync();
-                        if (perm.status !== 'granted') {
-                          Alert.alert('Calendar Permission Needed', 'Allow Calendar access so Peak can auto-block during busy events.');
+                [
+                  { idx: '01', title: 'Reboot Resume', sub: 'Keep blocking after restart', active: db.settings.rebootResume, toggle: () => updateSettings({ rebootResume: !db.settings.rebootResume }) },
+                  { idx: '02', title: 'Clock Guard', sub: 'Stop time changes', active: db.settings.clockTamperGuard, toggle: () => updateSettings({ clockTamperGuard: !db.settings.clockTamperGuard }) },
+                ],
+                [
+                  { idx: '03', title: 'Settings Guard', sub: 'Protect permissions', active: db.settings.settingsGuard, toggle: () => updateSettings({ settingsGuard: !db.settings.settingsGuard }) },
+                  { idx: '04', title: 'Split-Screen', sub: 'Block floating windows', active: db.settings.splitScreenBlock, toggle: () => updateSettings({ splitScreenBlock: !db.settings.splitScreenBlock }) },
+                ],
+                [
+                  { idx: '05', title: 'In-App Browser', sub: 'Filter links opened inside apps', active: db.settings.inAppBrowserBlock, toggle: () => updateSettings({ inAppBrowserBlock: !db.settings.inAppBrowserBlock }) },
+                ],
+              ].map((row, rIdx) => (
+                <View key={rIdx} style={styles.ruledRow}>
+                  {row.map((t) => (
+                    <BentoCell
+                      key={t.idx}
+                      inverted={t.active}
+                      onPress={() => {
+                        const lockdown =
+                          db.settings.lockdownActive &&
+                          !!db.settings.lockdownUntil &&
+                          db.settings.lockdownUntil > nowTick;
+                        const quick =
+                          db.settings.quickBlockActive &&
+                          !!db.settings.quickBlockUntil &&
+                          db.settings.quickBlockUntil > nowTick;
+                        const strictActive =
+                          !!db.settings.earnedOnlyAccessEnabled ||
+                          !!db.settings.nightCurfewEnabled ||
+                          !!db.settings.morningDopamineGateEnabled;
+                        if (t.active && (lockdown || quick || strictActive)) {
+                          Alert.alert(
+                            'Protection Locked',
+                            `${t.title} cannot be turned off while Lockdown, Quick Block, or a Strict Discipline Mode is active.`
+                          );
                           return;
                         }
-                      } catch {
-                        // non-fatal
-                      }
-                    }
-                    updateSettings({ calendarBlockingEnabled: next });
-                  },
-                },
-                { idx: '03', title: 'Wind-Down', sub: `After ${db.settings.windDownStart}`, active: db.settings.windDownEnabled, toggle: () => updateSettings({ windDownEnabled: !db.settings.windDownEnabled }) },
-                { idx: '04', title: 'Break Coach', sub: '20-20-20 eye rest', active: db.settings.breakCoachEnabled, toggle: () => updateSettings({ breakCoachEnabled: !db.settings.breakCoachEnabled }) },
-                { idx: '05', title: 'BT Trigger', sub: 'Audio auto-profile', active: db.settings.bluetoothTriggerEnabled, toggle: () => updateSettings({ bluetoothTriggerEnabled: !db.settings.bluetoothTriggerEnabled }) },
-              ].map((t) => (
-                <Card
-                  key={t.idx}
-                  inverted={t.active}
-                  onPress={() => {
-                    const lockdown =
-                      db.settings.lockdownActive &&
-                      !!db.settings.lockdownUntil &&
-                      db.settings.lockdownUntil > nowTick;
-                    const quick =
-                      db.settings.quickBlockActive &&
-                      !!db.settings.quickBlockUntil &&
-                      db.settings.quickBlockUntil > nowTick;
-                    const strictActive =
-                      !!db.settings.earnedOnlyAccessEnabled ||
-                      !!db.settings.nightCurfewEnabled ||
-                      !!db.settings.morningDopamineGateEnabled;
-                    if (t.active && (lockdown || quick || strictActive)) {
-                      Alert.alert(
-                        'Protection Locked',
-                        `${t.title} cannot be turned off while Lockdown, Quick Block, or a Strict Discipline Mode is active.`
-                      );
-                      return;
-                    }
-                    hapticTap('light');
-                    t.toggle();
-                  }}
-                  style={styles.matrixCell}
-                >
-                  <View style={styles.rowBetween}>
-                    <IndexLabel index={t.idx} label={t.active ? 'ON' : 'OFF'} inverted={t.active} />
-                    <View
-                      style={{
-                        width: 6,
-                        height: 6,
-                        borderRadius: 3,
-                        backgroundColor: t.active ? theme.primaryText : theme.borderStrong,
+                        hapticTap('light');
+                        t.toggle();
                       }}
-                    />
-                  </View>
-                  <Text style={{ color: t.active ? theme.primaryText : theme.text, fontSize: 13, fontWeight: '800', marginTop: 10 }}>
-                    {t.title}
-                  </Text>
-                  <Text style={{ color: t.active ? theme.primaryText : theme.textMuted, opacity: t.active ? 0.68 : 1, fontSize: 10, fontWeight: '600', marginTop: 2 }}>
-                    {t.sub}
-                  </Text>
-                </Card>
+                    >
+                      <IndexLabel index={t.idx} label={t.active ? 'ON' : 'OFF'} inverted={t.active} />
+                      <Text style={{ color: t.active ? theme.primaryText : theme.text, fontSize: 13.5, fontWeight: '800', marginTop: 10 }}>
+                        {t.title}
+                      </Text>
+                      <Text style={{ color: t.active ? theme.primaryText : theme.textMuted, opacity: t.active ? 0.72 : 1, fontSize: 10.5, fontWeight: '600', marginTop: 2 }}>
+                        {t.sub}
+                      </Text>
+                    </BentoCell>
+                  ))}
+                </View>
               ))}
-            </View>
+            </BentoHousing>
+
+            {/* Deep Focus Bento Grid (2 + 2 + 1) */}
+            <SectionHeader title="Deep Focus Controls" />
+            <BentoHousing>
+              {[
+                [
+                  {
+                    idx: '01',
+                    title: 'Do Not Disturb',
+                    sub: 'Silence notifications',
+                    active: db.settings.autoDndEnabled,
+                    toggle: () => {
+                      const next = !db.settings.autoDndEnabled;
+                      if (next) {
+                        const perms = PeakNative.getPermissionStatus();
+                        if (!perms.dndAccess) {
+                          Alert.alert(
+                            'Enable DND Access',
+                            'Allow Do Not Disturb access so Peak can silence alerts during Focus sessions and restore your sound mode afterwards.',
+                            [
+                              { text: 'Later', style: 'cancel' },
+                              { text: 'Open Settings', onPress: () => PeakNative.openPermissionSettings('dnd') },
+                            ]
+                          );
+                        }
+                      }
+                      updateSettings({ autoDndEnabled: next });
+                    },
+                  },
+                  {
+                    idx: '02',
+                    title: 'Calendar Block',
+                    sub: 'Sync busy events',
+                    active: db.settings.calendarBlockingEnabled,
+                    toggle: async () => {
+                      const next = !db.settings.calendarBlockingEnabled;
+                      if (next && Platform.OS !== 'web') {
+                        try {
+                          const Cal = await import('expo-calendar');
+                          const perm = await Cal.requestCalendarPermissionsAsync();
+                          if (perm.status !== 'granted') {
+                            Alert.alert('Calendar Permission Needed', 'Allow Calendar access so Peak can auto-block during busy events.');
+                            return;
+                          }
+                        } catch {
+                          // non-fatal
+                        }
+                      }
+                      updateSettings({ calendarBlockingEnabled: next });
+                    },
+                  },
+                ],
+                [
+                  { idx: '03', title: 'Wind-Down', sub: `After ${db.settings.windDownStart}`, active: db.settings.windDownEnabled, toggle: () => updateSettings({ windDownEnabled: !db.settings.windDownEnabled }) },
+                  { idx: '04', title: 'Break Coach', sub: '20-20-20 eye rest', active: db.settings.breakCoachEnabled, toggle: () => updateSettings({ breakCoachEnabled: !db.settings.breakCoachEnabled }) },
+                ],
+                [
+                  { idx: '05', title: 'Headphone Mode', sub: 'Auto-focus on connect', active: db.settings.bluetoothTriggerEnabled, toggle: () => updateSettings({ bluetoothTriggerEnabled: !db.settings.bluetoothTriggerEnabled }) },
+                ],
+              ].map((row, rIdx) => (
+                <View key={rIdx} style={styles.ruledRow}>
+                  {row.map((t) => (
+                    <BentoCell
+                      key={t.idx}
+                      inverted={t.active}
+                      onPress={() => {
+                        const lockdown =
+                          db.settings.lockdownActive &&
+                          !!db.settings.lockdownUntil &&
+                          db.settings.lockdownUntil > nowTick;
+                        const quick =
+                          db.settings.quickBlockActive &&
+                          !!db.settings.quickBlockUntil &&
+                          db.settings.quickBlockUntil > nowTick;
+                        const strictActive =
+                          !!db.settings.earnedOnlyAccessEnabled ||
+                          !!db.settings.nightCurfewEnabled ||
+                          !!db.settings.morningDopamineGateEnabled;
+                        if (t.active && (lockdown || quick || strictActive)) {
+                          Alert.alert(
+                            'Protection Locked',
+                            `${t.title} cannot be turned off while Lockdown, Quick Block, or a Strict Discipline Mode is active.`
+                          );
+                          return;
+                        }
+                        hapticTap('light');
+                        t.toggle();
+                      }}
+                    >
+                      <View style={styles.rowBetween}>
+                        <IndexLabel index={t.idx} label={t.active ? 'ON' : 'OFF'} inverted={t.active} />
+                        <View
+                          style={{
+                            width: 6,
+                            height: 6,
+                            borderRadius: 3,
+                            backgroundColor: t.active ? theme.primaryText : theme.borderStrong,
+                          }}
+                        />
+                      </View>
+                      <Text style={{ color: t.active ? theme.primaryText : theme.text, fontSize: 13, fontWeight: '800', marginTop: 10 }}>
+                        {t.title}
+                      </Text>
+                      <Text style={{ color: t.active ? theme.primaryText : theme.textMuted, opacity: t.active ? 0.68 : 1, fontSize: 10, fontWeight: '600', marginTop: 2 }}>
+                        {t.sub}
+                      </Text>
+                    </BentoCell>
+                  ))}
+                </View>
+              ))}
+            </BentoHousing>
             {db.settings.bluetoothTriggerEnabled && (
               <Card style={{ marginTop: 8 }}>
                 <View style={styles.inlineRow}>
@@ -1150,7 +1162,7 @@ export default function ProHubScreen() {
                 return (
                   <>
                     <View style={styles.rowBetween}>
-                      <IndexLabel index="BG" label="COOLDOWN VAULT" />
+                      <IndexLabel index="PAUSE" label="EMERGENCY UNLOCK" />
                       <Text style={{ fontSize: 10, fontWeight: '800', color: theme.textMuted, fontVariant: ['tabular-nums'] }}>
                         {unlockAt ? (ready ? 'READY TO CONFIRM' : `${Math.floor(remSec / 60)}:${String(remSec % 60).padStart(2, '0')} LEFT`) : `${waitMin}M WAIT`}
                       </Text>

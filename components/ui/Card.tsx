@@ -103,19 +103,32 @@ export const Card: React.FC<CardProps> = React.memo(function Card({
             shadowOffset: { width: 0, height: 6 },
             elevation: 4,
           }
-        : null),
+        : {
+            shadowColor: theme.shadowColor,
+            shadowOpacity: theme.isDark ? 0.24 : 0.05,
+            shadowRadius: 10,
+            shadowOffset: { width: 0, height: 3 },
+            elevation: 2,
+          }),
     }),
     [inverted, elevated, theme.primary, theme.surfaceAlt, theme.surface, theme.isDark, theme.shadowColor, borderColor, flush, density.cardPad, density.cardRadius]
   );
 
   const rimColor = theme.isDark ? 'rgba(255,255,255,0.085)' : 'rgba(255,255,255,0.92)';
   const rimHighlight = !inverted ? (
-    <View pointerEvents="none" style={[styles.topRim, { backgroundColor: rimColor }]} />
+    <View
+      pointerEvents="none"
+      style={[
+        styles.topRim,
+        { backgroundColor: rimColor, left: density.cardRadius, right: density.cardRadius },
+      ]}
+    />
   ) : null;
 
   if (onPress) {
     return (
       <Pressable
+        accessibilityRole="button"
         onPress={onPress}
         onPressIn={() => {
           Animated.spring(pressScale, {
@@ -162,6 +175,99 @@ export const Card: React.FC<CardProps> = React.memo(function Card({
 export const Divider: React.FC<{ style?: ViewStyle }> = React.memo(function Divider({ style }) {
   const { theme } = usePeak();
   return <View style={[styles.divider, { backgroundColor: theme.border }, style]} />;
+});
+
+/**
+ * Unified architectural Bento housing with density-matched corner radius
+ * and 1px hairline internal grid dividers.
+ */
+export const BentoHousing: React.FC<{
+  children: React.ReactNode;
+  style?: ViewStyle | ViewStyle[];
+}> = React.memo(function BentoHousing({ children, style }) {
+  const { theme, db } = usePeak();
+  const density = getDensityTokens(db.settings.cardDensity);
+  const rimColor = theme.isDark ? 'rgba(255,255,255,0.085)' : 'rgba(255,255,255,0.92)';
+  return (
+    <View
+      style={[
+        {
+          borderRadius: density.cardRadius,
+          borderWidth: 1,
+          borderColor: theme.isDark ? '#22222A' : '#DFDFE5',
+          backgroundColor: theme.border,
+          overflow: 'hidden',
+          gap: 1,
+          shadowColor: theme.shadowColor,
+          shadowOpacity: theme.isDark ? 0.24 : 0.05,
+          shadowRadius: 10,
+          shadowOffset: { width: 0, height: 3 },
+          elevation: 2,
+        },
+        style,
+      ]}
+    >
+      {children}
+      <View
+        pointerEvents="none"
+        style={[
+          styles.topRim,
+          { backgroundColor: rimColor, left: density.cardRadius, right: density.cardRadius },
+        ]}
+      />
+    </View>
+  );
+});
+
+/**
+ * Individual cell inside a BentoHousing row.
+ */
+export const BentoCell: React.FC<{
+  children: React.ReactNode;
+  inverted?: boolean;
+  onPress?: () => void;
+  style?: ViewStyle | ViewStyle[];
+}> = React.memo(function BentoCell({ children, inverted = false, onPress, style }) {
+  const { theme, db } = usePeak();
+  const [pressScale] = useState(() => new Animated.Value(1));
+  const density = getDensityTokens(db.settings.cardDensity);
+  const cellStyle: ViewStyle = {
+    flex: 1,
+    padding: Math.max(13, density.cardPad - 2),
+    backgroundColor: inverted ? theme.primary : theme.surface,
+  };
+  if (onPress) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        onPress={onPress}
+        onPressIn={() => {
+          Animated.spring(pressScale, {
+            toValue: 0.972,
+            stiffness: 440,
+            damping: 26,
+            mass: 0.5,
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }).start();
+        }}
+        onPressOut={() => {
+          Animated.spring(pressScale, {
+            toValue: 1,
+            stiffness: 350,
+            damping: 22,
+            mass: 0.55,
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }).start();
+        }}
+        style={{ flex: 1 }}
+      >
+        <Animated.View style={[cellStyle, style, { transform: [{ scale: pressScale }] }]}>
+          {children}
+        </Animated.View>
+      </Pressable>
+    );
+  }
+  return <View style={[cellStyle, style]}>{children}</View>;
 });
 
 const styles = StyleSheet.create({

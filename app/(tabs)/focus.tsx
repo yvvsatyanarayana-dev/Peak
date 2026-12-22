@@ -28,7 +28,7 @@ import {
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { usePeak } from '@/context/PeakContext';
-import { Card } from '@/components/ui/Card';
+import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { ProgressRing } from '@/components/ui/ProgressRing';
 import { MotionView } from '@/components/ui/MotionView';
@@ -896,20 +896,22 @@ export default function FocusTabScreen() {
 
         {subTab === 'tasks' && (
           <>
-            <View style={styles.bentoPair}>
-              <Card style={styles.bentoTile}>
-                <IndexLabel index="01" label="OPEN TASKS" />
-                <Text style={{ color: theme.text, fontSize: 28, fontWeight: '900', fontVariant: ['tabular-nums'], marginTop: 4 }}>
-                  {openTasks.length}
-                </Text>
-              </Card>
-              <Card style={styles.bentoTile}>
-                <IndexLabel index="02" label="LOCKED" />
-                <Text style={{ color: theme.text, fontSize: 28, fontWeight: '900', fontVariant: ['tabular-nums'], marginTop: 4 }}>
-                  {lockedOpenTasksCount}
-                </Text>
-              </Card>
-            </View>
+            <BentoHousing>
+              <View style={{ flexDirection: 'row', gap: 1 }}>
+                <BentoCell>
+                  <IndexLabel index="01" label="OPEN TASKS" />
+                  <Text style={{ color: theme.text, fontSize: 28, fontWeight: '900', fontVariant: ['tabular-nums'], marginTop: 4 }}>
+                    {openTasks.length}
+                  </Text>
+                </BentoCell>
+                <BentoCell>
+                  <IndexLabel index="02" label="LOCKED" />
+                  <Text style={{ color: theme.text, fontSize: 28, fontWeight: '900', fontVariant: ['tabular-nums'], marginTop: 4 }}>
+                    {lockedOpenTasksCount}
+                  </Text>
+                </BentoCell>
+              </View>
+            </BentoHousing>
             <Card style={{ marginTop: 8 }}>
               <View style={styles.inlineAdd}>
                 <TextInput
@@ -1129,20 +1131,22 @@ export default function FocusTabScreen() {
 
         {subTab === 'planner' && (
           <>
-            <View style={styles.bentoPair}>
-              <Card style={styles.bentoTile}>
-                <IndexLabel index="01" label="BLOCKS TODAY" />
-                <Text style={{ color: theme.text, fontSize: 28, fontWeight: '900', fontVariant: ['tabular-nums'], marginTop: 4 }}>
-                  {todayBlocksDone}/{todayBlocks.length}
-                </Text>
-              </Card>
-              <Card style={styles.bentoTile}>
-                <IndexLabel index="02" label="HABITS TODAY" />
-                <Text style={{ color: theme.text, fontSize: 28, fontWeight: '900', fontVariant: ['tabular-nums'], marginTop: 4 }}>
-                  {habitsDoneToday}/{db.habits.length}
-                </Text>
-              </Card>
-            </View>
+            <BentoHousing>
+              <View style={{ flexDirection: 'row', gap: 1 }}>
+                <BentoCell>
+                  <IndexLabel index="01" label="BLOCKS TODAY" />
+                  <Text style={{ color: theme.text, fontSize: 28, fontWeight: '900', fontVariant: ['tabular-nums'], marginTop: 4 }}>
+                    {todayBlocksDone}/{todayBlocks.length}
+                  </Text>
+                </BentoCell>
+                <BentoCell>
+                  <IndexLabel index="02" label="HABITS TODAY" />
+                  <Text style={{ color: theme.text, fontSize: 28, fontWeight: '900', fontVariant: ['tabular-nums'], marginTop: 4 }}>
+                    {habitsDoneToday}/{db.habits.length}
+                  </Text>
+                </BentoCell>
+              </View>
+            </BentoHousing>
             <SectionHeader title="Time-Block Day Planner" />
             <Card>
               <TextInput

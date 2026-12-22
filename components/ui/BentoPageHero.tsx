@@ -111,7 +111,21 @@ export const BentoPageHero: React.FC<BentoPageHeroProps> = React.memo(function B
         )}
       </View>
 
-      <View style={[styles.footer, { borderTopColor: ruleColor }]}>
+      <View
+        style={[
+          styles.footer,
+          {
+            borderTopColor: ruleColor,
+            backgroundColor: inv
+              ? theme.isDark
+                ? 'rgba(0,0,0,0.08)'
+                : 'rgba(0,0,0,0.10)'
+              : theme.isDark
+              ? 'rgba(255,255,255,0.03)'
+              : 'rgba(0,0,0,0.025)',
+          },
+        ]}
+      >
         {stats.map((s, idx) => (
           <React.Fragment key={s.label}>
             {idx > 0 && <View style={[styles.fDiv, { backgroundColor: ruleColor }]} />}

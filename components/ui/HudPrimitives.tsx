@@ -11,6 +11,16 @@ interface SegmentedMeterProps {
   style?: ViewStyle;
 }
 
+const SEGMENT_INDICES_CACHE: Record<number, number[]> = {};
+function getSegmentIndices(count: number): number[] {
+  let cached = SEGMENT_INDICES_CACHE[count];
+  if (!cached) {
+    cached = Array.from({ length: count }, (_, i) => i);
+    SEGMENT_INDICES_CACHE[count] = cached;
+  }
+  return cached;
+}
+
 /**
  * Hardware-inspired discrete monochrome LED bar meter (zero gradients).
  */
@@ -24,6 +34,7 @@ export const SegmentedMeter: React.FC<SegmentedMeterProps> = React.memo(function
   const { theme } = usePeak();
   const clamped = Math.max(0, Math.min(1, value));
   const filledCount = Math.round(clamped * segments);
+  const indices = getSegmentIndices(segments);
 
   const activeColor = inverted ? theme.primaryText : theme.text;
   const inactiveColor = inverted
@@ -36,7 +47,7 @@ export const SegmentedMeter: React.FC<SegmentedMeterProps> = React.memo(function
 
   return (
     <View style={[styles.meterRow, style]}>
-      {Array.from({ length: segments }).map((_, idx) => {
+      {indices.map((idx) => {
         const isOn = idx < filledCount;
         const isLeading = isOn && idx === filledCount - 1;
         return (
@@ -197,32 +208,69 @@ export const PulseDot: React.FC<{ color?: string; size?: number; active?: boolea
 }) => {
   const { theme } = usePeak();
   const [opacity] = useState(() => new Animated.Value(1));
+  const [ringScale] = useState(() => new Animated.Value(1));
+  const [ringOpacity] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     if (!active) {
       opacity.setValue(0.45);
+      ringScale.setValue(1);
+      ringOpacity.setValue(0);
       return;
     }
+    const useNative = Platform.OS !== 'web';
     const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(opacity, { toValue: 0.25, duration: 900, useNativeDriver: Platform.OS !== 'web' }),
-        Animated.timing(opacity, { toValue: 1, duration: 900, useNativeDriver: Platform.OS !== 'web' }),
+      Animated.parallel([
+        Animated.sequence([
+          Animated.timing(opacity, { toValue: 0.4, duration: 950, useNativeDriver: useNative }),
+          Animated.timing(opacity, { toValue: 1, duration: 950, useNativeDriver: useNative }),
+        ]),
+        Animated.sequence([
+          Animated.parallel([
+            Animated.timing(ringScale, { toValue: 2.35, duration: 1400, useNativeDriver: useNative }),
+            Animated.sequence([
+              Animated.timing(ringOpacity, { toValue: 0.55, duration: 200, useNativeDriver: useNative }),
+              Animated.timing(ringOpacity, { toValue: 0, duration: 1200, useNativeDriver: useNative }),
+            ]),
+          ]),
+          Animated.delay(500),
+          Animated.parallel([
+            Animated.timing(ringScale, { toValue: 1, duration: 0, useNativeDriver: useNative }),
+            Animated.timing(ringOpacity, { toValue: 0, duration: 0, useNativeDriver: useNative }),
+          ]),
+        ]),
       ])
     );
     loop.start();
     return () => loop.stop();
-  }, [active, opacity]);
+  }, [active, opacity, ringScale, ringOpacity]);
 
+  const dotColor = color ?? theme.text;
   return (
-    <Animated.View
-      style={{
-        width: size,
-        height: size,
-        borderRadius: size / 2,
-        backgroundColor: color ?? theme.text,
-        opacity,
-      }}
-    />
+    <View style={{ width: size * 2.2, height: size * 2.2, alignItems: 'center', justifyContent: 'center' }}>
+      <Animated.View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          borderWidth: 1,
+          borderColor: dotColor,
+          opacity: ringOpacity,
+          transform: [{ scale: ringScale }],
+        }}
+      />
+      <Animated.View
+        style={{
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          backgroundColor: dotColor,
+          opacity,
+        }}
+      />
+    </View>
   );
 };
 

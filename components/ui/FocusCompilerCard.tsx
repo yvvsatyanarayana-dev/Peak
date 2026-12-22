@@ -83,7 +83,7 @@ export const FocusCompilerCard: React.FC = React.memo(function FocusCompilerCard
       } else if (act.kind === 'schedule' && act.startTime && act.endTime) {
         const defProf = db.profiles[0]?.id ?? 'prof_study';
         addSchedule({
-          name: `DSL · ${act.dayScope === 'weekdays' ? 'WD' : act.dayScope === 'weekends' ? 'WE' : 'ALL'} ${act.startTime}–${act.endTime}`,
+          name: `Auto · ${act.dayScope === 'weekdays' ? 'WD' : act.dayScope === 'weekends' ? 'WE' : 'ALL'} ${act.startTime}–${act.endTime}`,
           profileId: defProf,
           days: act.days ?? [0, 1, 2, 3, 4, 5, 6],
           startTime: act.startTime,

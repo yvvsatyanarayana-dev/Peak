@@ -74,6 +74,11 @@ export function BentoSegmentedTabs<T extends string>({
               borderRadius: pillRadius,
               backgroundColor: theme.primary,
               transform: [{ translateX: slideX }],
+              shadowColor: theme.shadowColor,
+              shadowOpacity: theme.isDark ? 0.35 : 0.14,
+              shadowRadius: 6,
+              shadowOffset: { width: 0, height: 2 },
+              elevation: 2,
             },
           ]}
         />

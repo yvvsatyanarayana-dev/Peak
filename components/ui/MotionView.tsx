@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Animated, Easing, Platform, Pressable, StyleSheet, View, ViewStyle } from 'react-native';
 
 interface MotionViewProps {
@@ -20,16 +20,16 @@ export const MotionView: React.FC<MotionViewProps> = React.memo(function MotionV
   distance = 12,
   style,
 }) {
-  const [opacity] = useState(() => new Animated.Value(0.35));
+  const [opacity] = useState(() => new Animated.Value(0));
   const [translateY] = useState(() => new Animated.Value(distance));
-  const [scale] = useState(() => new Animated.Value(0.982));
+  const [scale] = useState(() => new Animated.Value(0.968));
 
   useEffect(() => {
     const cappedDelay = Math.min(delay, 90);
     const anim = Animated.parallel([
       Animated.timing(opacity, {
         toValue: 1,
-        duration: 185,
+        duration: 220,
         delay: cappedDelay,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: USE_NATIVE_DRIVER,
@@ -37,17 +37,17 @@ export const MotionView: React.FC<MotionViewProps> = React.memo(function MotionV
       Animated.spring(translateY, {
         toValue: 0,
         delay: cappedDelay,
-        stiffness: 290,
-        damping: 25,
-        mass: 0.72,
+        stiffness: 340,
+        damping: 26,
+        mass: 0.65,
         useNativeDriver: USE_NATIVE_DRIVER,
       }),
       Animated.spring(scale, {
         toValue: 1,
         delay: cappedDelay,
-        stiffness: 300,
+        stiffness: 330,
         damping: 24,
-        mass: 0.7,
+        mass: 0.65,
         useNativeDriver: USE_NATIVE_DRIVER,
       }),
     ]);
@@ -121,28 +121,29 @@ export const PressScale: React.FC<PressScaleProps> = React.memo(function PressSc
 export const SpecularSweep: React.FC<{ inverted?: boolean }> = React.memo(function SpecularSweep({
   inverted = false,
 }) {
-  const [tx] = useState(() => new Animated.Value(-220));
+  const [tx] = useState(() => new Animated.Value(-240));
   const [op] = useState(() => new Animated.Value(0));
+  const txTrail = useMemo(() => Animated.subtract(tx, 22), [tx]);
 
   useEffect(() => {
     const anim = Animated.sequence([
-      Animated.delay(140),
+      Animated.delay(110),
       Animated.parallel([
         Animated.timing(tx, {
-          toValue: 460,
-          duration: 720,
+          toValue: 520,
+          duration: 860,
           easing: Easing.out(Easing.cubic),
           useNativeDriver: USE_NATIVE_DRIVER,
         }),
         Animated.sequence([
           Animated.timing(op, {
             toValue: 1,
-            duration: 200,
+            duration: 210,
             useNativeDriver: USE_NATIVE_DRIVER,
           }),
           Animated.timing(op, {
             toValue: 0,
-            duration: 520,
+            duration: 650,
             useNativeDriver: USE_NATIVE_DRIVER,
           }),
         ]),
@@ -157,12 +158,23 @@ export const SpecularSweep: React.FC<{ inverted?: boolean }> = React.memo(functi
       <Animated.View
         style={{
           position: 'absolute',
-          top: -30,
-          bottom: -30,
-          width: 72,
+          top: -36,
+          bottom: -36,
+          width: 76,
           opacity: op,
           transform: [{ translateX: tx }, { rotate: '18deg' }],
-          backgroundColor: inverted ? 'rgba(128,128,128,0.14)' : 'rgba(255,255,255,0.06)',
+          backgroundColor: inverted ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.065)',
+        }}
+      />
+      <Animated.View
+        style={{
+          position: 'absolute',
+          top: -36,
+          bottom: -36,
+          width: 14,
+          opacity: op,
+          transform: [{ translateX: txTrail }, { rotate: '18deg' }],
+          backgroundColor: inverted ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.10)',
         }}
       />
     </View>

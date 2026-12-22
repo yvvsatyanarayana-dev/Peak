@@ -611,12 +611,7 @@ export default function GuideScreen() {
         />
 
         {/* Quick Start 3-Step Strip */}
-        <View
-          style={[
-            styles.quickStart,
-            { backgroundColor: theme.surface, borderColor: theme.border },
-          ]}
-        >
+        <Card style={{ marginTop: 10, gap: 10 }}>
           <IndexLabel index="START" label="3-STEP SETUP" />
           <View style={styles.quickRow}>
             {[
@@ -633,7 +628,7 @@ export default function GuideScreen() {
               </View>
             ))}
           </View>
-        </View>
+        </Card>
 
         {/* Search */}
         <View

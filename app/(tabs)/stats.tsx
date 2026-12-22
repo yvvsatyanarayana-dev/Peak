@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Download,
@@ -14,7 +15,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { SectionHeader } from '@/components/ui/ToggleRow';
 import { BentoPageHero } from '@/components/ui/BentoPageHero';
-import { MotionView } from '@/components/ui/MotionView';
+import { MotionView, SpecularSweep } from '@/components/ui/MotionView';
 import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import {
   CleanScoreGaugeChart,
@@ -69,15 +70,16 @@ export default function StatsScreen() {
     { packageName: string; name: string; minutes: number }[]
   >([]);
 
-  // Let the dock tab switch paint Frame 1 immediately (<16ms), then mount heavy below-the-fold
-  // charts (including 364-day heatmap) and query PackageManager/UsageStats without blocking.
+  // Let the dock tab switch paint Frame 1 immediately (<16ms), then mount below-the-fold
+  // charts and defer native UsageStats/PackageManager query until after entrance animations settle.
   useEffect(() => {
     let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
+    let usageTimer: ReturnType<typeof setTimeout> | null = null;
     const raf = requestAnimationFrame(() => {
-      timer = setTimeout(() => {
+      if (cancelled) return;
+      setShowAllCharts(true);
+      usageTimer = setTimeout(() => {
         if (cancelled) return;
-        setShowAllCharts(true);
         const raw = PeakNative.getUsageStatsToday();
         if (raw.length === 0) return;
         const installed = PeakNative.getInstalledApps();
@@ -94,12 +96,12 @@ export default function StatsScreen() {
               minutes: Math.round(e.totalTimeMs / 60_000),
             }))
         );
-      }, 0);
+      }, 180);
     });
     return () => {
       cancelled = true;
       cancelAnimationFrame(raf);
-      if (timer) clearTimeout(timer);
+      if (usageTimer) clearTimeout(usageTimer);
     };
   }, []);
 
@@ -304,8 +306,11 @@ export default function StatsScreen() {
         )}
 
         {/* Asymmetric Bento Pair: Trigger Report (1.38) + Inverted Year Total (1.00) */}
-        <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, alignItems: 'stretch' }}>
-          <Card style={{ flex: 1.38, justifyContent: 'space-between', minHeight: 96, padding: 15 }}>
+        <Animated.View
+          entering={FadeInDown.delay(45).springify().damping(22).stiffness(240)}
+          style={{ flexDirection: 'row', gap: 8, marginTop: 8, alignItems: 'stretch' }}
+        >
+          <Card style={{ flex: 1.38, justifyContent: 'space-between', minHeight: 96 }}>
             <IndexLabel index="01" label="TOP DISTRACTION" />
             <Text style={{ color: theme.text, fontSize: 18, fontWeight: '900', letterSpacing: -0.4 }} numberOfLines={1}>
               {stats.topTriggerApp
@@ -318,7 +323,8 @@ export default function StatsScreen() {
                 : 'No triggers logged yet'}
             </Text>
           </Card>
-          <Card inverted style={{ flex: 1, justifyContent: 'space-between', minHeight: 96, padding: 15 }}>
+          <Card inverted style={{ flex: 1, justifyContent: 'space-between', minHeight: 96 }}>
+            <SpecularSweep inverted />
             <IndexLabel index="02" label="YEAR TOTAL" inverted />
             <Text
               style={{
@@ -333,18 +339,19 @@ export default function StatsScreen() {
               {formatMinutesCompact(stats.yearlyFocusMin)}
             </Text>
           </Card>
-        </View>
+        </Animated.View>
 
         {/* Weekly Insights Summary */}
+        <Animated.View entering={FadeInDown.delay(95).springify().damping(22).stiffness(240)}>
         <Card style={{ marginTop: 8 }}>
-          <View style={[styles.rowBetween, { marginBottom: 8 }]}>
+          <View style={[styles.rowBetween, { marginBottom: 10 }]}>
             <IndexLabel index="03" label="WEEKLY INSIGHTS" />
             <Badge
               label={`${weeklyInsights.goalHits}/7 GOAL HIT`}
               tone={weeklyInsights.goalHits >= 4 ? 'emerald' : 'muted'}
             />
           </View>
-          <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'stretch', gap: 12 }}>
             <View style={{ flex: 1 }}>
               <Text style={{ fontSize: 10, fontWeight: '800', color: theme.textMuted }}>BEST DAY</Text>
               <Text style={{ fontSize: 16, fontWeight: '900', color: theme.text, marginTop: 2 }}>
@@ -353,6 +360,7 @@ export default function StatsScreen() {
                   : 'No data'}
               </Text>
             </View>
+            <View style={{ width: 1, backgroundColor: theme.border }} />
             <View style={{ flex: 1 }}>
               <Text style={{ fontSize: 10, fontWeight: '800', color: theme.textMuted }}>7D AVG / DAY</Text>
               <Text style={{ fontSize: 16, fontWeight: '900', color: theme.text, marginTop: 2, fontVariant: ['tabular-nums'] }}>
@@ -367,6 +375,7 @@ export default function StatsScreen() {
             {weeklyInsights.tip}
           </Text>
         </Card>
+        </Animated.View>
 
         {/* Focus Trend Area Chart */}
         <MotionView delay={70} distance={8}>
@@ -383,6 +392,7 @@ export default function StatsScreen() {
         </MotionView>
 
         {/* Self-Control Ratio Donut */}
+        <Animated.View entering={FadeInDown.delay(140).springify().damping(24).stiffness(230)}>
         <SectionHeader title="Self-Control Ratio" />
         <Card>
           <View style={[styles.rowBetween, { marginBottom: 8 }]}>
@@ -396,8 +406,10 @@ export default function StatsScreen() {
             unlocked={unlockedEventsCount}
           />
         </Card>
+        </Animated.View>
 
         {/* Weekly Comparison */}
+        <Animated.View entering={FadeInDown.delay(185).springify().damping(24).stiffness(230)}>
         <SectionHeader title="Weekly Report (Last 7 Days)" />
         <Card>
           <View style={[styles.rowBetween, { marginBottom: 8 }]}>
@@ -411,8 +423,10 @@ export default function StatsScreen() {
             Daily goal reference: {db.settings.dailyGoalMinutes}m · Solid bars hit your goal
           </Text>
         </Card>
+        </Animated.View>
 
         {/* Project Time Breakdown */}
+        <Animated.View entering={FadeInDown.delay(230).springify().damping(24).stiffness(230)}>
         <SectionHeader title="Project Time Breakdown" />
         <Card>
           <View style={[styles.rowBetween, { marginBottom: 8 }]}>
@@ -423,6 +437,7 @@ export default function StatsScreen() {
           </View>
           <ProjectBreakdownChart projects={db.projects} />
         </Card>
+        </Animated.View>
 
         {showAllCharts && (
           <>

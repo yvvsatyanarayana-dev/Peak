@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  AppState,
   Image,
   Modal,
   PermissionsAndroid,
@@ -33,7 +34,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { usePeak, useFocusStats } from '@/context/PeakContext';
-import { Card } from '@/components/ui/Card';
+import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { QuickCaptureModal } from '@/components/ui/QuickCaptureModal';
 import { SectionHeader } from '@/components/ui/ToggleRow';
@@ -147,11 +148,27 @@ export default function FuturisticLabScreen() {
 
   useEffect(() => {
     if (!bleActive) return;
-    const id = setInterval(() => {
-      setBlePeers(PeakNative.getNearbyFocusPeers());
-    }, 3000);
+    let id: ReturnType<typeof setInterval> | null = null;
+    const poll = () => setBlePeers(PeakNative.getNearbyFocusPeers());
+    const start = () => {
+      if (id) return;
+      poll();
+      id = setInterval(poll, 3000);
+    };
+    const stop = () => {
+      if (id) {
+        clearInterval(id);
+        id = null;
+      }
+    };
+    if (AppState.currentState === 'active') start();
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') start();
+      else stop();
+    });
     return () => {
-      clearInterval(id);
+      stop();
+      sub.remove();
       PeakNative.stopBleFocusRoom();
     };
   }, [bleActive]);
@@ -411,7 +428,7 @@ export default function FuturisticLabScreen() {
                 </Text>
               </View>
             </Card>
-            <View style={[styles.ruledHousing, { borderColor: theme.border, backgroundColor: theme.border }]}>
+            <BentoHousing style={{ marginTop: 8 }}>
               {[
                 [
                   {
@@ -448,16 +465,13 @@ export default function FuturisticLabScreen() {
               ].map((pair, rIdx) => (
                 <View key={rIdx} style={styles.ruledRow}>
                   {pair.map((tile) => (
-                    <Pressable
+                    <BentoCell
                       key={tile.idx}
+                      inverted={tile.active}
                       onPress={() => {
                         hapticTap('light');
                         tile.toggle();
                       }}
-                      style={[
-                        styles.ruledCell,
-                        { backgroundColor: tile.active ? theme.primary : theme.surface },
-                      ]}
                     >
                       <View style={styles.rowBetween}>
                         <IndexLabel index={tile.idx} label={tile.active ? 'ON' : 'OFF'} inverted={tile.active} />
@@ -481,11 +495,11 @@ export default function FuturisticLabScreen() {
                       >
                         {tile.sub}
                       </Text>
-                    </Pressable>
+                    </BentoCell>
                   ))}
                 </View>
               ))}
-            </View>
+            </BentoHousing>
 
             {/* Scroll Altitude */}
             <SectionHeader title="Scroll Altitude" />

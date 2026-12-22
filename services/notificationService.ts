@@ -3,6 +3,8 @@ import Constants, { ExecutionEnvironment } from 'expo-constants';
 
 export type NotificationSoundId = 'default' | 'tuturu' | 'pulse' | 'alert';
 
+export type NotificationRoute = '/(tabs)' | '/(tabs)/block' | '/(tabs)/focus' | '/(tabs)/rules' | '/planner';
+
 export interface NotificationSoundOption {
   id: NotificationSoundId;
   label: string;
@@ -10,6 +12,9 @@ export interface NotificationSoundOption {
   channelId: string;
   soundFile: string; // 'default' or bundled filename in res/raw/
 }
+
+export const TIMETABLE_CHANNEL_ID = 'peak-timetable-reminders';
+export const SHIELD_CHANNEL_ID = 'peak-shield-live';
 
 /**
  * Each custom sound gets its own Android 8+ NotificationChannel because Android
@@ -59,9 +64,19 @@ export function setActiveNotificationSound(id: NotificationSoundId): void {
   activeSoundId = id;
 }
 
+function fmtTime12h(hhmm: string): string {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
+  if (!m) return hhmm;
+  const h24 = Math.max(0, Math.min(23, Number(m[1])));
+  const mm = m[2];
+  const h12 = h24 % 12 || 12;
+  const ampm = h24 >= 12 ? 'PM' : 'AM';
+  return `${h12}:${mm} ${ampm}`;
+}
+
 // Peak is 100% offline (local notifications only).
 // In Expo Go (StoreClient), importing expo-notifications triggers an SDK warning about remote push.
-function canUseLocalNotifications(): boolean {
+export function canUseLocalNotifications(): boolean {
   if (Platform.OS === 'web') return false;
   if (Platform.OS === 'android' && Constants.executionEnvironment === ExecutionEnvironment.StoreClient) {
     return false;
@@ -92,21 +107,70 @@ export async function configureNotifications(): Promise<boolean> {
             // ignore if absent
           }
         }
-        for (const opt of NOTIFICATION_SOUND_OPTIONS) {
-          await Notifications.setNotificationChannelAsync(opt.channelId, {
-            name: opt.id === 'default' ? 'Focus & Timer Alerts' : `Peak · ${opt.label}`,
-            description: 'Completion alerts for Pomodoro cycles, focus sessions, and reminders.',
-            importance: Notifications.AndroidImportance.MAX,
+        await Promise.all([
+          ...NOTIFICATION_SOUND_OPTIONS.map((opt) =>
+            Notifications.setNotificationChannelAsync(opt.channelId, {
+              name: opt.id === 'default' ? 'Focus & Timer Alerts' : `Peak · ${opt.label}`,
+              description: 'Completion alerts for Pomodoro cycles, focus sessions, and countdowns.',
+              importance: Notifications.AndroidImportance.MAX,
+              lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+              vibrationPattern: [0, 220, 110, 220],
+              enableVibrate: true,
+              showBadge: true,
+              lightColor: '#FFFFFF',
+              sound: opt.soundFile,
+            })
+          ),
+          Notifications.setNotificationChannelAsync(TIMETABLE_CHANNEL_ID, {
+            name: 'Timetable & Schedule Reminders',
+            description: 'Class starts, prep reminders, and scheduled focus blocks.',
+            importance: Notifications.AndroidImportance.HIGH,
             lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
-            vibrationPattern: [0, 250, 120, 250],
+            vibrationPattern: [0, 160, 90, 160],
             enableVibrate: true,
             showBadge: true,
-            lightColor: '#FFFFFF',
-            sound: opt.soundFile,
-          });
-        }
+            lightColor: '#10B981',
+            sound: 'default',
+          }),
+          Notifications.setNotificationChannelAsync(SHIELD_CHANNEL_ID, {
+            name: 'Shield & Curfew Status',
+            description: 'Bedtime Wind-Down, Night Curfew, and Quick Block shield alerts.',
+            importance: Notifications.AndroidImportance.DEFAULT,
+            lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+            enableVibrate: true,
+            showBadge: false,
+            lightColor: '#EF4444',
+            sound: 'default',
+          }),
+        ]);
         channelsConfigured = true;
       }
+      await Promise.all([
+        Notifications.setNotificationCategoryAsync('peak-timetable', [
+          {
+            identifier: 'open_timetable',
+            buttonTitle: 'View Timetable',
+            options: { opensAppToForeground: true },
+          },
+          {
+            identifier: 'start_focus_25',
+            buttonTitle: 'Start 25m Focus',
+            options: { opensAppToForeground: true },
+          },
+        ]),
+        Notifications.setNotificationCategoryAsync('peak-focus', [
+          {
+            identifier: 'open_focus',
+            buttonTitle: 'Open Timer',
+            options: { opensAppToForeground: true },
+          },
+          {
+            identifier: 'extend_focus_5',
+            buttonTitle: '+5m Extend',
+            options: { opensAppToForeground: true },
+          },
+        ]),
+      ]).catch(() => {});
       const perms = await Notifications.getPermissionsAsync();
       if (perms.status !== 'granted') {
         const req = await Notifications.requestPermissionsAsync();
@@ -136,7 +200,8 @@ async function ensureChannelAndPermission(): Promise<boolean> {
 export async function sendInstantNotification(
   title: string,
   body: string,
-  soundOverride?: NotificationSoundId
+  soundOverride?: NotificationSoundId,
+  route: NotificationRoute = '/(tabs)/focus'
 ): Promise<void> {
   if (!canUseLocalNotifications()) return;
   try {
@@ -150,9 +215,57 @@ export async function sendInstantNotification(
         body,
         sound: opt.soundFile,
         priority: Notifications.AndroidNotificationPriority.MAX,
+        color: '#10B981',
+        data: { kind: 'instant', route },
       },
       trigger: Platform.OS === 'android' ? { channelId: opt.channelId } : null,
     });
+  } catch {
+    // non-fatal
+  }
+}
+
+let liveFocusNotifId: string | null = null;
+
+export async function showLiveFocusNotification(label: string, endAtMs: number): Promise<void> {
+  if (!canUseLocalNotifications()) return;
+  try {
+    const granted = await ensureChannelAndPermission();
+    if (!granted) return;
+    const Notifications = await import('expo-notifications');
+    if (liveFocusNotifId) {
+      await Notifications.dismissNotificationAsync(liveFocusNotifId).catch(() => {});
+      liveFocusNotifId = null;
+    }
+    const dt = new Date(endAtMs);
+    const h24 = dt.getHours();
+    const mm = String(dt.getMinutes()).padStart(2, '0');
+    const endsStr = `${h24 % 12 || 12}:${mm} ${h24 >= 12 ? 'PM' : 'AM'}`;
+    liveFocusNotifId = await Notifications.scheduleNotificationAsync({
+      content: {
+        title: `Focus Live · ${label}`,
+        body: `Locked until ${endsStr} · Stay in flow.`,
+        sticky: true,
+        autoDismiss: false,
+        priority: Notifications.AndroidNotificationPriority.DEFAULT,
+        categoryIdentifier: 'peak-focus',
+        color: '#10B981',
+        data: { kind: 'live_focus', route: '/(tabs)/focus' },
+      },
+      trigger: Platform.OS === 'android' ? { channelId: SHIELD_CHANNEL_ID } : null,
+    });
+  } catch {
+    // non-fatal
+  }
+}
+
+export async function dismissLiveFocusNotification(): Promise<void> {
+  if (!canUseLocalNotifications() || !liveFocusNotifId) return;
+  try {
+    const id = liveFocusNotifId;
+    liveFocusNotifId = null;
+    const Notifications = await import('expo-notifications');
+    await Notifications.dismissNotificationAsync(id).catch(() => {});
   } catch {
     // non-fatal
   }
@@ -163,8 +276,9 @@ export async function sendTestNotification(soundId: NotificationSoundId): Promis
   const opt = getOption(soundId);
   await sendInstantNotification(
     `Peak · ${opt.label}`,
-    'Notification sound and top status-bar icon preview.',
-    soundId
+    'Notification sound, channel priority, and status-bar preview.',
+    soundId,
+    '/(tabs)'
   );
   return true;
 }
@@ -173,7 +287,8 @@ export async function scheduleCountdownNotification(
   title: string,
   body: string,
   seconds: number,
-  soundOverride?: NotificationSoundId
+  soundOverride?: NotificationSoundId,
+  route: NotificationRoute = '/(tabs)/focus'
 ): Promise<string | null> {
   if (!canUseLocalNotifications() || seconds < 2) return null;
   try {
@@ -187,6 +302,8 @@ export async function scheduleCountdownNotification(
         body,
         sound: opt.soundFile,
         priority: Notifications.AndroidNotificationPriority.MAX,
+        color: '#10B981',
+        data: { kind: 'countdown', route },
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
@@ -205,7 +322,8 @@ export async function scheduleWeeklyReminderNotification(
   body: string,
   weekday: number, // 1=Sun..7=Sat (expo-notifications)
   hour: number,
-  minute: number
+  minute: number,
+  route: NotificationRoute = '/planner'
 ): Promise<string | null> {
   if (!canUseLocalNotifications()) return null;
   try {
@@ -219,6 +337,7 @@ export async function scheduleWeeklyReminderNotification(
         body,
         sound: opt.soundFile,
         priority: Notifications.AndroidNotificationPriority.HIGH,
+        data: { kind: 'weekly', route },
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
@@ -263,7 +382,9 @@ export async function syncTimetableNotifications(
     startTime: string;
     endTime: string;
     autoBlock: boolean;
-    notifyStart?: boolean;
+    notifyStart?: boolean | null;
+    prepMinutes?: number | null;
+    location?: string | null;
   }[]
 ): Promise<void> {
   if (!canUseLocalNotifications()) return;
@@ -271,45 +392,85 @@ export async function syncTimetableNotifications(
     const granted = await ensureChannelAndPermission();
     if (!granted) return;
     const Notifications = await import('expo-notifications');
-    // Cancel previously scheduled timetable notifications before re-syncing
-    for (const prevId of scheduledTimetableNotifIds) {
-      await Notifications.cancelScheduledNotificationAsync(prevId).catch(() => {});
-    }
-    // Also clean up any orphaned timetable notifications from prior app sessions
     const all = await Notifications.getAllScheduledNotificationsAsync().catch(() => []);
+    const toCancel = new Set<string>(scheduledTimetableNotifIds);
     for (const req of all) {
-      if ((req.content.data as { kind?: string } | undefined)?.kind === 'timetable') {
-        await Notifications.cancelScheduledNotificationAsync(req.identifier).catch(() => {});
+      const kind = (req.content.data as { kind?: string } | undefined)?.kind;
+      if (kind === 'timetable' || kind === 'timetable_prep') {
+        toCancel.add(req.identifier);
       }
     }
-    const nextIds: string[] = [];
+    await Promise.all(
+      Array.from(toCancel).map((id) =>
+        Notifications.cancelScheduledNotificationAsync(id).catch(() => {})
+      )
+    );
+
     const opt = getOption();
+    const channelId = Platform.OS === 'android' ? (activeSoundId === 'default' ? TIMETABLE_CHANNEL_ID : opt.channelId) : undefined;
+    const scheduleJobs: Promise<string>[] = [];
+
     for (const b of blocks) {
-      if (b.notifyStart === false) continue;
       const m = /^(\d{1,2}):(\d{2})$/.exec(b.startTime.trim());
       if (!m) continue;
       const hour = Math.max(0, Math.min(23, Number(m[1])));
       const minute = Math.max(0, Math.min(59, Number(m[2])));
-      const suffix = b.autoBlock ? ' · App blocking ON' : '';
-      const id = await Notifications.scheduleNotificationAsync({
-        content: {
-          title: b.title,
-          body: `${b.startTime}–${b.endTime}${suffix}`,
-          sound: opt.soundFile,
-          priority: Notifications.AndroidNotificationPriority.MAX,
-          data: { kind: 'timetable', blockId: b.id },
-        },
-        trigger: {
-          type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
-          weekday: (b.day % 7) + 1,
-          hour,
-          minute,
-          ...(Platform.OS === 'android' ? { channelId: opt.channelId } : {}),
-        },
-      });
-      nextIds.push(id);
+      const niceRange = `${fmtTime12h(b.startTime)} – ${fmtTime12h(b.endTime)}`;
+      const locSuffix = b.location ? ` · ${b.location}` : '';
+
+      if (b.notifyStart !== false) {
+        const suffix = b.autoBlock ? ' · App Shield ON' : '';
+        scheduleJobs.push(
+          Notifications.scheduleNotificationAsync({
+            content: {
+              title: b.title,
+              body: `${niceRange}${suffix}${locSuffix}`,
+              sound: opt.soundFile,
+              priority: Notifications.AndroidNotificationPriority.MAX,
+              categoryIdentifier: 'peak-timetable',
+              color: b.autoBlock ? '#10B981' : '#3B82F6',
+              data: { kind: 'timetable', blockId: b.id, route: '/planner' },
+            },
+            trigger: {
+              type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
+              weekday: (b.day % 7) + 1,
+              hour,
+              minute,
+              ...(channelId ? { channelId } : {}),
+            },
+          })
+        );
+      }
+
+      if (b.prepMinutes && b.prepMinutes > 0) {
+        const rawStartMin = hour * 60 + minute - b.prepMinutes;
+        const dayShift = rawStartMin < 0 ? -1 : 0;
+        const prepMinOfDay = ((rawStartMin % 1440) + 1440) % 1440;
+        const prepDay = ((b.day + dayShift) % 7 + 7) % 7;
+        scheduleJobs.push(
+          Notifications.scheduleNotificationAsync({
+            content: {
+              title: `Up Next in ${b.prepMinutes}m · ${b.title}`,
+              body: `Starts at ${fmtTime12h(b.startTime)}${locSuffix}`,
+              sound: opt.soundFile,
+              priority: Notifications.AndroidNotificationPriority.HIGH,
+              categoryIdentifier: 'peak-timetable',
+              color: '#F59E0B',
+              data: { kind: 'timetable_prep', blockId: b.id, route: '/planner' },
+            },
+            trigger: {
+              type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
+              weekday: (prepDay % 7) + 1,
+              hour: Math.floor(prepMinOfDay / 60),
+              minute: prepMinOfDay % 60,
+              ...(channelId ? { channelId } : {}),
+            },
+          })
+        );
+      }
     }
-    scheduledTimetableNotifIds = nextIds;
+
+    scheduledTimetableNotifIds = await Promise.all(scheduleJobs);
   } catch {
     // non-fatal
   }
@@ -331,39 +492,49 @@ export async function syncScheduleNotifications(
     if (!granted) return;
     const Notifications = await import('expo-notifications');
     const all = await Notifications.getAllScheduledNotificationsAsync().catch(() => []);
-    for (const req of all) {
-      if ((req.content.data as { kind?: string } | undefined)?.kind === 'schedule') {
-        await Notifications.cancelScheduledNotificationAsync(req.identifier).catch(() => {});
-      }
-    }
+    await Promise.all(
+      all
+        .filter((req) => (req.content.data as { kind?: string } | undefined)?.kind === 'schedule')
+        .map((req) => Notifications.cancelScheduledNotificationAsync(req.identifier).catch(() => {}))
+    );
+
     const opt = getOption();
+    const channelId = Platform.OS === 'android' ? (activeSoundId === 'default' ? TIMETABLE_CHANNEL_ID : opt.channelId) : undefined;
+    const jobs: Promise<string>[] = [];
+
     for (const sch of schedules) {
       if (!sch.enabled || sch.reminderMinutesBefore <= 0) continue;
       const m = /^(\d{1,2}):(\d{2})$/.exec(sch.startTime.trim());
       if (!m) continue;
       const rawMin = Number(m[1]) * 60 + Number(m[2]) - sch.reminderMinutesBefore;
+      const dayShift = rawMin < 0 ? -1 : 0;
       const startTotal = ((rawMin % 1440) + 1440) % 1440;
       const hour = Math.floor(startTotal / 60);
       const minute = startTotal % 60;
       for (const day of sch.days) {
-        await Notifications.scheduleNotificationAsync({
-          content: {
-            title: `Starting soon: ${sch.name}`,
-            body: `Focus schedule begins in ${sch.reminderMinutesBefore} min.`,
-            sound: opt.soundFile,
-            priority: Notifications.AndroidNotificationPriority.HIGH,
-            data: { kind: 'schedule', scheduleId: sch.id },
-          },
-          trigger: {
-            type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
-            weekday: (day % 7) + 1,
-            hour,
-            minute,
-            ...(Platform.OS === 'android' ? { channelId: opt.channelId } : {}),
-          },
-        });
+        const adjDay = ((day + dayShift) % 7 + 7) % 7;
+        jobs.push(
+          Notifications.scheduleNotificationAsync({
+            content: {
+              title: `Starting soon · ${sch.name}`,
+              body: `Focus schedule begins at ${fmtTime12h(sch.startTime)} (in ${sch.reminderMinutesBefore}m).`,
+              sound: opt.soundFile,
+              priority: Notifications.AndroidNotificationPriority.HIGH,
+              color: '#10B981',
+              data: { kind: 'schedule', scheduleId: sch.id, route: '/(tabs)/rules' },
+            },
+            trigger: {
+              type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
+              weekday: (adjDay % 7) + 1,
+              hour,
+              minute,
+              ...(channelId ? { channelId } : {}),
+            },
+          })
+        );
       }
     }
+    await Promise.all(jobs);
   } catch {
     // non-fatal
   }
@@ -379,11 +550,11 @@ export async function syncWindDownNotification(
     if (!granted) return;
     const Notifications = await import('expo-notifications');
     const all = await Notifications.getAllScheduledNotificationsAsync().catch(() => []);
-    for (const req of all) {
-      if ((req.content.data as { kind?: string } | undefined)?.kind === 'winddown') {
-        await Notifications.cancelScheduledNotificationAsync(req.identifier).catch(() => {});
-      }
-    }
+    await Promise.all(
+      all
+        .filter((req) => (req.content.data as { kind?: string } | undefined)?.kind === 'winddown')
+        .map((req) => Notifications.cancelScheduledNotificationAsync(req.identifier).catch(() => {}))
+    );
     if (!enabled) return;
     const m = /^(\d{1,2}):(\d{2})$/.exec(windDownStart.trim());
     if (!m) return;
@@ -392,17 +563,61 @@ export async function syncWindDownNotification(
     const opt = getOption();
     await Notifications.scheduleNotificationAsync({
       content: {
-        title: 'Bedtime Wind-Down',
-        body: 'Distracting apps are locking for the night. Time to rest.',
+        title: 'Bedtime Wind-Down Active',
+        body: `Distracting apps are locking for the night (${fmtTime12h(windDownStart)}).`,
         sound: opt.soundFile,
         priority: Notifications.AndroidNotificationPriority.HIGH,
-        data: { kind: 'winddown' },
+        color: '#6366F1',
+        data: { kind: 'winddown', route: '/(tabs)/block' },
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DAILY,
         hour,
         minute,
-        ...(Platform.OS === 'android' ? { channelId: opt.channelId } : {}),
+        ...(Platform.OS === 'android' ? { channelId: SHIELD_CHANNEL_ID } : {}),
+      },
+    });
+  } catch {
+    // non-fatal
+  }
+}
+
+export async function syncNightCurfewNotification(
+  enabled: boolean,
+  curfewStart: string,
+  curfewEnd: string
+): Promise<void> {
+  if (!canUseLocalNotifications()) return;
+  try {
+    const granted = await ensureChannelAndPermission();
+    if (!granted) return;
+    const Notifications = await import('expo-notifications');
+    const all = await Notifications.getAllScheduledNotificationsAsync().catch(() => []);
+    await Promise.all(
+      all
+        .filter((req) => (req.content.data as { kind?: string } | undefined)?.kind === 'curfew')
+        .map((req) => Notifications.cancelScheduledNotificationAsync(req.identifier).catch(() => {}))
+    );
+    if (!enabled) return;
+    const m = /^(\d{1,2}):(\d{2})$/.exec(curfewStart.trim());
+    if (!m) return;
+    const hour = Math.max(0, Math.min(23, Number(m[1])));
+    const minute = Math.max(0, Math.min(59, Number(m[2])));
+    const opt = getOption();
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: 'Night Curfew Locked In',
+        body: `Hard blackout active ${fmtTime12h(curfewStart)} – ${fmtTime12h(curfewEnd)}.`,
+        sound: opt.soundFile,
+        priority: Notifications.AndroidNotificationPriority.HIGH,
+        color: '#EF4444',
+        data: { kind: 'curfew', route: '/(tabs)/block' },
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DAILY,
+        hour,
+        minute,
+        ...(Platform.OS === 'android' ? { channelId: SHIELD_CHANNEL_ID } : {}),
       },
     });
   } catch {

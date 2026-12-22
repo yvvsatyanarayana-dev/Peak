@@ -18,7 +18,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { usePeak } from '@/context/PeakContext';
-import { Card } from '@/components/ui/Card';
+import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel, PulseDot, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import { PeakNative } from '@/modules/peak-blocker/src';
@@ -256,7 +256,7 @@ export default function SoundStudioScreen() {
 
         {/* Relaxing Lo-Fi Music Channels (2x3 Ruled Pocket-Synth Bento Matrix) */}
         <Text style={[styles.secLbl, { color: theme.textMuted }]}>LO-FI & RELAXED MUSIC</Text>
-        <View style={[styles.padHousing, { borderColor: theme.border, backgroundColor: theme.border }]}>
+        <BentoHousing>
           {[
             FOCUS_SOUND_OPTIONS.slice(0, 2),
             FOCUS_SOUND_OPTIONS.slice(2, 4),
@@ -267,17 +267,14 @@ export default function SoundStudioScreen() {
                 const idx = FOCUS_SOUND_OPTIONS.findIndex((o) => o.id === opt.id);
                 const active = !activeTrackId && soundPreset === opt.id;
                 return (
-                  <Pressable
+                  <BentoCell
                     key={opt.id}
+                    inverted={active}
                     onPress={() => {
                       hapticTap('light');
                       setActiveTrackId(null);
                       setSoundPreset(opt.id);
                     }}
-                    style={[
-                      styles.pad,
-                      { backgroundColor: active ? theme.primary : theme.surface },
-                    ]}
                   >
                     {active && <DotGridBackdrop inverted spacing={12} opacity={0.55} />}
                     <View style={styles.rowBetween}>
@@ -312,12 +309,12 @@ export default function SoundStudioScreen() {
                         {opt.subtitle}
                       </Text>
                     </View>
-                  </Pressable>
+                  </BentoCell>
                 );
               })}
             </View>
           ))}
-        </View>
+        </BentoHousing>
 
         {/* Your Uploaded Music Library */}
         <View style={styles.libHeader}>

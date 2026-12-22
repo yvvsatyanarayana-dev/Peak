@@ -48,7 +48,7 @@ export const SeismographCard: React.FC = React.memo(function SeismographCard() {
 
     const peakHour = new Date(startMs + peakBin * 1_800_000).getHours();
     const status =
-      total24h === 0 ? 'CALM' : total24h <= 4 ? 'STEADY' : total24h <= 10 ? 'ACTIVE' : 'TURBULENT';
+      total24h === 0 ? 'CALM' : total24h <= 4 ? 'STEADY' : total24h <= 10 ? 'ACTIVE' : 'HIGH ACTIVITY';
 
     return {
       points: pts.join(' '),
@@ -72,7 +72,7 @@ export const SeismographCard: React.FC = React.memo(function SeismographCard() {
             fontSize: 9,
             fontWeight: '900',
             letterSpacing: 0.9,
-            color: data.status === 'TURBULENT' ? theme.danger : theme.textSecondary,
+            color: data.status === 'HIGH ACTIVITY' ? theme.danger : theme.textSecondary,
           }}
         >
           {data.status}
@@ -103,12 +103,12 @@ export const SeismographCard: React.FC = React.memo(function SeismographCard() {
 
       <View style={[styles.footer, { borderTopColor: theme.border }]}>
         <View style={styles.footCol}>
-          <Text style={[styles.footLbl, { color: theme.textMuted }]}>SPIKES (24H)</Text>
+          <Text style={[styles.footLbl, { color: theme.textMuted }]}>ATTEMPTS (24H)</Text>
           <Text style={[styles.footVal, { color: theme.text }]}>{data.total24h}</Text>
         </View>
         <View style={[styles.vSep, { backgroundColor: theme.border }]} />
         <View style={styles.footCol}>
-          <Text style={[styles.footLbl, { color: theme.textMuted }]}>PEAK SPIKE</Text>
+          <Text style={[styles.footLbl, { color: theme.textMuted }]}>PEAK TIME</Text>
           <Text style={[styles.footVal, { color: theme.text }]}>{data.peakTimeLabel}</Text>
         </View>
         <View style={[styles.vSep, { backgroundColor: theme.border }]} />

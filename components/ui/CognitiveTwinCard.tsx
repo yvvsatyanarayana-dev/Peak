@@ -122,7 +122,7 @@ export const CognitiveTwinCard: React.FC = React.memo(function CognitiveTwinCard
         <View style={styles.footItem}>
           <ShieldAlert size={11} color={theme.textMuted} />
           <Text style={[styles.footTxt, { color: theme.textMuted }]}>
-            {twin.preemptionsToday} OS PRE-EMPTIONS
+            {twin.preemptionsToday} BLOCKED EARLY
           </Text>
         </View>
       </View>

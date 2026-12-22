@@ -1,5 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  Easing as ReanimatedEasing,
+  FadeInDown,
+  FadeInLeft,
+  FadeInRight,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
@@ -22,6 +34,7 @@ import {
 import { usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { SpecularSweep } from '@/components/ui/MotionView';
 import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel, PulseDot, RegistrationCorners, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import { ANDROID_APP_CATALOG } from '@/constants/catalog';
 import { PeakNative, NativePermissionStatus } from '@/modules/peak-blocker/src';
@@ -46,6 +59,69 @@ export default function OnboardingScreen() {
   const router = useRouter();
   const { theme, db, updateSettings, addBlockedItem, hapticTap } = usePeak();
   const [step, setStep] = useState(0);
+  const [stepDir, setStepDir] = useState<1 | -1>(1);
+  const progressAnim = useSharedValue(1 / TOTAL_STEPS);
+  const emblemFloat = useSharedValue(0);
+  const haloScale = useSharedValue(1);
+  const haloOpacity = useSharedValue(0.42);
+
+  const goToStep = (next: number) => {
+    setStepDir(next >= step ? 1 : -1);
+    setStep(next);
+  };
+
+  useEffect(() => {
+    progressAnim.value = withSpring((step + 1) / TOTAL_STEPS, {
+      damping: 20,
+      stiffness: 190,
+      mass: 0.7,
+    });
+  }, [step, progressAnim]);
+
+  useEffect(() => {
+    emblemFloat.value = withRepeat(
+      withSequence(
+        withTiming(-4, { duration: 1900, easing: ReanimatedEasing.inOut(ReanimatedEasing.sin) }),
+        withTiming(0, { duration: 1900, easing: ReanimatedEasing.inOut(ReanimatedEasing.sin) })
+      ),
+      -1,
+      false
+    );
+    haloScale.value = withRepeat(
+      withSequence(
+        withTiming(1.22, { duration: 2200, easing: ReanimatedEasing.out(ReanimatedEasing.cubic) }),
+        withTiming(1, { duration: 0 })
+      ),
+      -1,
+      false
+    );
+    haloOpacity.value = withRepeat(
+      withSequence(
+        withTiming(0, { duration: 2200, easing: ReanimatedEasing.out(ReanimatedEasing.cubic) }),
+        withTiming(0.42, { duration: 0 })
+      ),
+      -1,
+      false
+    );
+  }, [emblemFloat, haloScale, haloOpacity]);
+
+  const progressBarStyle = useAnimatedStyle(() => ({
+    width: `${Math.round(progressAnim.value * 100)}%`,
+  }));
+
+  const emblemStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: emblemFloat.value }],
+  }));
+
+  const haloStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: haloScale.value }],
+    opacity: haloOpacity.value,
+  }));
+
+  const stepEntering = (stepDir >= 0 ? FadeInRight : FadeInLeft)
+    .springify()
+    .damping(22)
+    .stiffness(240);
   const [goalMin, setGoalMin] = useState(db.settings.dailyGoalMinutes || 120);
   const [sharedBudgetMin, setSharedBudgetMin] = useState<number>(db.settings.sharedDailyBudgetMin ?? 60);
   const [morningGateOn, setMorningGateOn] = useState<boolean>(!!db.settings.morningDopamineGateEnabled);
@@ -59,11 +135,34 @@ export default function OnboardingScreen() {
   const [perms, setPerms] = useState<NativePermissionStatus>(() => PeakNative.getPermissionStatus());
 
   useEffect(() => {
-    const id = setInterval(() => {
-      setPerms(PeakNative.getPermissionStatus());
-    }, 1500);
-    return () => clearInterval(id);
-  }, []);
+    if (step !== 4) return;
+    const refresh = () => setPerms(PeakNative.getPermissionStatus());
+    refresh();
+    let id: ReturnType<typeof setInterval> | null = null;
+    const start = () => {
+      if (id) return;
+      id = setInterval(refresh, 2000);
+    };
+    const stop = () => {
+      if (id) {
+        clearInterval(id);
+        id = null;
+      }
+    };
+    if (AppState.currentState === 'active') start();
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') {
+        refresh();
+        start();
+      } else {
+        stop();
+      }
+    });
+    return () => {
+      stop();
+      sub.remove();
+    };
+  }, [step]);
 
   const togglePkg = (pkg: string) => {
     hapticTap('light');
@@ -124,39 +223,61 @@ export default function OnboardingScreen() {
           <View style={styles.topRow}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <PulseDot size={5} color={theme.text} />
-              <IndexLabel index={`0${step + 1}`} label={`0${TOTAL_STEPS} // INITIALIZE`} />
+              <IndexLabel index={`0${step + 1}`} label={`OF 0${TOTAL_STEPS} · SETUP`} />
             </View>
             {step < TOTAL_STEPS - 1 && (
-              <Pressable onPress={() => setStep(TOTAL_STEPS - 1)}>
+              <Pressable onPress={() => goToStep(TOTAL_STEPS - 1)}>
                 <Text style={[styles.skipTxt, { color: theme.textMuted }]}>SKIP</Text>
               </Pressable>
             )}
           </View>
           <SegmentedMeter value={(step + 1) / TOTAL_STEPS} segments={TOTAL_STEPS} height={4} style={{ gap: 6 }} />
+          <View style={[styles.progTrack, { backgroundColor: theme.surfaceAlt }]}>
+            <Animated.View style={[styles.progFill, { backgroundColor: theme.primary }, progressBarStyle]} />
+          </View>
         </View>
 
         {/* STEP 1 — Protocol Introduction */}
         {step === 0 && (
-          <View style={styles.stepWrap}>
+          <Animated.View key="step-0" entering={stepEntering} style={styles.stepWrap}>
             <Card style={{ width: '100%', alignItems: 'center', paddingVertical: 28, marginBottom: 14 }}>
               <DotGridBackdrop spacing={14} opacity={0.85} />
-              <View
-                style={{
-                  width: 88,
-                  height: 88,
-                  borderRadius: 22,
-                  borderWidth: 1,
-                  borderColor: theme.isDark ? 'rgba(255,255,255,0.18)' : 'rgba(9,9,11,0.12)',
-                  overflow: 'hidden',
-                  backgroundColor: '#000000',
-                  marginBottom: 16,
-                }}
-              >
-                <Image
-                  source={require('../assets/images/icon.png')}
-                  style={{ width: '100%', height: '100%' }}
-                  resizeMode="cover"
+              <SpecularSweep />
+              <View style={{ alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    {
+                      position: 'absolute',
+                      width: 88,
+                      height: 88,
+                      borderRadius: 22,
+                      borderWidth: 1.5,
+                      borderColor: theme.primary,
+                    },
+                    haloStyle,
+                  ]}
                 />
+                <Animated.View
+                  style={[
+                    {
+                      width: 88,
+                      height: 88,
+                      borderRadius: 22,
+                      borderWidth: 1,
+                      borderColor: theme.isDark ? 'rgba(255,255,255,0.18)' : 'rgba(9,9,11,0.12)',
+                      overflow: 'hidden',
+                      backgroundColor: '#000000',
+                    },
+                    emblemStyle,
+                  ]}
+                >
+                  <Image
+                    source={require('../assets/images/icon.png')}
+                    style={{ width: '100%', height: '100%' }}
+                    resizeMode="cover"
+                  />
+                </Animated.View>
               </View>
               <Text style={[styles.wordmark, { color: theme.text }]}>PEAK</Text>
               <Text style={[styles.h1, { color: theme.text }]}>
@@ -168,7 +289,10 @@ export default function OnboardingScreen() {
             </Card>
 
             {/* 2×2 Ruled Feature Housing */}
-            <View style={[styles.ruledHousing, { borderColor: theme.border, backgroundColor: theme.border }]}>
+            <Animated.View
+              entering={FadeInDown.delay(90).springify().damping(22)}
+              style={[styles.ruledHousing, { borderColor: theme.border, backgroundColor: theme.border }]}
+            >
               <View style={styles.ruledRow}>
                 <View style={[styles.ruledTile, { backgroundColor: theme.surface }]}>
                   <WifiOff size={16} color={theme.text} />
@@ -193,7 +317,7 @@ export default function OnboardingScreen() {
                   <Text style={[styles.bentoSub, { color: theme.textMuted }]}>Calls & SMS exempt</Text>
                 </View>
               </View>
-            </View>
+            </Animated.View>
 
             {/* Theme & Accent Tint Selector */}
             <Card style={{ width: '100%', marginTop: 14 }}>
@@ -309,12 +433,12 @@ export default function OnboardingScreen() {
                 })}
               </View>
             </Card>
-          </View>
+          </Animated.View>
         )}
 
         {/* STEP 2 — Daily Focus Goal */}
         {step === 1 && (
-          <View style={styles.stepWrap}>
+          <Animated.View key="step-1" entering={stepEntering} style={styles.stepWrap}>
             <View style={[styles.heroEmblem, { backgroundColor: theme.surface, borderColor: theme.borderStrong }]}>
               <RegistrationCorners size={10} inset={8} />
               <Target size={42} color={theme.text} strokeWidth={1.8} />
@@ -449,12 +573,12 @@ export default function OnboardingScreen() {
                 ))}
               </View>
             </Card>
-          </View>
+          </Animated.View>
         )}
 
         {/* STEP 3 — Starting Focus Profile */}
         {step === 2 && (
-          <View style={styles.stepWrap}>
+          <Animated.View key="step-2" entering={stepEntering} style={styles.stepWrap}>
             <View style={[styles.heroEmblem, { backgroundColor: theme.surface, borderColor: theme.borderStrong }]}>
               <RegistrationCorners size={10} inset={8} />
               <Shield size={40} color={theme.text} strokeWidth={1.8} />
@@ -525,12 +649,12 @@ export default function OnboardingScreen() {
                 );
               })}
             </View>
-          </View>
+          </Animated.View>
         )}
 
         {/* STEP 4 — Optional First Block List Selection */}
         {step === 3 && (
-          <View style={{ flex: 1, paddingTop: 6 }}>
+          <Animated.View key="step-3" entering={stepEntering} style={{ flex: 1, paddingTop: 6 }}>
             <Text style={[styles.h1, { color: theme.text, textAlign: 'left' }]}>
               Pick apps to guard
             </Text>
@@ -586,12 +710,12 @@ export default function OnboardingScreen() {
                 );
               })}
             </View>
-          </View>
+          </Animated.View>
         )}
 
         {/* STEP 5 — Live Android Permissions Setup */}
         {step === 4 && (
-          <View style={{ flex: 1, paddingTop: 6 }}>
+          <Animated.View key="step-4" entering={stepEntering} style={{ flex: 1, paddingTop: 6 }}>
             <View style={[styles.rowBetween, { marginBottom: 4 }]}>
               <Text style={[styles.h1, { color: theme.text, textAlign: 'left', marginTop: 0 }]}>
                 System permissions
@@ -653,7 +777,7 @@ export default function OnboardingScreen() {
                 SAFETY PROTOCOL: Phone calls, SMS, and emergency apps are permanently exempt. You can revoke any permission in Android Settings at any time.
               </Text>
             </Card>
-          </View>
+          </Animated.View>
         )}
 
         {/* Footer Controls */}
@@ -665,14 +789,14 @@ export default function OnboardingScreen() {
               icon={<ArrowRight size={16} color={theme.primaryText} />}
               onPress={() => {
                 hapticTap('light');
-                setStep(step + 1);
+                goToStep(step + 1);
               }}
             />
           ) : (
             <Button title="Launch Peak" fullWidth onPress={finish} />
           )}
           {step > 0 && (
-            <Button title="Back" variant="ghost" fullWidth compact onPress={() => setStep(step - 1)} />
+            <Button title="Back" variant="ghost" fullWidth compact onPress={() => goToStep(step - 1)} />
           )}
         </View>
       </ScrollView>
@@ -684,6 +808,8 @@ const styles = StyleSheet.create({
   safe: { flex: 1 },
   scroll: { flexGrow: 1, paddingHorizontal: Spacing.lg, paddingVertical: Spacing.lg },
   topHeader: { gap: 10, marginBottom: 20 },
+  progTrack: { height: 3, width: '100%', borderRadius: 2, overflow: 'hidden' },
+  progFill: { height: '100%', borderRadius: 2 },
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   skipTxt: { fontSize: 10, fontWeight: '800', letterSpacing: 1.2 },
   stepWrap: { alignItems: 'center', flex: 1, paddingTop: 14 },

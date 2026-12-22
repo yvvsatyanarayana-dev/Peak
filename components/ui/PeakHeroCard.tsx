@@ -143,7 +143,21 @@ export const PeakHeroCard: React.FC<PeakHeroCardProps> = React.memo(function Pea
       </View>
 
       {/* Integrated Hairline Footer Bar */}
-      <View style={[styles.footer, { borderTopColor: ruleColor }]}>
+      <View
+        style={[
+          styles.footer,
+          {
+            borderTopColor: ruleColor,
+            backgroundColor: inv
+              ? theme.isDark
+                ? 'rgba(0,0,0,0.08)'
+                : 'rgba(0,0,0,0.10)'
+              : theme.isDark
+              ? 'rgba(255,255,255,0.03)'
+              : 'rgba(0,0,0,0.025)',
+          },
+        ]}
+      >
         {[
           { lbl: 'RULES', val: String(enabledRules) },
           { lbl: 'GOAL', val: `${goalMinutes}M` },

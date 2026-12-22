@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { usePeak } from '@/context/PeakContext';
-import { Card } from '@/components/ui/Card';
+import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { SectionHeader } from '@/components/ui/ToggleRow';
@@ -249,46 +249,47 @@ export default function UnlockChallengeScreen() {
 
         {/* Seamless Ruled 1×2 Hardware Triggers */}
         <SectionHeader title="Hardware Triggers" />
-        <Card flush style={{ flexDirection: 'row', alignItems: 'stretch' }}>
-          <View style={{ flex: 1, padding: 14, backgroundColor: theme.surface }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-              <IndexLabel index="03" label="NFC" />
-              <Nfc size={15} color={theme.text} />
-            </View>
-            <Text style={[styles.cardTitle, { color: theme.text, marginTop: 10 }]}>NFC Tag</Text>
-            <Text style={[styles.cardSub, { color: theme.textMuted }]}>
-              {(() => {
-                const nfc = PeakNative.getNfcStatus();
-                if (nfc.supported && nfc.enabled) return 'Reader ready';
-                if (nfc.supported && !nfc.enabled) return 'Enable in Settings';
-                return 'Not available';
-              })()}
-            </Text>
+        <BentoHousing>
+          <View style={{ flexDirection: 'row', gap: 1 }}>
+            <BentoCell>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <IndexLabel index="03" label="NFC" />
+                <Nfc size={15} color={theme.text} />
+              </View>
+              <Text style={[styles.cardTitle, { color: theme.text, marginTop: 10 }]}>NFC Tag</Text>
+              <Text style={[styles.cardSub, { color: theme.textMuted }]}>
+                {(() => {
+                  const nfc = PeakNative.getNfcStatus();
+                  if (nfc.supported && nfc.enabled) return 'Reader ready';
+                  if (nfc.supported && !nfc.enabled) return 'Enable in Settings';
+                  return 'Not available';
+                })()}
+              </Text>
+            </BentoCell>
+            <BentoCell inverted={db.settings.chargerLockEnabled}>
+              <DotGridBackdrop inverted={db.settings.chargerLockEnabled} spacing={12} opacity={0.5} />
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <IndexLabel
+                  index="04"
+                  label={db.settings.chargerLockEnabled ? 'ON' : 'OFF'}
+                  inverted={db.settings.chargerLockEnabled}
+                />
+                <BatteryCharging size={15} color={db.settings.chargerLockEnabled ? theme.primaryText : theme.textMuted} />
+              </View>
+              <Text style={[styles.cardTitle, { color: db.settings.chargerLockEnabled ? theme.primaryText : theme.text, marginTop: 10 }]}>
+                {env.isCharging ? 'Charging' : 'Unplugged'}
+              </Text>
+              <Text
+                style={[
+                  styles.cardSub,
+                  { color: db.settings.chargerLockEnabled ? theme.primaryText : theme.textMuted, opacity: db.settings.chargerLockEnabled ? 0.68 : 1 },
+                ]}
+              >
+                {db.settings.chargerLockStart} – {db.settings.chargerLockEnd}
+              </Text>
+            </BentoCell>
           </View>
-          <View style={{ width: 1, backgroundColor: theme.border }} />
-          <View style={{ flex: 1, padding: 14, backgroundColor: db.settings.chargerLockEnabled ? theme.primary : theme.surface }}>
-            <DotGridBackdrop inverted={db.settings.chargerLockEnabled} spacing={12} opacity={0.5} />
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-              <IndexLabel
-                index="04"
-                label={db.settings.chargerLockEnabled ? 'ON' : 'OFF'}
-                inverted={db.settings.chargerLockEnabled}
-              />
-              <BatteryCharging size={15} color={db.settings.chargerLockEnabled ? theme.primaryText : theme.textMuted} />
-            </View>
-            <Text style={[styles.cardTitle, { color: db.settings.chargerLockEnabled ? theme.primaryText : theme.text, marginTop: 10 }]}>
-              {env.isCharging ? 'Charging' : 'Unplugged'}
-            </Text>
-            <Text
-              style={[
-                styles.cardSub,
-                { color: db.settings.chargerLockEnabled ? theme.primaryText : theme.textMuted, opacity: db.settings.chargerLockEnabled ? 0.68 : 1 },
-              ]}
-            >
-              {db.settings.chargerLockStart} – {db.settings.chargerLockEnd}
-            </Text>
-          </View>
-        </Card>
+        </BentoHousing>
 
         <View style={{ height: 40 }} />
       </ScrollView>

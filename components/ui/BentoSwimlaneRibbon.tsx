@@ -166,7 +166,7 @@ export const BentoSwimlaneRibbon: React.FC = React.memo(function BentoSwimlaneRi
       {/* Header Row */}
       <View style={styles.topRow}>
         <View style={{ flex: 1 }}>
-          <IndexLabel index="24H" label="DAY SWIMLANE" />
+          <IndexLabel index="24H" label="TODAY'S TIMELINE" />
           <Text style={{ fontSize: 10.5, color: theme.textMuted, marginTop: 2 }} numberOfLines={1}>
             {activeNowBlock
               ? `Now: ${activeNowBlock.label} · ${fmtMin(nowMin)}`

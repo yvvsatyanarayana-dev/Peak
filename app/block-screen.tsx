@@ -17,7 +17,7 @@ import {
   Wallet,
 } from 'lucide-react-native';
 import { usePeak } from '@/context/PeakContext';
-import { Card } from '@/components/ui/Card';
+import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { DotGridBackdrop, IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import { INTENT_REASONS, TYPING_CHALLENGE_PARAGRAPHS } from '@/constants/catalog';
@@ -355,7 +355,7 @@ export default function BlockInterventionScreen() {
           {regretEnabled && (recentRegrets.length > 0 || (item && (item.launchesToday > 0 || todayUsedMin > 0))) && (
             <Card style={{ marginTop: 14 }}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <IndexLabel index="REPLAY" label="REGRET HISTORY" />
+                <IndexLabel index="REPLAY" label="RECENT OPENS" />
                 <Text style={{ fontSize: 10.5, fontWeight: '900', color: effectiveRegretLeft > 0 ? theme.amber : theme.emerald }}>
                   {effectiveRegretLeft > 0 ? `WAIT ${effectiveRegretLeft}S` : 'READY'}
                 </Text>
@@ -388,7 +388,7 @@ export default function BlockInterventionScreen() {
           {boredomEnabled && (
             <Card style={{ marginTop: 14 }}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <IndexLabel index="RESET" label="30S MICRO-TASK" />
+                <IndexLabel index="RESET" label="30S BREATHING RESET" />
                 <Text style={{ fontSize: 10.5, fontWeight: '800', color: microDone ? theme.emerald : theme.textMuted }}>
                   {microDone ? 'DONE (+1M)' : 'QUICK RESET'}
                 </Text>
@@ -399,10 +399,10 @@ export default function BlockInterventionScreen() {
               <Button
                 title={
                   microDone
-                    ? 'Micro-Reset Completed (+1m)'
+                    ? 'Reset Completed (+1m Earned)'
                     : microLeft !== null
                       ? `Breathe & Reset... ${microLeft}s`
-                      : 'Start 30s Reset (+1m Wallet)'
+                      : 'Start 30s Reset (+1m Free Time)'
                 }
                 variant="secondary"
                 compact
@@ -617,54 +617,57 @@ export default function BlockInterventionScreen() {
             </Card>
           )}
 
-          {/* Indexed 2×2 Bento Unlock Options */}
-          <View style={styles.optionsGrid}>
-            <Card onPress={handleSpendWallet} style={styles.optCard}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <IndexLabel index="01" label="WALLET" />
-                <Wallet size={15} color={theme.text} />
-              </View>
-              <Text style={[styles.optTitle, { color: theme.text }]}>Spend Wallet</Text>
-              <Text style={[styles.optSub, { color: theme.textMuted }]}>
-                Bal: {formatClock(db.settings.walletBalanceSec)}
-              </Text>
-            </Card>
+          {/* Indexed 2×2 Ruled Bento Unlock Options */}
+          <BentoHousing style={{ marginTop: 14 }}>
+            <View style={{ flexDirection: 'row', gap: 1 }}>
+              <BentoCell onPress={handleSpendWallet}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <IndexLabel index="01" label="WALLET" />
+                  <Wallet size={15} color={theme.text} />
+                </View>
+                <Text style={[styles.optTitle, { color: theme.text }]}>Spend Wallet</Text>
+                <Text style={[styles.optSub, { color: theme.textMuted }]}>
+                  Bal: {formatClock(db.settings.walletBalanceSec)}
+                </Text>
+              </BentoCell>
 
-            <Card
-              onPress={() => {
-                if (unlockMode !== 'friction') setFrictionLeft(frictionTotal);
-                setUnlockMode('friction');
-              }}
-              style={styles.optCard}
-            >
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <IndexLabel index="02" label="WAIT" />
-                <Lock size={15} color={theme.text} />
-              </View>
-              <Text style={[styles.optTitle, { color: theme.text }]}>Wait & Unlock</Text>
-              <Text style={[styles.optSub, { color: theme.textMuted }]}>
-                {frictionTotal}s friction
-              </Text>
-            </Card>
+              <BentoCell
+                onPress={() => {
+                  if (unlockMode !== 'friction') setFrictionLeft(frictionTotal);
+                  setUnlockMode('friction');
+                }}
+              >
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <IndexLabel index="02" label="WAIT" />
+                  <Lock size={15} color={theme.text} />
+                </View>
+                <Text style={[styles.optTitle, { color: theme.text }]}>Wait & Unlock</Text>
+                <Text style={[styles.optSub, { color: theme.textMuted }]}>
+                  {frictionTotal}s friction
+                </Text>
+              </BentoCell>
+            </View>
 
-            <Card onPress={() => setUnlockMode('typing')} style={styles.optCard}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <IndexLabel index="03" label="TYPE" />
-                <Keyboard size={15} color={theme.text} />
-              </View>
-              <Text style={[styles.optTitle, { color: theme.text }]}>Typing Test</Text>
-              <Text style={[styles.optSub, { color: theme.textMuted }]}>Exact paragraph</Text>
-            </Card>
+            <View style={{ flexDirection: 'row', gap: 1 }}>
+              <BentoCell onPress={() => setUnlockMode('typing')}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <IndexLabel index="03" label="TYPE" />
+                  <Keyboard size={15} color={theme.text} />
+                </View>
+                <Text style={[styles.optTitle, { color: theme.text }]}>Typing Test</Text>
+                <Text style={[styles.optSub, { color: theme.textMuted }]}>Exact paragraph</Text>
+              </BentoCell>
 
-            <Card onPress={() => router.push('/unlock-challenge')} style={styles.optCard}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <IndexLabel index="04" label="KEY" />
-                <QrCode size={15} color={theme.text} />
-              </View>
-              <Text style={[styles.optTitle, { color: theme.text }]}>QR / Steps / NFC</Text>
-              <Text style={[styles.optSub, { color: theme.textMuted }]}>Real-world key</Text>
-            </Card>
-          </View>
+              <BentoCell onPress={() => router.push('/unlock-challenge')}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <IndexLabel index="04" label="KEY" />
+                  <QrCode size={15} color={theme.text} />
+                </View>
+                <Text style={[styles.optTitle, { color: theme.text }]}>QR / Steps / NFC</Text>
+                <Text style={[styles.optSub, { color: theme.textMuted }]}>Real-world key</Text>
+              </BentoCell>
+            </View>
+          </BentoHousing>
 
           {db.settings.pinHash && (
             <Button

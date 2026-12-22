@@ -344,7 +344,7 @@ export const HolographicFocusField: React.FC = React.memo(function HolographicFo
           >
             <Wind size={11} color={fieldColor} />
             <Text style={[styles.pillTxt, { color: theme.text }]}>
-              {breathMode === 'coherent' ? '5-5 COHERENT' : breathMode === 'box' ? '4-4 BOX' : '4-7-8 DEEP'}
+              {breathMode === 'coherent' ? '5s–5s CALM' : breathMode === 'box' ? '4s–4s BOX' : '4-7-8 DEEP'}
             </Text>
           </Pressable>
 
@@ -356,7 +356,7 @@ export const HolographicFocusField: React.FC = React.memo(function HolographicFo
             style={[styles.pillBtn, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}
           >
             <Activity size={11} color={fieldColor} />
-            <Text style={[styles.pillTxt, { color: theme.text }]}>HR {hrBpm} BPM</Text>
+            <Text style={[styles.pillTxt, { color: theme.text }]}>{hrBpm} BPM</Text>
           </Pressable>
         </View>
       </Card>
@@ -405,7 +405,7 @@ export const HolographicFocusField: React.FC = React.memo(function HolographicFo
               >
                 <Wind size={12} color={fieldColor} />
                 <Text style={styles.fsControlTxt}>
-                  {breathMode === 'coherent' ? '5-5 COHERENT' : breathMode === 'box' ? '4-4 BOX' : '4-7-8 DEEP'}
+                  {breathMode === 'coherent' ? '5s–5s CALM' : breathMode === 'box' ? '4s–4s BOX' : '4-7-8 DEEP'}
                 </Text>
               </Pressable>
               <Pressable

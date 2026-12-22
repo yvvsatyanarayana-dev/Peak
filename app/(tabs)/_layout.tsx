@@ -24,7 +24,7 @@ export default function TabsLayout() {
         headerShown: false,
         freezeOnBlur: true,
         lazy: true,
-        animation: 'none',
+        animation: 'fade',
       }}
     >
       <Tabs.Screen name="index" options={{ title: 'Home' }} />

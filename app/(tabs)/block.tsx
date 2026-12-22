@@ -28,7 +28,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { usePeak, useFocusStats } from '@/context/PeakContext';
-import { Card } from '@/components/ui/Card';
+import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { SectionHeader } from '@/components/ui/ToggleRow';
@@ -830,8 +830,8 @@ export default function BlockScreen() {
               </View>
             </Card>
 
-            {/* Strict Discipline Modes (2×2 Anti-Bypass Matrix) */}
-            <View style={[styles.ruledHousing, { borderColor: theme.border, backgroundColor: theme.border, marginTop: 10 }]}>
+            {/* Strict Discipline Modes (2×2 Ruled Bento Grid) */}
+            <BentoHousing style={{ marginTop: 10 }}>
               {[
                 [
                   {
@@ -872,16 +872,16 @@ export default function BlockScreen() {
                 [
                   {
                     idx: '07',
-                    title: 'Regret Replay',
-                    sub: 'Last 3 opens + 5s gate',
+                    title: '5s Pause Gate',
+                    sub: 'Shows recent opens first',
                     key: 'regretReplayEnabled' as const,
                     active: db.settings.regretReplayEnabled !== false,
                     onToggle: () => updateSettings({ regretReplayEnabled: db.settings.regretReplayEnabled === false }),
                   },
                   {
                     idx: '08',
-                    title: 'Decoy Redirect',
-                    sub: 'Auto-open substitute app',
+                    title: 'Study Redirect',
+                    sub: 'Open a study app instead',
                     key: 'silentRedirectEnabled' as const,
                     active: !!db.settings.silentRedirectEnabled,
                     onToggle: () => updateSettings({ silentRedirectEnabled: !db.settings.silentRedirectEnabled }),
@@ -890,16 +890,16 @@ export default function BlockScreen() {
                 [
                   {
                     idx: '09',
-                    title: 'Anti-Hopping',
-                    sub: '90s cool-off across apps',
+                    title: 'App Switch Delay',
+                    sub: '90s wait between apps',
                     key: 'antiHoppingCooldownEnabled' as const,
                     active: !!db.settings.antiHoppingCooldownEnabled,
                     onToggle: () => updateSettings({ antiHoppingCooldownEnabled: !db.settings.antiHoppingCooldownEnabled }),
                   },
                   {
                     idx: '10',
-                    title: 'Micro-Task Deck',
-                    sub: '30s boredom reset',
+                    title: 'Quick Reset',
+                    sub: '30s breathing break',
                     key: 'boredomDeckEnabled' as const,
                     active: db.settings.boredomDeckEnabled !== false,
                     onToggle: () => updateSettings({ boredomDeckEnabled: db.settings.boredomDeckEnabled === false }),
@@ -908,8 +908,9 @@ export default function BlockScreen() {
               ].map((pair, rIdx) => (
                 <View key={rIdx} style={styles.ruledRow}>
                   {pair.map((tile) => (
-                    <Pressable
+                    <BentoCell
                       key={tile.idx}
+                      inverted={tile.active}
                       onPress={() => {
                         const effectiveBlockReason =
                           tile.key === 'earnedOnlyAccessEnabled' && activeBlockReason === 'Earned-Only Mode is active'
@@ -932,10 +933,6 @@ export default function BlockScreen() {
                         hapticTap('light');
                         tile.onToggle();
                       }}
-                      style={[
-                        styles.ruledCell,
-                        { backgroundColor: tile.active ? theme.primary : theme.surface },
-                      ]}
                     >
                       <View style={styles.rowBetween}>
                         <IndexLabel index={tile.idx} label={tile.active ? 'ON' : 'OFF'} inverted={tile.active} />
@@ -946,11 +943,11 @@ export default function BlockScreen() {
                       <Text style={[styles.bentoTileSub, { color: tile.active ? theme.primaryText : theme.textMuted, opacity: tile.active ? 0.68 : 1 }]}>
                         {tile.sub}
                       </Text>
-                    </Pressable>
+                    </BentoCell>
                   ))}
                 </View>
               ))}
-            </View>
+            </BentoHousing>
 
             {db.settings.nightCurfewEnabled && <NightCurfewCard />}
 
@@ -1616,7 +1613,7 @@ export default function BlockScreen() {
               </View>
             </Card>
 
-            <SectionHeader title="Blocked Websites, Paths & Regex" />
+            <SectionHeader title="Blocked Websites & Keywords" />
             {webItems.length === 0 ? (
               <Card style={styles.emptyCard}>
                 <Globe size={28} color={theme.textMuted} />

@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { Stack, useRootNavigationState, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -14,7 +15,7 @@ import { installThemedAlertOverride } from '@/utils/peakAlert';
 installThemedAlertOverride();
 
 const RootNavigator: React.FC = () => {
-  const { hydrated, theme, db, celebration } = usePeak();
+  const { hydrated, theme, db, celebration, timer, startFocusSession, extendFocusSession } = usePeak();
   const router = useRouter();
   const segments = useSegments();
   const navState = useRootNavigationState();
@@ -30,6 +31,69 @@ const RootNavigator: React.FC = () => {
       return () => cancelAnimationFrame(raf);
     }
   }, [hydrated, navState?.key, db.settings.onboardingDone, segments, router]);
+
+  // Deep-link to the matching Peak screen when the user taps an Android/iOS notification
+  useEffect(() => {
+    if (
+      Platform.OS === 'web' ||
+      Constants.executionEnvironment === ExecutionEnvironment.StoreClient ||
+      !hydrated ||
+      !navState?.key
+    ) {
+      return;
+    }
+    let sub: { remove: () => void } | null = null;
+    const handleResponse = (response: {
+      actionIdentifier?: string;
+      notification: { request: { content: { data?: Record<string, unknown> } } };
+    }) => {
+      const actionId = response.actionIdentifier;
+      const data = response.notification.request.content.data as { route?: string } | undefined;
+      if (actionId === 'start_focus_25') {
+        if (!timer.isRunning) {
+          startFocusSession({
+            label: 'Quick Focus',
+            mode: 'pomodoro',
+            focusMin: 25,
+            breakMin: 5,
+            cyclesTarget: 4,
+          });
+        }
+        router.navigate('/(tabs)/focus');
+        return;
+      }
+      if (actionId === 'extend_focus_5') {
+        if (timer.isRunning) extendFocusSession(5);
+        router.navigate('/(tabs)/focus');
+        return;
+      }
+      if (actionId === 'open_timetable') {
+        router.navigate('/planner');
+        return;
+      }
+      if (actionId === 'open_focus') {
+        router.navigate('/(tabs)/focus');
+        return;
+      }
+      const route = data?.route;
+      if (route && typeof route === 'string') {
+        router.navigate(route as never);
+      }
+    };
+    import('expo-notifications')
+      .then((Notifications) => {
+        Notifications.getLastNotificationResponseAsync()
+          .then((last) => {
+            if (last) handleResponse(last as never);
+          })
+          .catch(() => {});
+        sub = Notifications.addNotificationResponseReceivedListener(handleResponse as never);
+      })
+      .catch(() => {});
+    return () => {
+      sub?.remove();
+    };
+  }, [hydrated, navState?.key, router, timer.isRunning, startFocusSession, extendFocusSession]);
 
   if (!hydrated) {
     return (
@@ -53,7 +117,7 @@ const RootNavigator: React.FC = () => {
         screenOptions={{
           headerShown: false,
           contentStyle: { backgroundColor: theme.bg },
-          animation: 'fade',
+          animation: Platform.OS === 'ios' ? 'default' : 'fade_from_bottom',
           animationDuration: 160,
         }}
       >

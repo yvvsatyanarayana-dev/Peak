@@ -125,7 +125,7 @@ export const BlackBoxCard: React.FC = React.memo(function BlackBoxCard() {
         </>
       ) : (
         <Text style={[styles.sub, { color: theme.textMuted }]}>
-          Finish your first focus session to view its live flow flight-recorder timeline.
+          Finish your first focus session to view its timeline.
         </Text>
       )}
     </Card>

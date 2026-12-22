@@ -48,7 +48,7 @@ export const DistractionGraphCard: React.FC = React.memo(function DistractionGra
   return (
     <Card>
       <View style={styles.topRow}>
-        <IndexLabel index="GRAPH" label="ON-DEVICE DISTRACTION MAP" />
+        <IndexLabel index="MAP" label="APP SWITCHING MAP" />
         <Text style={[styles.statPill, { color: theme.textMuted }]}>
           {graph.totalEvents} EVENTS
         </Text>

@@ -26,7 +26,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { usePeak, useFocusStats } from '@/context/PeakContext';
-import { Card } from '@/components/ui/Card';
+import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { SectionHeader, ToggleRow } from '@/components/ui/ToggleRow';
@@ -692,7 +692,7 @@ export default function RulesScreen() {
 
         {/* Seamless 2×2 Ruled Bento Commitment Matrix */}
         <MotionView delay={60} distance={8}>
-        <View style={[styles.ruledHousing, { borderColor: theme.border, backgroundColor: theme.border, marginTop: 8 }]}>
+        <BentoHousing style={{ marginTop: 8 }}>
           {[
             [
               {
@@ -741,8 +741,9 @@ export default function RulesScreen() {
           ].map((pair, rIdx) => (
             <View key={rIdx} style={styles.ruledRow}>
               {pair.map((tile) => (
-                <Pressable
+                <BentoCell
                   key={tile.idx}
+                  inverted={tile.active}
                   onPress={() => {
                     if (tile.active && isShieldProtected) {
                       Alert.alert(
@@ -754,10 +755,6 @@ export default function RulesScreen() {
                     hapticTap('light');
                     tile.toggle();
                   }}
-                  style={[
-                    styles.bentoCell,
-                    { backgroundColor: tile.active ? theme.primary : theme.surface },
-                  ]}
                 >
                   <View style={styles.rowBetween}>
                     <IndexLabel index={tile.idx} label={tile.active ? 'ON' : 'OFF'} inverted={tile.active} />
@@ -781,11 +778,11 @@ export default function RulesScreen() {
                   >
                     {tile.sub}
                   </Text>
-                </Pressable>
+                </BentoCell>
               ))}
             </View>
           ))}
-        </View>
+        </BentoHousing>
         </MotionView>
 
         <Button
@@ -952,7 +949,7 @@ export default function RulesScreen() {
         ))}
 
         {/* Smart Rule Builder (Multi-Condition IF -> AND -> THEN) */}
-        <SectionHeader title="Smart Automation (IF → AND → THEN)" />
+        <SectionHeader title="Smart Automation" />
         <Card>
           <Text style={[styles.microLabel, { color: theme.textMuted }]}>1-TAP TEMPLATES</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
@@ -1028,7 +1025,7 @@ export default function RulesScreen() {
             style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border, marginBottom: 10 }]}
           />
 
-          <Text style={[styles.microLabel, { color: theme.textMuted }]}>IF / AND CONDITIONS</Text>
+          <Text style={[styles.microLabel, { color: theme.textMuted }]}>WHEN</Text>
           <View style={styles.triggerGrid}>
             {[
               { id: 'time' as const, label: 'Time', icon: Clock },
@@ -1046,13 +1043,13 @@ export default function RulesScreen() {
                   style={[
                     styles.trigChip,
                     {
-                      backgroundColor: active ? theme.primarySoft : theme.surfaceAlt,
+                      backgroundColor: active ? theme.primary : theme.surfaceAlt,
                       borderColor: active ? theme.primary : theme.border,
                     },
                   ]}
                 >
-                  <Icon size={12} color={active ? theme.accent : theme.textMuted} />
-                  <Text style={{ fontSize: 11, fontWeight: '700', color: active ? theme.accent : theme.textSecondary }}>
+                  <Icon size={12} color={active ? theme.primaryText : theme.textMuted} />
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: active ? theme.primaryText : theme.textSecondary }}>
                     {t.label}
                   </Text>
                 </Pressable>
@@ -1118,7 +1115,7 @@ export default function RulesScreen() {
 
           <View style={[styles.sep, { backgroundColor: theme.border }]} />
 
-          <Text style={[styles.microLabel, { color: theme.textMuted }]}>THEN RUN ACTIONS</Text>
+          <Text style={[styles.microLabel, { color: theme.textMuted }]}>THEN DO</Text>
           {db.profiles.length > 0 && (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
               <View style={{ flexDirection: 'row', gap: 6 }}>
@@ -1131,12 +1128,12 @@ export default function RulesScreen() {
                       style={[
                         styles.trigChip,
                         {
-                          backgroundColor: selected ? theme.text : theme.surfaceAlt,
-                          borderColor: selected ? theme.text : theme.border,
+                          backgroundColor: selected ? theme.primary : theme.surfaceAlt,
+                          borderColor: selected ? theme.primary : theme.border,
                         },
                       ]}
                     >
-                      <Text style={{ fontSize: 11, fontWeight: '700', color: selected ? theme.bg : theme.textSecondary }}>
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: selected ? theme.primaryText : theme.textSecondary }}>
                         {p.name}
                       </Text>
                     </Pressable>
@@ -1217,12 +1214,12 @@ export default function RulesScreen() {
                     style={[
                       styles.prioChip,
                       {
-                        backgroundColor: active ? theme.text : theme.surfaceAlt,
-                        borderColor: active ? theme.text : theme.border,
+                        backgroundColor: active ? theme.primary : theme.surfaceAlt,
+                        borderColor: active ? theme.primary : theme.border,
                       },
                     ]}
                   >
-                    <Text style={{ fontSize: 10, fontWeight: '800', color: active ? theme.bg : theme.textMuted }}>
+                    <Text style={{ fontSize: 10, fontWeight: '800', color: active ? theme.primaryText : theme.textMuted }}>
                       {p.toUpperCase()}
                     </Text>
                   </Pressable>

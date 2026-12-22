@@ -91,7 +91,7 @@ export const AdversarialArenaCard: React.FC = React.memo(function AdversarialAre
         <View style={[styles.lvlPill, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
           <Flame size={11} color={theme.amber} />
           <Text style={[styles.lvlTxt, { color: theme.text }]}>
-            LV {policy.curriculumLevel} · {policy.antifragileScore}%
+            LEVEL {policy.curriculumLevel} · {policy.antifragileScore}%
           </Text>
         </View>
       </View>
@@ -148,7 +148,7 @@ export const AdversarialArenaCard: React.FC = React.memo(function AdversarialAre
                 { backgroundColor: theme.surfaceAlt, borderWidth: 1, borderColor: theme.danger },
               ]}
             >
-              <Text style={[styles.respTxt, { color: theme.danger }]}>SUCCUMB (-1)</Text>
+              <Text style={[styles.respTxt, { color: theme.danger }]}>GAVE IN (-1)</Text>
             </Pressable>
           </View>
         </View>
