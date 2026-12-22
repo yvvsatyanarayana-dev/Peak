@@ -249,6 +249,59 @@ object PeakRuleEngine {
     }
   }
 
+  /**
+   * Counts real-world app opens today from Android UsageEvents (ACTIVITY_RESUMED after >2s away or switching apps)
+   * so Opens/Day stays accurate even for opens before AccessibilityService started.
+   */
+  fun queryExactTodayLaunches(context: Context): Map<String, Int> {
+    return try {
+      val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+      @Suppress("DEPRECATION")
+      val mode = appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
+      if (mode != AppOpsManager.MODE_ALLOWED) return emptyMap()
+      val now = System.currentTimeMillis()
+      val cal = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+      }
+      val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+      val events = usm.queryEvents(cal.timeInMillis, now) ?: return emptyMap()
+      val counts = HashMap<String, Int>()
+      val lastResumeAt = HashMap<String, Long>()
+      var lastFgPkg = ""
+      val ev = UsageEvents.Event()
+      while (events.hasNextEvent()) {
+        events.getNextEvent(ev)
+        val pkg = ev.packageName?.lowercase() ?: continue
+        if (ev.eventType == UsageEvents.Event.ACTIVITY_RESUMED) {
+          val prevAt = lastResumeAt[pkg] ?: 0L
+          if (pkg != lastFgPkg && ev.timeStamp - prevAt > 3_000L) {
+            counts[pkg] = (counts[pkg] ?: 0) + 1
+          }
+          lastResumeAt[pkg] = ev.timeStamp
+          lastFgPkg = pkg
+        }
+      }
+      counts
+    } catch (_: Exception) {
+      emptyMap()
+    }
+  }
+
+  @Volatile private var cachedSystemLaunches: Map<String, Int> = emptyMap()
+  @Volatile private var cachedSystemLaunchesAtMs: Long = 0L
+
+  private fun getCachedSystemLaunchesToday(context: Context, pkg: String): Int {
+    val now = System.currentTimeMillis()
+    if (now - cachedSystemLaunchesAtMs > 15_000L) {
+      cachedSystemLaunches = queryExactTodayLaunches(context)
+      cachedSystemLaunchesAtMs = now
+    }
+    return cachedSystemLaunches[pkg.lowercase()] ?: 0
+  }
+
   private fun getLiveUsageTodaySec(context: Context, packageName: String): Long {
     val now = System.currentTimeMillis()
     val usageTtlMs = 4_000L
@@ -445,8 +498,22 @@ object PeakRuleEngine {
     if (!rules.optBoolean("morningDopamineGateEnabled", false)) return false
     val cleared = rules.optBoolean("morningGateClearedToday", false)
     val clearedDate = rules.optString("morningGateClearedDate", "")
-    if (!cleared) return true
-    return clearedDate.isNotEmpty() && clearedDate != todayDateKey()
+    if (cleared && (clearedDate.isEmpty() || clearedDate == todayDateKey())) return false
+    // Also treat Morning Gate as cleared if an earlier Timetable study/block window finished today
+    val cal = Calendar.getInstance()
+    val dow = cal.get(Calendar.DAY_OF_WEEK) - 1
+    val curMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+    val ttBlocks = rules.optJSONArray("timetableBlocks")
+    if (ttBlocks != null) {
+      for (i in 0 until ttBlocks.length()) {
+        val b = ttBlocks.optJSONObject(i) ?: continue
+        if (b.optInt("day", -1) != dow) continue
+        val sMin = parseHHMMToMin(b.optString("startTime")) ?: continue
+        val eMin = parseHHMMToMin(b.optString("endTime")) ?: continue
+        if (sMin < eMin && eMin <= curMin) return false
+      }
+    }
+    return true
   }
 
   fun isSettingsGuardBlocked(context: Context, packageName: String): Boolean {
@@ -577,6 +644,7 @@ object PeakRuleEngine {
     if (ttBlocks != null) {
       for (i in 0 until ttBlocks.length()) {
         val b = ttBlocks.optJSONObject(i) ?: continue
+        if (!b.optBoolean("autoBlock", true)) continue
         val bDay = b.optInt("day", -1)
         val sTime = b.optString("startTime")
         val eTime = b.optString("endTime")
@@ -690,7 +758,7 @@ object PeakRuleEngine {
       if (isMorningGateActiveNow(context)) {
         return RuleEvaluation(
           true,
-          "Morning Dopamine Gate · Complete a focus session first",
+          "Morning Focus Gate · Complete a focus session first",
           item.optString("id"),
           item.optString("name", packageName),
           "app",
@@ -745,7 +813,8 @@ object PeakRuleEngine {
       val launchLimit = item.optInt("launchLimit", 0)
       val launchesToday = maxOf(
         if (sameDay) item.optInt("launchesToday", 0) else 0,
-        getNativeLaunchesToday(context, packageName)
+        getNativeLaunchesToday(context, packageName),
+        if (launchLimit > 0) getCachedSystemLaunchesToday(context, packageName) else 0
       )
       val cleanPkg = packageName.lowercase()
       if (launchLimit > 0 && (launchesToday > launchLimit || (launchesToday == launchLimit && activeSessionPkg != cleanPkg))) {

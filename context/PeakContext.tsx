@@ -347,6 +347,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const lastAutoDndRef = useRef<boolean>(false);
   const cachedTtAutoActiveRef = useRef<boolean>(false);
   const lastNotifiedTtBlockRef = useRef<string | null>(null);
+  const lastAutoPomodoroTtIdRef = useRef<string | null>(null);
   const lastPrepNotifiedTtKeyRef = useRef<string | null>(null);
   const autoPausedForSafeAppRef = useRef<boolean>(false);
   const lastBreakCoachMinRef = useRef<number>(0);
@@ -644,9 +645,17 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         dailyGoalMinutes: curDb.settings.dailyGoalMinutes,
         sharedDailyBudgetMin: curDb.settings.sharedDailyBudgetMin ?? 0,
         morningDopamineGateEnabled: !!curDb.settings.morningDopamineGateEnabled,
-        morningGateClearedToday: curDb.sessions.some(
-          (s) => s.completed && todayKey(new Date(s.startTime)) === todayKeyStr
-        ),
+        morningGateClearedToday:
+          curDb.sessions.some(
+            (s) => s.completed && todayKey(new Date(s.startTime)) === todayKeyStr
+          ) ||
+          curDb.timetableBlocks.some(
+            (b) =>
+              (b.autoBlock || b.autoPomodoro) &&
+              b.day === curDay &&
+              parseHHMM(b.startTime) < parseHHMM(b.endTime) &&
+              parseHHMM(b.endTime) <= parseHHMM(nowHHMM)
+          ),
         morningGateClearedDate: todayKeyStr,
         nightCurfewEnabled: !!curDb.settings.nightCurfewEnabled,
         nightCurfewStart: curDb.settings.nightCurfewStart ?? '23:00',
@@ -689,6 +698,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         semanticSubjectKeywords: [
           ...(curDb.settings.semanticSubjectKeywords ?? ['programming', 'lecture', 'tutorial', 'course', 'documentation', 'english']),
           ...(activeTimetableBlock ? activeTimetableBlock.title.toLowerCase().split(/\W+/).filter((w) => w.length >= 3) : []),
+          ...(timerActive ? curTimer.label.toLowerCase().split(/\W+/).filter((w) => w.length >= 3) : []),
         ],
         floatingStudyPillEnabled: curDb.settings.floatingStudyPillEnabled !== false,
         cognitiveTwinEnabled: curDb.settings.cognitiveTwinEnabled !== false,
@@ -709,12 +719,13 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
             endTime: s.endTime,
           })),
         timetableBlocks: curDb.timetableBlocks
-          .filter((b) => b.autoBlock)
+          .filter((b) => b.autoBlock || b.autoPomodoro)
           .map((b) => ({
             title: b.title,
             day: b.day,
             startTime: b.startTime,
             endTime: b.endTime,
+            autoBlock: !!b.autoBlock,
           })),
         blockedItems: effectiveBlockedItems,
       };
@@ -1086,24 +1097,31 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
               },
             }));
           }
-          if (curAnyBlock.autoPomodoro && !timerRef.current.isRunning) {
-            const nowMin = dt.getHours() * 60 + dt.getMinutes();
-            const eMin = parseHHMM(curAnyBlock.endTime);
-            const remMin = (eMin - nowMin + 1440) % 1440;
-            if (remMin >= 1) {
-              const ttEndEpoch = now + remMin * 60_000 - dt.getSeconds() * 1000;
-              startFocusSessionRef.current?.({
-                label: curAnyBlock.title,
-                mode: 'custom',
-                focusMin: remMin,
-                breakMin: 5,
-                cyclesTarget: 1,
-                timetableEndMs: ttEndEpoch,
-              });
-            }
-          }
         } else if (!curAnyBlock) {
           lastNotifiedTtBlockRef.current = null;
+          lastAutoPomodoroTtIdRef.current = null;
+        }
+        if (
+          curAnyBlock &&
+          curAnyBlock.autoPomodoro &&
+          curAnyId !== lastAutoPomodoroTtIdRef.current &&
+          !timerRef.current.isRunning
+        ) {
+          lastAutoPomodoroTtIdRef.current = curAnyId;
+          const nowMin = dt.getHours() * 60 + dt.getMinutes();
+          const eMin = parseHHMM(curAnyBlock.endTime);
+          const remMin = (eMin - nowMin + 1440) % 1440;
+          if (remMin >= 1) {
+            const ttEndEpoch = now + remMin * 60_000 - dt.getSeconds() * 1000;
+            startFocusSessionRef.current?.({
+              label: curAnyBlock.title,
+              mode: 'custom',
+              focusMin: remMin,
+              breakMin: 5,
+              cyclesTarget: 1,
+              timetableEndMs: ttEndEpoch,
+            });
+          }
         }
 
         // Break Coach (20-20-20 eye rest) during active focus sessions
@@ -2054,10 +2072,20 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const isNightCurfew =
       !!prev.settings.nightCurfewEnabled &&
       isTimeWithinWindow(prev.settings.nightCurfewStart ?? '23:00', prev.settings.nightCurfewEnd ?? '07:00', new Date(now));
-    const todayStr = todayKey(new Date(now));
+    const todayDt = new Date(now);
+    const todayStr = todayKey(todayDt);
+    const todayDow = todayDt.getDay();
+    const nowMin = todayDt.getHours() * 60 + todayDt.getMinutes();
     const isMorningGate =
       !!prev.settings.morningDopamineGateEnabled &&
-      !prev.sessions.some((s) => s.completed && todayKey(new Date(s.startTime)) === todayStr);
+      !prev.sessions.some((s) => s.completed && todayKey(new Date(s.startTime)) === todayStr) &&
+      !prev.timetableBlocks.some(
+        (b) =>
+          (b.autoBlock || b.autoPomodoro) &&
+          b.day === todayDow &&
+          parseHHMM(b.startTime) < parseHHMM(b.endTime) &&
+          parseHHMM(b.endTime) <= nowMin
+      );
     const isStrictBlocked =
       isLockdown ||
       isFocusRunning ||

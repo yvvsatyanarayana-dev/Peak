@@ -199,16 +199,20 @@ class PeakBlockerModule : Module() {
     }
 
     Function("getUsageStatsToday") {
-      val usageMap = if (hasUsageStatsPermission()) PeakRuleEngine.queryExactTodayUsageMs(ctx) else emptyMap()
-      val launchesMap = PeakRuleEngine.getAllNativeLaunchesToday(ctx)
-      val allPkgs = LinkedHashSet<String>(usageMap.size + launchesMap.size).apply {
+      val hasStats = hasUsageStatsPermission()
+      val usageMap = if (hasStats) PeakRuleEngine.queryExactTodayUsageMs(ctx) else emptyMap()
+      val systemLaunchesMap = if (hasStats) PeakRuleEngine.queryExactTodayLaunches(ctx) else emptyMap()
+      val nativeLaunchesMap = PeakRuleEngine.getAllNativeLaunchesToday(ctx)
+      val allPkgs = LinkedHashSet<String>(usageMap.size + nativeLaunchesMap.size + systemLaunchesMap.size).apply {
         addAll(usageMap.keys)
-        addAll(launchesMap.keys)
+        addAll(nativeLaunchesMap.keys)
+        addAll(systemLaunchesMap.keys)
       }
       val arr = JSONArray()
       allPkgs.forEach { pkg ->
         val totalMs = usageMap[pkg] ?: 0L
-        val launches = launchesMap[pkg.lowercase()] ?: 0
+        val pkgLower = pkg.lowercase()
+        val launches = maxOf(nativeLaunchesMap[pkgLower] ?: 0, systemLaunchesMap[pkgLower] ?: 0)
         if (totalMs > 0L || launches > 0) {
           arr.put(
             JSONObject().apply {

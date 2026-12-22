@@ -306,9 +306,18 @@ export default function BlockScreen() {
       return 'Strict Night Curfew is active';
     }
     const todayStr = todayKey(minuteDt);
-    const clearedToday = db.sessions.some(
-      (s) => s.completed && todayKey(new Date(s.startTime)) === todayStr
-    );
+    const minuteDow = minuteDt.getDay();
+    const minuteMinOfDay = minuteDt.getHours() * 60 + minuteDt.getMinutes();
+    const clearedToday =
+      db.sessions.some((s) => s.completed && todayKey(new Date(s.startTime)) === todayStr) ||
+      db.timetableBlocks.some((b) => {
+        if ((!b.autoBlock && !b.autoPomodoro) || b.day !== minuteDow) return false;
+        const [sh, sm] = b.startTime.split(':').map(Number);
+        const [eh, em] = b.endTime.split(':').map(Number);
+        const sMin = (sh || 0) * 60 + (sm || 0);
+        const eMin = (eh || 0) * 60 + (em || 0);
+        return sMin < eMin && eMin <= minuteMinOfDay;
+      });
     if (db.settings.morningDopamineGateEnabled && !clearedToday) {
       return 'Morning Focus Gate is active';
     }

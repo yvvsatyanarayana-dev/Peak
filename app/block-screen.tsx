@@ -157,10 +157,21 @@ export default function BlockInterventionScreen() {
   const isNightCurfewActive =
     !!db.settings.nightCurfewEnabled &&
     isTimeWithinWindow(db.settings.nightCurfewStart ?? '23:00', db.settings.nightCurfewEnd ?? '07:00', new Date(nowMs));
-  const todayStr = todayKey(new Date(nowMs));
+  const nowDt = new Date(nowMs);
+  const todayStr = todayKey(nowDt);
+  const nowDow = nowDt.getDay();
+  const nowMinOfDay = nowDt.getHours() * 60 + nowDt.getMinutes();
   const isMorningGateActive =
     !!db.settings.morningDopamineGateEnabled &&
-    !db.sessions.some((s) => s.completed && todayKey(new Date(s.startTime)) === todayStr);
+    !db.sessions.some((s) => s.completed && todayKey(new Date(s.startTime)) === todayStr) &&
+    !db.timetableBlocks.some((b) => {
+      if ((!b.autoBlock && !b.autoPomodoro) || b.day !== nowDow) return false;
+      const [sh, sm] = b.startTime.split(':').map(Number);
+      const [eh, em] = b.endTime.split(':').map(Number);
+      const sMin = (sh || 0) * 60 + (sm || 0);
+      const eMin = (eh || 0) * 60 + (em || 0);
+      return sMin < eMin && eMin <= nowMinOfDay;
+    });
 
   const finishUnlock = React.useCallback(
     (method: 'timer' | 'typing' | 'pin' | 'wallet' | 'hold' | 'flashcard') => {
