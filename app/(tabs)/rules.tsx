@@ -60,7 +60,7 @@ import {
   sortRulesByPriority,
 } from '@/utils/automationEngine';
 import { getDensityTokens, Radius, Spacing } from '@/constants/theme';
-import { formatRemainingMs } from '@/utils/time';
+import { format12h, formatRemainingMs } from '@/utils/time';
 
 const DAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
@@ -883,7 +883,7 @@ export default function RulesScreen() {
                   {sch.strict && <Badge label="STRICT" tone="danger" />}
                 </View>
                 <Text style={{ color: theme.textMuted, fontSize: 11, marginTop: 3 }}>
-                  {sch.startTime} – {sch.endTime} · {getProfileName(sch.profileId)} · {sch.days.map((d) => DAYS[d]).join(' ')}
+                  {format12h(sch.startTime)} – {format12h(sch.endTime)} · {getProfileName(sch.profileId)} · {sch.days.map((d) => DAYS[d]).join(' ')}
                 </Text>
               </View>
               <Pressable

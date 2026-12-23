@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Lock, Shield, ShieldCheck } from 'lucide-react-native';
 import { usePeak } from '@/context/PeakContext';
 import { PulseDot } from '@/components/ui/HudPrimitives';
-import { formatRemainingMs, isTimeWithinWindow, todayKey } from '@/utils/time';
+import { formatRemainingMs, hasMorningGateCleared, isTimeWithinWindow } from '@/utils/time';
 
 export const ShieldTelemetryStrip: React.FC = React.memo(function ShieldTelemetryStrip() {
   const { theme, db, timer, nowMs, startQuickBlock, stopQuickBlock, hapticTap } = usePeak();
@@ -15,22 +15,10 @@ export const ShieldTelemetryStrip: React.FC = React.memo(function ShieldTelemetr
   const nowMinBucket = Math.floor(nowMs / 60_000);
   const { isCurfew, morningCleared } = useMemo(() => {
     const dt = new Date(nowMinBucket * 60_000);
-    const todayStr = todayKey(dt);
-    const dow = dt.getDay();
-    const nowMin = dt.getHours() * 60 + dt.getMinutes();
     const curfew =
       !!db.settings.nightCurfewEnabled &&
       isTimeWithinWindow(db.settings.nightCurfewStart ?? '23:00', db.settings.nightCurfewEnd ?? '07:00', dt);
-    const cleared =
-      db.sessions.some((s) => s.completed && todayKey(new Date(s.startTime)) === todayStr) ||
-      db.timetableBlocks.some((b) => {
-        if ((!b.autoBlock && !b.autoPomodoro) || b.day !== dow) return false;
-        const [sh, sm] = b.startTime.split(':').map(Number);
-        const [eh, em] = b.endTime.split(':').map(Number);
-        const sMin = (sh || 0) * 60 + (sm || 0);
-        const eMin = (eh || 0) * 60 + (em || 0);
-        return sMin < eMin && eMin <= nowMin;
-      });
+    const cleared = hasMorningGateCleared(db.sessions, db.timetableBlocks, dt);
     return { isCurfew: curfew, morningCleared: cleared };
   }, [
     nowMinBucket,
@@ -54,7 +42,7 @@ export const ShieldTelemetryStrip: React.FC = React.memo(function ShieldTelemetr
     : isQuick
     ? `SHIELD · ${formatRemainingMs(db.settings.quickBlockUntil, nowMs)}`
     : isCurfew
-    ? 'NIGHT CURFEW'
+    ? 'BEDTIME LOCK'
     : isMorningGate
     ? 'MORNING GATE'
     : isFocus

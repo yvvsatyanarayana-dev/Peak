@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Download,
@@ -10,12 +9,12 @@ import {
   Snowflake,
 } from 'lucide-react-native';
 import { usePeak, useFocusStats } from '@/context/PeakContext';
-import { Card } from '@/components/ui/Card';
+import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { CollapsibleSection, SectionHeader } from '@/components/ui/ToggleRow';
 import { BentoPageHero } from '@/components/ui/BentoPageHero';
-import { MotionView, SpecularSweep } from '@/components/ui/MotionView';
+import { SpecularSweep } from '@/components/ui/MotionView';
 import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import {
   CleanScoreGaugeChart,
@@ -233,6 +232,12 @@ export default function StatsScreen() {
     [db.blockEvents]
   );
 
+  const [belowFoldReady, setBelowFoldReady] = useState(false);
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => setBelowFoldReady(true));
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
   const nowMinBucket = Math.floor(nowMs / 60_000);
   const forecast = useMemo(
     () => computeRelapseForecast(db.blockEvents, db.sessions, nowMinBucket * 60_000),
@@ -305,80 +310,78 @@ export default function StatsScreen() {
           </View>
         )}
 
-        {/* Asymmetric Bento Pair: Trigger Report (1.38) + Inverted Year Total (1.00) */}
-        <Animated.View
-          entering={FadeInDown.delay(45).springify().damping(22).stiffness(240)}
-          style={{ flexDirection: 'row', gap: 8, marginTop: 8, alignItems: 'stretch' }}
-        >
-          <Card style={{ flex: 1.38, justifyContent: 'space-between', minHeight: 96 }}>
-            <IndexLabel index="01" label="TOP DISTRACTION" />
-            <Text style={{ color: theme.text, fontSize: 18, fontWeight: '900', letterSpacing: -0.4 }} numberOfLines={1}>
-              {stats.topTriggerApp
-                ? stats.topTriggerApp.name
-                : 'Clean slate'}
-            </Text>
-            <Text style={{ color: theme.textMuted, fontSize: 11, fontWeight: '600' }}>
-              {stats.topTriggerApp
-                ? `${stats.topTriggerApp.count}× blocked`
-                : 'No triggers logged yet'}
-            </Text>
-          </Card>
-          <Card inverted style={{ flex: 1, justifyContent: 'space-between', minHeight: 96 }}>
-            <SpecularSweep inverted />
-            <IndexLabel index="02" label="YEAR TOTAL" inverted />
-            <Text
-              style={{
-                color: theme.primaryText,
-                fontSize: 28,
-                fontWeight: '900',
-                letterSpacing: -1.2,
-                fontVariant: ['tabular-nums'],
-              }}
-              numberOfLines={1}
-            >
-              {formatMinutesCompact(stats.yearlyFocusMin)}
-            </Text>
-          </Card>
-        </Animated.View>
-
-        {/* Weekly Insights Summary */}
-        <Animated.View entering={FadeInDown.delay(95).springify().damping(22).stiffness(240)}>
-        <Card style={{ marginTop: 8 }}>
-          <View style={[styles.rowBetween, { marginBottom: 10 }]}>
-            <IndexLabel index="03" label="WEEKLY INSIGHTS" />
-            <Badge
-              label={`${weeklyInsights.goalHits}/7 GOAL HIT`}
-              tone={weeklyInsights.goalHits >= 4 ? 'emerald' : 'muted'}
-            />
-          </View>
-          <View style={{ flexDirection: 'row', alignItems: 'stretch', gap: 12 }}>
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 10, fontWeight: '800', color: theme.textMuted }}>BEST DAY</Text>
-              <Text style={{ fontSize: 16, fontWeight: '900', color: theme.text, marginTop: 2 }}>
-                {weeklyInsights.bestDay && weeklyInsights.bestDay.focusMin > 0
-                  ? `${dayShortLabel(weeklyInsights.bestDay.dateKey).toUpperCase()} · ${weeklyInsights.bestDay.focusMin}m`
-                  : 'No data'}
+        {/* Unified Ruled Bento Instrument: Top Distraction (1.38) + Year Total (1.00) + Weekly Insights */}
+        <BentoHousing style={{ marginTop: 8 }}>
+          <View style={{ flexDirection: 'row', gap: 1, alignItems: 'stretch' }}>
+            <BentoCell style={{ flex: 1.38, justifyContent: 'space-between', minHeight: 96 }}>
+              <IndexLabel index="01" label="TOP DISTRACTION" />
+              <Text style={{ color: theme.text, fontSize: 18, fontWeight: '900', letterSpacing: -0.4 }} numberOfLines={1}>
+                {stats.topTriggerApp
+                  ? stats.topTriggerApp.name
+                  : 'Clean slate'}
               </Text>
-            </View>
-            <View style={{ width: 1, backgroundColor: theme.border }} />
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 10, fontWeight: '800', color: theme.textMuted }}>7D AVG / DAY</Text>
-              <Text style={{ fontSize: 16, fontWeight: '900', color: theme.text, marginTop: 2, fontVariant: ['tabular-nums'] }}>
-                {weeklyInsights.avg7d}m
+              <Text style={{ color: theme.textMuted, fontSize: 11, fontWeight: '600' }}>
+                {stats.topTriggerApp
+                  ? `${stats.topTriggerApp.count}× blocked`
+                  : 'No triggers logged yet'}
               </Text>
-            </View>
+            </BentoCell>
+            <BentoCell inverted style={{ flex: 1, justifyContent: 'space-between', minHeight: 96 }}>
+              <SpecularSweep inverted />
+              <IndexLabel index="02" label="YEAR TOTAL" inverted />
+              <Text
+                style={{
+                  color: theme.primaryText,
+                  fontSize: 28,
+                  fontWeight: '900',
+                  letterSpacing: -1.2,
+                  fontVariant: ['tabular-nums'],
+                }}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+              >
+                {formatMinutesCompact(stats.yearlyFocusMin)}
+              </Text>
+            </BentoCell>
           </View>
-          <View style={{ marginTop: 10 }}>
-            <SegmentedMeter segments={7} value={weeklyInsights.goalHits / 7} height={4} />
-          </View>
-          <Text style={{ fontSize: 11.5, color: theme.textSecondary, marginTop: 8, lineHeight: 16 }}>
-            {weeklyInsights.tip}
-          </Text>
-        </Card>
-        </Animated.View>
 
+          <BentoCell>
+            <View style={[styles.rowBetween, { marginBottom: 10 }]}>
+              <IndexLabel index="03" label="WEEKLY INSIGHTS" />
+              <Badge
+                label={`${weeklyInsights.goalHits}/7 GOAL HIT`}
+                tone={weeklyInsights.goalHits >= 4 ? 'emerald' : 'muted'}
+              />
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'stretch', gap: 12 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 10, fontWeight: '800', color: theme.textMuted }}>BEST DAY</Text>
+                <Text style={{ fontSize: 16, fontWeight: '900', color: theme.text, marginTop: 2 }}>
+                  {weeklyInsights.bestDay && weeklyInsights.bestDay.focusMin > 0
+                    ? `${dayShortLabel(weeklyInsights.bestDay.dateKey).toUpperCase()} · ${weeklyInsights.bestDay.focusMin}m`
+                    : 'No data'}
+                </Text>
+              </View>
+              <View style={{ width: 1, backgroundColor: theme.border }} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 10, fontWeight: '800', color: theme.textMuted }}>7D AVG / DAY</Text>
+                <Text style={{ fontSize: 16, fontWeight: '900', color: theme.text, marginTop: 2, fontVariant: ['tabular-nums'] }}>
+                  {weeklyInsights.avg7d}m
+                </Text>
+              </View>
+            </View>
+            <View style={{ marginTop: 10 }}>
+              <SegmentedMeter segments={7} value={weeklyInsights.goalHits / 7} height={4} />
+            </View>
+            <Text style={{ fontSize: 11.5, color: theme.textSecondary, marginTop: 8, lineHeight: 16 }}>
+              {weeklyInsights.tip}
+            </Text>
+          </BentoCell>
+        </BentoHousing>
+
+        {belowFoldReady && (
+          <>
         {/* Focus Trend Area Chart */}
-        <MotionView delay={70} distance={8}>
         <CollapsibleSection title="7-Day Focus Trend">
         <Card>
           <View style={[styles.rowBetween, { marginBottom: 8 }]}>
@@ -390,10 +393,8 @@ export default function StatsScreen() {
           <FocusTrendAreaChart data={stats.weeklyDays} goalMin={db.settings.dailyGoalMinutes} />
         </Card>
         </CollapsibleSection>
-        </MotionView>
 
         {/* Self-Control Ratio Donut */}
-        <Animated.View entering={FadeInDown.delay(140).springify().damping(24).stiffness(230)}>
         <CollapsibleSection title="Self-Control Ratio">
         <Card>
           <View style={[styles.rowBetween, { marginBottom: 8 }]}>
@@ -408,10 +409,8 @@ export default function StatsScreen() {
           />
         </Card>
         </CollapsibleSection>
-        </Animated.View>
 
         {/* Weekly Comparison */}
-        <Animated.View entering={FadeInDown.delay(185).springify().damping(24).stiffness(230)}>
         <CollapsibleSection title="Weekly Report (Last 7 Days)">
         <Card>
           <View style={[styles.rowBetween, { marginBottom: 8 }]}>
@@ -426,10 +425,8 @@ export default function StatsScreen() {
           </Text>
         </Card>
         </CollapsibleSection>
-        </Animated.View>
 
         {/* Project Time Breakdown */}
-        <Animated.View entering={FadeInDown.delay(230).springify().damping(24).stiffness(230)}>
         <CollapsibleSection title="Project Time Breakdown">
         <Card>
           <View style={[styles.rowBetween, { marginBottom: 8 }]}>
@@ -441,7 +438,6 @@ export default function StatsScreen() {
           <ProjectBreakdownChart projects={db.projects} />
         </Card>
         </CollapsibleSection>
-        </Animated.View>
 
         {showAllCharts && (
           <>
@@ -477,7 +473,7 @@ export default function StatsScreen() {
         </CollapsibleSection>
 
         {/* Urge Forecast, Streak Multiplier & Focus Debt Ledger */}
-        <CollapsibleSection title="Urge Forecast & Streak Boost">
+        <CollapsibleSection title="Distraction Risk & Streak">
           <UrgeForecastCard />
         </CollapsibleSection>
 
@@ -852,7 +848,7 @@ export default function StatsScreen() {
         </Card>
 
         {/* Intention Log Audit */}
-        <SectionHeader title="Intention Log Audit" />
+        <SectionHeader title="Why You Unlocked" />
         <Card>
           {recentIntentions.length === 0 ? (
             <Text style={{ color: theme.textMuted, fontSize: 12 }}>
@@ -950,7 +946,7 @@ export default function StatsScreen() {
           <SectionHeader title="Distraction Forecast" />
               <Card style={{ gap: 8 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <IndexLabel index="AI" label="14-DAY RISK FORECAST" />
+                  <IndexLabel index="AI" label="14-DAY OUTLOOK" />
                   <Text
                     style={{
                       fontSize: 11,
@@ -1006,6 +1002,8 @@ export default function StatsScreen() {
             fullWidth
           />
         </View>
+          </>
+        )}
           </>
         )}
 

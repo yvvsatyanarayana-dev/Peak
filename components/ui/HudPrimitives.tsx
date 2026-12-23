@@ -132,25 +132,23 @@ export const GlassAmbientBackdrop: React.FC = () => null;
 /**
  * Live breathing hardware telemetry indicator dot.
  */
-export const PulseDot: React.FC<{ color?: string; size?: number; active?: boolean }> = ({
-  color,
-  size = 6,
-  active = true,
-}) => {
-  const { theme } = usePeak();
-  const dotColor = color ?? theme.text;
-  return (
-    <View
-      style={{
-        width: size,
-        height: size,
-        borderRadius: size / 2,
-        backgroundColor: dotColor,
-        opacity: active ? 1 : 0.4,
-      }}
-    />
-  );
-};
+export const PulseDot: React.FC<{ color?: string; size?: number; active?: boolean }> = React.memo(
+  function PulseDot({ color, size = 6, active = true }) {
+    const { theme } = usePeak();
+    const dotColor = color ?? theme.text;
+    return (
+      <View
+        style={{
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          backgroundColor: dotColor,
+          opacity: active ? 1 : 0.4,
+        }}
+      />
+    );
+  }
+);
 
 const styles = StyleSheet.create({
   meterRow: {

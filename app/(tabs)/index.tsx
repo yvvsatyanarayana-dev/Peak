@@ -22,7 +22,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { usePeak, useFocusStats } from '@/context/PeakContext';
-import { Card } from '@/components/ui/Card';
+import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { QuickCaptureModal } from '@/components/ui/QuickCaptureModal';
 import { PeakHeroCard } from '@/components/ui/PeakHeroCard';
 import { WeeklyStreakStrip } from '@/components/ui/WeeklyStreakStrip';
@@ -40,7 +40,7 @@ import { TimeLeftCard } from '@/components/ui/TimeLeftCard';
 import { BentoSwimlaneRibbon } from '@/components/ui/BentoSwimlaneRibbon';
 import { ChameleonEmblem } from '@/components/ui/ChameleonEmblem';
 import { Radius, Spacing } from '@/constants/theme';
-import { daysUntilDate, formatClock, formatMinutesCompact, formatRemainingMs, todayKey } from '@/utils/time';
+import { daysUntilDate, format12h, formatClock, formatMinutesCompact, formatRemainingMs, parseHHMM, todayKey } from '@/utils/time';
 
 const DEFAULT_HOME_SECTIONS = [
   'summary',
@@ -118,18 +118,14 @@ export default function HomeScreen() {
     const now = new Date(nowMinBucket * 60_000);
     const dow = now.getDay();
     const curMin = now.getHours() * 60 + now.getMinutes();
-    const toMin = (hhmm: string) => {
-      const [h, m] = hhmm.split(':').map(Number);
-      return (h || 0) * 60 + (m || 0);
-    };
     const found = db.timetableBlocks.find((b) => {
       if (!b.autoBlock || b.day !== dow) return false;
-      const s = toMin(b.startTime);
-      const e = toMin(b.endTime);
+      const s = parseHHMM(b.startTime);
+      const e = parseHHMM(b.endTime);
       return s <= e ? curMin >= s && curMin < e : curMin >= s || curMin < e;
     });
     if (!found) return null;
-    const eMin = toMin(found.endTime);
+    const eMin = parseHHMM(found.endTime);
     const remMin = Math.max(1, (eMin - curMin + 1440) % 1440);
     return {
       block: found,
@@ -189,16 +185,20 @@ export default function HomeScreen() {
     const liveBlock = liveMatches[0] ?? null;
     const nextBlock = liveBlock ?? allUpcoming[0] ?? null;
     const extraOverlapCount = liveMatches.length > 1 ? liveMatches.length - 1 : 0;
-    const toMin = (hhmm: string) => {
-      const [h, m] = hhmm.split(':').map(Number);
-      return (h || 0) * 60 + (m || 0);
-    };
-    const upNextTt =
-      nextBlock && !!liveBlock && !liveBlock.autoBlock && !liveBlock.autoPomodoro
-        ? db.timetableBlocks
-            .filter((b) => b.day === curDay && toMin(b.startTime) >= toMin(nextBlock.endTime))
-            .sort((a, b) => toMin(a.startTime) - toMin(b.startTime))[0] ?? null
-        : null;
+    const ttBlocks = db.timetableBlocks;
+    let upNextTt: (typeof ttBlocks)[number] | null = null;
+    if (nextBlock && !!liveBlock && !liveBlock.autoBlock && !liveBlock.autoPomodoro) {
+      const minStart = parseHHMM(nextBlock.endTime);
+      let bestStart = Infinity;
+      for (const b of ttBlocks) {
+        if (b.day !== curDay) continue;
+        const st = parseHHMM(b.startTime);
+        if (st >= minStart && st < bestStart) {
+          bestStart = st;
+          upNextTt = b;
+        }
+      }
+    }
     return { liveBlock, nextBlock, extraOverlapCount, nowMin, upNextTt };
   }, [db.timetableBlocks, db.timeBlocks, nowMinBucket]);
   const activeHero = isQuickActive || timer.isRunning || !!activeTimetableInfo;
@@ -210,6 +210,7 @@ export default function HomeScreen() {
   const [headerTrayOpen, setHeaderTrayOpen] = React.useState(false);
   const [breathOpen, setBreathOpen] = React.useState(false);
   const [belowFoldReady, setBelowFoldReady] = React.useState(false);
+  const handleOpenStats = React.useCallback(() => router.push('/(tabs)/stats'), [router]);
 
   React.useEffect(() => {
     const raf = requestAnimationFrame(() => setBelowFoldReady(true));
@@ -469,7 +470,7 @@ export default function HomeScreen() {
           enabledRules={enabledCount}
           streakDays={db.streak.current}
           level={stats.level}
-          onPressGoal={() => router.push('/(tabs)/stats')}
+          onPressGoal={handleOpenStats}
         />
 
         {/* Interactive 7-Day Streak Pill Strip */}
@@ -480,14 +481,14 @@ export default function HomeScreen() {
           tasks={db.tasks}
         />
 
-        {/* BENTO ROW 2: Asymmetric Bento Pair — Next Up Live Slot (1.32) + Top 1 Win (1.00) */}
-        <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, alignItems: 'stretch' }}>
+        {/* BENTO ROW 2: Asymmetric Ruled Bento Pair — Next Up Live Slot (1.32) + Top 1 Win (1.00) */}
+        <BentoHousing style={{ marginTop: 8 }}>
+          <View style={{ flexDirection: 'row', gap: 1, alignItems: 'stretch' }}>
           {/* Left: Live Next Up (Active/Upcoming Timetable + Planner Blocks or Next Task) */}
           {(() => {
             const { liveBlock, nextBlock, extraOverlapCount, nowMin, upNextTt } = nextUpBentoInfo;
             return (
-              <Card
-                flush
+              <BentoCell
                 style={{
                   flex: 1.32,
                   padding: 12,
@@ -511,7 +512,7 @@ export default function HomeScreen() {
                   />
                   <Text style={{ fontSize: 9.5, fontWeight: '800', color: theme.textMuted, fontVariant: ['tabular-nums'] }}>
                     {nextBlock
-                      ? `${nextBlock.startTime}–${nextBlock.endTime}`
+                      ? `${format12h(nextBlock.startTime)}–${format12h(nextBlock.endTime)}`
                       : nextTask
                         ? `${nextTask.estimatedMinutes || 25}M`
                         : 'FREE'}
@@ -539,12 +540,8 @@ export default function HomeScreen() {
                     </Text>
                   </Pressable>
                 ) : nextBlock ? (() => {
-                  const toMin = (hhmm: string) => {
-                    const [h, m] = hhmm.split(':').map(Number);
-                    return (h || 0) * 60 + (m || 0);
-                  };
-                  const sMin = toMin(nextBlock.startTime);
-                  const eMin = toMin(nextBlock.endTime);
+                  const sMin = parseHHMM(nextBlock.startTime);
+                  const eMin = parseHHMM(nextBlock.endTime);
                   const remBlockMin = liveBlock
                     ? Math.max(1, (eMin - nowMin + 1440) % 1440 || 1)
                     : Math.max(5, (eMin - sMin + 1440) % 1440 || 25);
@@ -570,7 +567,7 @@ export default function HomeScreen() {
                                 numberOfLines={1}
                                 style={{ fontSize: 10, fontWeight: '800', color: theme.textMuted }}
                               >
-                                UP NEXT · {upNextTt.title} ({upNextTt.startTime})
+                                UP NEXT · {upNextTt.title} ({format12h(upNextTt.startTime)})
                               </Text>
                             )}
                             <Pressable
@@ -730,7 +727,7 @@ export default function HomeScreen() {
                     </Pressable>
                   </View>
                 )}
-              </Card>
+              </BentoCell>
             );
           })()}
 
@@ -741,8 +738,7 @@ export default function HomeScreen() {
               db.settings.dailyIntentDate === today && !!db.settings.dailyIntentText?.trim();
             const showInput = !hasTodayIntent || editingIntent;
             return (
-              <Card
-                flush
+              <BentoCell
                 style={{
                   flex: 1,
                   padding: 12,
@@ -815,22 +811,17 @@ export default function HomeScreen() {
                     </Text>
                   </View>
                 )}
-              </Card>
+              </BentoCell>
             );
           })()}
-        </View>
+          </View>
+        </BentoHousing>
 
         {/* BENTO ROW 2B: Ruled Focus Profile Switcher (100% from SQLite db.profiles) */}
-        <View
+        <BentoHousing
           style={{
             marginTop: 8,
             flexDirection: 'row',
-            borderRadius: 14,
-            borderWidth: 1,
-            borderColor: theme.border,
-            backgroundColor: theme.border,
-            overflow: 'hidden',
-            gap: 1,
           }}
         >
           {db.profiles.slice(0, 4).map((p) => {
@@ -866,7 +857,7 @@ export default function HomeScreen() {
               </Pressable>
             );
           })}
-        </View>
+        </BentoHousing>
 
         {/* BENTO ROW 2C: Sculptural 1×3 Instant Focus Keys */}
         {!timer.isRunning && (

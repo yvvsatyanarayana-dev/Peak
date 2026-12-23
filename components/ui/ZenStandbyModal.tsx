@@ -59,6 +59,7 @@ export const ZenStandbyModal: React.FC<ZenStandbyModalProps> = React.memo(
     }, [visible]);
 
     const clockInfo = useMemo(() => {
+      if (!visible) return { timeStr: '', dateStr: '', activeBlock: undefined };
       const dt = new Date(nowMinBucket * 60_000);
       const timeStr = dt.toLocaleTimeString([], {
         hour: '2-digit',
@@ -75,7 +76,9 @@ export const ZenStandbyModal: React.FC<ZenStandbyModalProps> = React.memo(
         (b) => b.day === dow && isTimeWithinWindow(b.startTime, b.endTime, dt)
       );
       return { timeStr, dateStr, activeBlock };
-    }, [nowMinBucket, db.timetableBlocks]);
+    }, [visible, nowMinBucket, db.timetableBlocks]);
+
+    if (!visible) return null;
 
     return (
       <Modal

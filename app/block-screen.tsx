@@ -22,11 +22,71 @@ import { Button } from '@/components/ui/Button';
 import { DotGridBackdrop, IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import { INTENT_REASONS, TYPING_CHALLENGE_PARAGRAPHS } from '@/constants/catalog';
 import { verifyPin } from '@/utils/crypto';
-import { formatClock, formatRemainingMs, getRisingFrictionSeconds, isTimeWithinWindow, todayKey } from '@/utils/time';
+import { formatClock, formatRemainingMs, getRisingFrictionSeconds, hasMorningGateCleared, isTimeWithinWindow, todayKey } from '@/utils/time';
 import { Radius, Spacing } from '@/constants/theme';
 
 let persistedPinFailures = 0;
 let persistedPinLockUntil = 0;
+
+const BurnScrollCard = React.memo(function BurnScrollCard({
+  hourlyRate,
+  currency,
+  todayBurnCost,
+  yearlyDaysLost,
+  launchesToday,
+  primaryText,
+}: {
+  hourlyRate: number;
+  currency: string;
+  todayBurnCost: string;
+  yearlyDaysLost: string;
+  launchesToday: number | null;
+  primaryText: string;
+}) {
+  const [stareSec, setStareSec] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setStareSec((s) => s + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const liveBurnCost = ((stareSec / 3600) * hourlyRate).toFixed(3);
+
+  return (
+    <Card inverted style={{ marginTop: 14, gap: 10 }}>
+      <DotGridBackdrop inverted spacing={14} opacity={0.45} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <IndexLabel index="BURN" label="COST RIGHT NOW" inverted />
+        <Text style={{ fontSize: 10, fontWeight: '900', color: primaryText, opacity: 0.72, fontVariant: ['tabular-nums'] }}>
+          {stareSec}s STARING
+        </Text>
+      </View>
+      <Text style={{ color: primaryText, fontSize: 32, fontWeight: '900', letterSpacing: -0.9, fontVariant: ['tabular-nums'] }}>
+        {currency}{liveBurnCost}
+      </Text>
+      <View style={{ flexDirection: 'row', borderTopWidth: 1, borderTopColor: 'rgba(0,0,0,0.14)', paddingTop: 10 }}>
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontSize: 8, fontWeight: '800', letterSpacing: 1.0, color: primaryText, opacity: 0.6 }}>TODAY COST</Text>
+          <Text style={{ fontSize: 15, fontWeight: '900', color: primaryText, fontVariant: ['tabular-nums'], marginTop: 2 }}>
+            {currency}{todayBurnCost}
+          </Text>
+        </View>
+        <View style={{ width: 1, backgroundColor: 'rgba(0,0,0,0.14)', marginHorizontal: 10 }} />
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontSize: 8, fontWeight: '800', letterSpacing: 1.0, color: primaryText, opacity: 0.6 }}>YEARLY PACE</Text>
+          <Text style={{ fontSize: 15, fontWeight: '900', color: primaryText, fontVariant: ['tabular-nums'], marginTop: 2 }}>
+            {yearlyDaysLost} days/yr
+          </Text>
+        </View>
+        <View style={{ width: 1, backgroundColor: 'rgba(0,0,0,0.14)', marginHorizontal: 10 }} />
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontSize: 8, fontWeight: '800', letterSpacing: 1.0, color: primaryText, opacity: 0.6 }}>OPENS</Text>
+          <Text style={{ fontSize: 15, fontWeight: '900', color: primaryText, fontVariant: ['tabular-nums'], marginTop: 2 }}>
+            {launchesToday !== null ? `${launchesToday}×` : '—'}
+          </Text>
+        </View>
+      </View>
+    </Card>
+  );
+});
 
 export default function BlockInterventionScreen() {
   const router = useRouter();
@@ -40,6 +100,7 @@ export default function BlockInterventionScreen() {
     spendWalletSeconds,
     addWalletSeconds,
     reviewFlashcard,
+    updateSettings,
     hapticTap,
   } = usePeak();
 
@@ -49,15 +110,8 @@ export default function BlockInterventionScreen() {
   const [selectedReason, setSelectedReason] = useState<string>(INTENT_REASONS[0]);
   const [unlockMinutes, setUnlockMinutes] = useState(5);
 
-  // #3 "Burn Your Scroll" live money & time-cost ticker (runs ONLY while block-screen is visible)
-  const [stareSec, setStareSec] = useState(0);
-  useEffect(() => {
-    const id = setInterval(() => setStareSec((s) => s + 1), 1000);
-    return () => clearInterval(id);
-  }, []);
   const hourlyRate = db.settings.hourlyValue ?? 100;
   const currency = db.settings.currencySymbol ?? '₹';
-  const liveBurnCost = ((stareSec / 3600) * hourlyRate).toFixed(3);
   const todayUsedMin = item ? Math.round(item.usedTodaySec / 60) : 0;
   const todayBurnCost = ((todayUsedMin / 60) * hourlyRate).toFixed(0);
   const yearlyDaysLost = ((todayUsedMin * 365) / 1440).toFixed(1);
@@ -94,11 +148,19 @@ export default function BlockInterventionScreen() {
   const [fcIdx, setFcIdx] = useState(0);
   const [fcFlipped, setFcFlipped] = useState(false);
   const unlockCards = React.useMemo(() => {
-    const today = new Date().toISOString().slice(0, 10);
-    const sorted = [...db.flashcards].sort((a, b) =>
-      a.nextReviewDate <= today && b.nextReviewDate > today ? -1 : 1
-    );
-    return sorted.slice(0, 3);
+    const today = todayKey();
+    const cards = db.flashcards;
+    const due: typeof cards = [];
+    const rest: typeof cards = [];
+    for (const card of cards) {
+      if (card.nextReviewDate <= today) {
+        due.push(card);
+        if (due.length === 3) return due;
+      } else if (rest.length < 3) {
+        rest.push(card);
+      }
+    }
+    return [...due, ...rest].slice(0, 3);
   }, [db.flashcards]);
 
   const frictionTotal = db.settings.risingFrictionEnabled
@@ -158,20 +220,9 @@ export default function BlockInterventionScreen() {
     !!db.settings.nightCurfewEnabled &&
     isTimeWithinWindow(db.settings.nightCurfewStart ?? '23:00', db.settings.nightCurfewEnd ?? '07:00', new Date(nowMs));
   const nowDt = new Date(nowMs);
-  const todayStr = todayKey(nowDt);
-  const nowDow = nowDt.getDay();
-  const nowMinOfDay = nowDt.getHours() * 60 + nowDt.getMinutes();
   const isMorningGateActive =
     !!db.settings.morningDopamineGateEnabled &&
-    !db.sessions.some((s) => s.completed && todayKey(new Date(s.startTime)) === todayStr) &&
-    !db.timetableBlocks.some((b) => {
-      if ((!b.autoBlock && !b.autoPomodoro) || b.day !== nowDow) return false;
-      const [sh, sm] = b.startTime.split(':').map(Number);
-      const [eh, em] = b.endTime.split(':').map(Number);
-      const sMin = (sh || 0) * 60 + (sm || 0);
-      const eMin = (eh || 0) * 60 + (em || 0);
-      return sMin < eMin && eMin <= nowMinOfDay;
-    });
+    !hasMorningGateCleared(db.sessions, db.timetableBlocks, nowDt);
 
   const finishUnlock = React.useCallback(
     (method: 'timer' | 'typing' | 'pin' | 'wallet' | 'hold' | 'flashcard') => {
@@ -180,7 +231,7 @@ export default function BlockInterventionScreen() {
         return;
       }
       if (isNightCurfewActive) {
-        Alert.alert('Strict Night Curfew', 'Night Curfew is active — unlocks are disabled until curfew ends.');
+        Alert.alert('Bedtime Lock Active', 'Bedtime Lock is active — unlocks are disabled until morning.');
         return;
       }
       if (isMorningGateActive && method !== 'pin') {
@@ -276,7 +327,7 @@ export default function BlockInterventionScreen() {
 
   const handleSpendWallet = () => {
     if (isNightCurfewActive) {
-      Alert.alert('Strict Night Curfew', 'Night Curfew is active — Focus Wallet unlocks are disabled until curfew ends.');
+      Alert.alert('Bedtime Lock Active', 'Bedtime Lock is active — Focus Wallet unlocks are disabled until morning.');
       return;
     }
     if (isMorningGateActive) {
@@ -334,7 +385,11 @@ export default function BlockInterventionScreen() {
   return (
     <View style={[styles.container, { backgroundColor: theme.bg }]}>
       <SafeAreaView style={{ flex: 1 }}>
-        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          contentContainerStyle={styles.scroll}
+          showsVerticalScrollIndicator={false}
+          removeClippedSubviews={Platform.OS === 'android'}
+        >
           <Card style={styles.centerHero}>
             <DotGridBackdrop spacing={14} opacity={0.85} />
             <Image
@@ -369,7 +424,7 @@ export default function BlockInterventionScreen() {
                 const durM = Math.max(1, Math.round((ev.durationSec || 300) / 60));
                 return (
                   <Text key={ev.id} style={{ fontSize: 11.5, color: theme.textSecondary, marginTop: 4 }}>
-                    • {formatClock(ev.timestamp)} · {durM}m · {ev.reason}
+                    • {new Date(ev.timestamp).toLocaleTimeString([], { hour12: true, hour: 'numeric', minute: '2-digit' })} · {durM}m · {ev.reason}
                   </Text>
                 );
               })}
@@ -384,6 +439,48 @@ export default function BlockInterventionScreen() {
             icon={<ArrowLeft size={17} color={theme.primaryText} />}
             onPress={handleGoBackSafe}
           />
+
+          {!isLockdownActive && (
+            <Card style={{ marginTop: 12, gap: 10 }} borderColor={theme.borderStrong}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <IndexLabel index="GUARD" label="SPIRAL LOCKOUT" />
+                {item && item.launchesToday > 0 && (
+                  <Text style={{ fontSize: 10, fontWeight: '800', color: theme.danger, fontVariant: ['tabular-nums'] }}>
+                    {item.launchesToday}× TODAY
+                  </Text>
+                )}
+              </View>
+              <Text style={{ fontSize: 12, color: theme.textSecondary, lineHeight: 17 }}>
+                Caught in a loop? Lock all rules immediately so this app cannot be unlocked until the timer expires.
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                {[
+                  { label: 'Lock 1h', mins: 60 },
+                  { label: 'Lock 3h', mins: 180 },
+                ].map((opt) => (
+                  <Button
+                    key={opt.mins}
+                    title={opt.label}
+                    variant="danger"
+                    compact
+                    style={{ flex: 1 }}
+                    icon={<Lock size={13} color="#FFFFFF" />}
+                    onPress={() => {
+                      hapticTap('success');
+                      updateSettings({
+                        lockdownActive: true,
+                        lockdownUntil: Date.now() + opt.mins * 60_000,
+                      });
+                      Alert.alert(
+                        'Spiral Lockout Active',
+                        `Rules are locked for ${opt.mins === 60 ? '1 hour' : '3 hours'}. Close this app and get back to focus.`
+                      );
+                    }}
+                  />
+                ))}
+              </View>
+            </Card>
+          )}
 
           {boredomEnabled && (
             <Card style={{ marginTop: 14 }}>
@@ -466,40 +563,14 @@ export default function BlockInterventionScreen() {
           )}
 
           {/* #3 "Burn Your Scroll" Live Money Counter */}
-          <Card inverted style={{ marginTop: 14, gap: 10 }}>
-            <DotGridBackdrop inverted spacing={14} opacity={0.45} />
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-              <IndexLabel index="BURN" label="COST RIGHT NOW" inverted />
-              <Text style={{ fontSize: 10, fontWeight: '900', color: theme.primaryText, opacity: 0.72, fontVariant: ['tabular-nums'] }}>
-                {stareSec}s STARING
-              </Text>
-            </View>
-            <Text style={{ color: theme.primaryText, fontSize: 32, fontWeight: '900', letterSpacing: -0.9, fontVariant: ['tabular-nums'] }}>
-              {currency}{liveBurnCost}
-            </Text>
-            <View style={{ flexDirection: 'row', borderTopWidth: 1, borderTopColor: 'rgba(0,0,0,0.14)', paddingTop: 10 }}>
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 8, fontWeight: '800', letterSpacing: 1.0, color: theme.primaryText, opacity: 0.6 }}>TODAY COST</Text>
-                <Text style={{ fontSize: 15, fontWeight: '900', color: theme.primaryText, fontVariant: ['tabular-nums'], marginTop: 2 }}>
-                  {currency}{todayBurnCost}
-                </Text>
-              </View>
-              <View style={{ width: 1, backgroundColor: 'rgba(0,0,0,0.14)', marginHorizontal: 10 }} />
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 8, fontWeight: '800', letterSpacing: 1.0, color: theme.primaryText, opacity: 0.6 }}>YEARLY PACE</Text>
-                <Text style={{ fontSize: 15, fontWeight: '900', color: theme.primaryText, fontVariant: ['tabular-nums'], marginTop: 2 }}>
-                  {yearlyDaysLost} days/yr
-                </Text>
-              </View>
-              <View style={{ width: 1, backgroundColor: 'rgba(0,0,0,0.14)', marginHorizontal: 10 }} />
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 8, fontWeight: '800', letterSpacing: 1.0, color: theme.primaryText, opacity: 0.6 }}>OPENS</Text>
-                <Text style={{ fontSize: 15, fontWeight: '900', color: theme.primaryText, fontVariant: ['tabular-nums'], marginTop: 2 }}>
-                  {item ? `${item.launchesToday}×` : '—'}
-                </Text>
-              </View>
-            </View>
-          </Card>
+          <BurnScrollCard
+            hourlyRate={hourlyRate}
+            currency={currency}
+            todayBurnCost={todayBurnCost}
+            yearlyDaysLost={yearlyDaysLost}
+            launchesToday={item ? item.launchesToday : null}
+            primaryText={theme.primaryText}
+          />
 
           {/* #4 Mirror-Mode Accountability Lock (offline front camera, zero photos saved) */}
           <Card style={{ marginTop: 14, gap: 10 }}>

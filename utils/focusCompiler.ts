@@ -1,3 +1,5 @@
+import { parseHHMM as toMin } from './time';
+
 export type RuleDayScope = 'daily' | 'weekdays' | 'weekends';
 
 export interface CompiledRuleAction {
@@ -85,11 +87,6 @@ function parseClockToken(raw: string, fallbackMeridiem?: string): string | null 
   if (ap === 'am' && hh === 12) hh = 0;
   if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
   return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-}
-
-function toMin(hhmm: string): number {
-  const [h, m] = hhmm.split(':').map(Number);
-  return (h || 0) * 60 + (m || 0);
 }
 
 function detectDayScope(clauseLow: string): { scope: RuleDayScope; days: number[] } {

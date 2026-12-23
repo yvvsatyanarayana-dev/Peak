@@ -23,12 +23,8 @@ const RootNavigator: React.FC = () => {
   // Auto-launch onboarding on fresh install ONLY after navigation tree is mounted
   useEffect(() => {
     if (!hydrated || !navState?.key) return;
-    const inOnboarding = segments[0] === 'onboarding';
-    if (!db.settings.onboardingDone && !inOnboarding) {
-      const raf = requestAnimationFrame(() => {
-        router.replace('/onboarding');
-      });
-      return () => cancelAnimationFrame(raf);
+    if (!db.settings.onboardingDone && segments[0] !== 'onboarding') {
+      router.replace('/onboarding');
     }
   }, [hydrated, navState?.key, db.settings.onboardingDone, segments, router]);
 
@@ -103,7 +99,10 @@ const RootNavigator: React.FC = () => {
     );
   }
 
+  const awaitingOnboarding = !db.settings.onboardingDone && segments[0] !== 'onboarding';
+
   const showFloatingDock =
+    !awaitingOnboarding &&
     !!segments[0] &&
     segments[0] !== '(tabs)' &&
     segments[0] !== 'onboarding' &&
@@ -111,18 +110,18 @@ const RootNavigator: React.FC = () => {
     segments[0] !== 'unlock-challenge';
 
   return (
-    <>
+    <View style={{ flex: 1, backgroundColor: theme.bg }}>
       <StatusBar style={theme.isDark ? 'light' : 'dark'} />
       <Stack
         screenOptions={{
           headerShown: false,
           contentStyle: { backgroundColor: theme.bg },
-          animation: Platform.OS === 'ios' ? 'default' : 'fade_from_bottom',
-          animationDuration: 160,
+          animation: Platform.OS === 'ios' ? 'default' : 'slide_from_right',
+          animationDuration: 180,
         }}
       >
         <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="onboarding" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />
+        <Stack.Screen name="onboarding" options={{ animation: 'none', gestureEnabled: false }} />
         <Stack.Screen name="block-screen" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="unlock-challenge" options={{ presentation: 'modal' }} />
         <Stack.Screen name="sounds" options={{ presentation: 'modal' }} />
@@ -141,7 +140,12 @@ const RootNavigator: React.FC = () => {
       )}
       {celebration && <SessionCelebrationBanner />}
       <PeakDialogHost />
-    </>
+      {awaitingOnboarding && (
+        <View style={[StyleSheet.absoluteFill, styles.splash, { backgroundColor: theme.bg, zIndex: 999 }]}>
+          <ActivityIndicator size="large" color={theme.primary} />
+        </View>
+      )}
+    </View>
   );
 };
 

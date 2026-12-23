@@ -27,7 +27,11 @@ export const SleepLockModal: React.FC<SleepLockModalProps> = React.memo(function
     return () => clearInterval(id);
   }, [visible]);
 
-  const hh = String(now.getHours()).padStart(2, '0');
+  if (!visible) return null;
+
+  const rawH = now.getHours();
+  const ampm = rawH >= 12 ? 'PM' : 'AM';
+  const hh = String(rawH % 12 === 0 ? 12 : rawH % 12);
   const mm = String(now.getMinutes()).padStart(2, '0');
   const ss = String(now.getSeconds()).padStart(2, '0');
   const dateStr = now.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }).toUpperCase();
@@ -38,14 +42,14 @@ export const SleepLockModal: React.FC<SleepLockModalProps> = React.memo(function
       <SafeAreaView style={styles.container}>
         <View style={styles.topRow}>
           <Moon size={16} color="#71717A" />
-          <Text style={styles.eyebrow}>SLEEP-LOCK · NIGHTSTAND MODE</Text>
+          <Text style={styles.eyebrow}>BEDTIME CLOCK</Text>
         </View>
 
         <View style={styles.clockWrap}>
           <Text style={styles.clock}>
             {hh}:{mm}
           </Text>
-          <Text style={styles.seconds}>{ss}</Text>
+          <Text style={styles.seconds}>{ss} · {ampm}</Text>
           <Text style={styles.date}>{dateStr}</Text>
           <View style={styles.pill}>
             <Text style={styles.pillText}>{streakDays}-DAY STREAK PROTECTED</Text>

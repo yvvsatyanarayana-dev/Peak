@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { todayKey } from '@/utils/time';
 import {
   ArrowRight,
   Bell,
@@ -155,7 +156,7 @@ export default function SettingsScreen() {
   const handleBackup = async () => {
     try {
       const json = await buildBackupJson(db, backupPass.trim() || undefined);
-      const dateStamp = new Date().toISOString().slice(0, 10);
+      const dateStamp = todayKey();
       await shareTextFile(
         `peak-backup-${dateStamp}.peak`,
         json,

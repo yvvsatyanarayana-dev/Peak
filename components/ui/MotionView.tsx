@@ -17,46 +17,36 @@ const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 export const MotionView: React.FC<MotionViewProps> = React.memo(function MotionView({
   children,
   delay = 0,
-  distance = 12,
+  distance = 6,
   style,
 }) {
-  const [opacity] = useState(() => new Animated.Value(0));
-  const [translateY] = useState(() => new Animated.Value(distance));
-  const [scale] = useState(() => new Animated.Value(0.968));
+  const [opacity] = useState(() => new Animated.Value(0.94));
+  const [translateY] = useState(() => new Animated.Value(Math.min(distance, 6)));
 
   useEffect(() => {
-    const cappedDelay = Math.min(delay, 90);
+    const cappedDelay = Math.min(delay, 40);
     const anim = Animated.parallel([
       Animated.timing(opacity, {
         toValue: 1,
-        duration: 220,
+        duration: 130,
         delay: cappedDelay,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: USE_NATIVE_DRIVER,
       }),
-      Animated.spring(translateY, {
+      Animated.timing(translateY, {
         toValue: 0,
+        duration: 140,
         delay: cappedDelay,
-        stiffness: 340,
-        damping: 26,
-        mass: 0.65,
-        useNativeDriver: USE_NATIVE_DRIVER,
-      }),
-      Animated.spring(scale, {
-        toValue: 1,
-        delay: cappedDelay,
-        stiffness: 330,
-        damping: 24,
-        mass: 0.65,
+        easing: Easing.out(Easing.cubic),
         useNativeDriver: USE_NATIVE_DRIVER,
       }),
     ]);
     anim.start();
     return () => anim.stop();
-  }, [delay, opacity, translateY, scale]);
+  }, [delay, opacity, translateY]);
 
   return (
-    <Animated.View style={[{ opacity, transform: [{ translateY }, { scale }] }, style]}>
+    <Animated.View style={[{ opacity, transform: [{ translateY }] }, style]}>
       {children}
     </Animated.View>
   );
@@ -85,9 +75,9 @@ export const PressScale: React.FC<PressScaleProps> = React.memo(function PressSc
   const pressIn = () => {
     Animated.spring(scale, {
       toValue: activeScale,
-      stiffness: 420,
-      damping: 28,
-      mass: 0.55,
+      stiffness: 480,
+      damping: 32,
+      mass: 0.5,
       useNativeDriver: USE_NATIVE_DRIVER,
     }).start();
   };

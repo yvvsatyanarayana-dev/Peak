@@ -71,6 +71,8 @@ export const SignaturePadModal: React.FC<SignaturePadModalProps> = React.memo(
       onClose();
     };
 
+    if (!visible) return null;
+
     return (
       <Modal visible={visible} animationType="fade" transparent onRequestClose={handleClose}>
         <View style={styles.backdrop}>

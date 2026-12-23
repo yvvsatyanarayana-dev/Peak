@@ -69,9 +69,9 @@ const STATUS_LABELS: Record<PlannerTaskStatus, string> = {
 };
 
 function fmt12h(hhmm: string): string {
-  const [hRaw, mRaw] = hhmm.split(':');
-  const h = parseInt(hRaw || '0', 10);
-  const m = parseInt(mRaw || '0', 10);
+  const total = parseHHMM(hhmm);
+  const h = Math.floor(total / 60) % 24;
+  const m = total % 60;
   const suffix = h >= 12 ? 'PM' : 'AM';
   const h12 = h % 12 === 0 ? 12 : h % 12;
   return `${h12}:${String(m).padStart(2, '0')} ${suffix}`;
@@ -691,7 +691,7 @@ export default function PlannerScreen() {
             <BentoSwimlaneRibbon />
 
             {/* Student Night Curfew Schedule */}
-            <NightCurfewCard showToggle index="CURFEW" />
+            <NightCurfewCard showToggle index="SLEEP" />
 
             {/* Feature #7: 1-Tap Routine Presets (Normal vs Exam Week) */}
             <Card>

@@ -126,8 +126,12 @@ export const BentoPageHero: React.FC<BentoPageHeroProps> = React.memo(function B
           <React.Fragment key={s.label}>
             {idx > 0 && <View style={[styles.fDiv, { backgroundColor: ruleColor }]} />}
             <View style={[styles.fCell, { paddingVertical: density.footerPadV }]}>
-              <Text style={[styles.fLbl, { color: fgMuted }]}>{s.label}</Text>
-              <Text style={[styles.fVal, { color: fg }]}>{s.value}</Text>
+              <Text style={[styles.fLbl, { color: fgMuted }]} numberOfLines={1}>
+                {s.label}
+              </Text>
+              <Text style={[styles.fVal, { color: fg }]} numberOfLines={1} adjustsFontSizeToFit>
+                {s.value}
+              </Text>
             </View>
           </React.Fragment>
         ))}
@@ -181,13 +185,6 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '600',
     marginTop: 3,
-  },
-  rulerRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    marginTop: 6,
-    paddingHorizontal: 1,
   },
   footer: {
     flexDirection: 'row',

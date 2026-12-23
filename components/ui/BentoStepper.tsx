@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Minus, Plus } from 'lucide-react-native';
 import { usePeak } from '@/context/PeakContext';
 import { BentoCell, BentoHousing } from '@/components/ui/Card';
+import { parseHHMM } from '@/utils/time';
 
 interface StepperCellProps {
   label: string;
@@ -60,9 +61,9 @@ export const BentoStepperCell: React.FC<StepperCellProps> = React.memo(function 
 });
 
 function parseHHMMToMin(hhmm: string, fallback: number): number {
-  const parts = hhmm.split(':').map(Number);
-  if (parts.length !== 2 || Number.isNaN(parts[0]) || Number.isNaN(parts[1])) return fallback;
-  return Math.max(0, Math.min(1439, parts[0] * 60 + parts[1]));
+  if (!hhmm.includes(':')) return fallback;
+  const total = parseHHMM(hhmm);
+  return Math.max(0, Math.min(1439, total));
 }
 
 function minToHHMM(totalMin: number): string {

@@ -44,7 +44,7 @@ import { ANDROID_APP_CATALOG } from '@/constants/catalog';
 import { PeakNative, InstalledAppInfo } from '@/modules/peak-blocker/src';
 import { APP_CATEGORIES, AppCategoryId, detectAppCategory } from '@/constants/appCategories';
 import { getDensityTokens, Radius, Spacing } from '@/constants/theme';
-import { formatRemainingMs, isTimeWithinWindow, isValidDomainOrKeyword, todayKey } from '@/utils/time';
+import { format12h, formatRemainingMs, hasMorningGateCleared, isTimeWithinWindow, isValidDomainOrKeyword } from '@/utils/time';
 import { evaluateUrlAgainstRules, isValidRegexPattern } from '@/utils/urlMatcher';
 
 type BlockTab = 'apps' | 'web' | 'vault';
@@ -304,21 +304,9 @@ export default function BlockScreen() {
       db.settings.nightCurfewEnabled &&
       isTimeWithinWindow(db.settings.nightCurfewStart ?? '23:00', db.settings.nightCurfewEnd ?? '07:00', minuteDt)
     ) {
-      return 'Strict Night Curfew is active';
+      return 'Strict Bedtime Lock is active';
     }
-    const todayStr = todayKey(minuteDt);
-    const minuteDow = minuteDt.getDay();
-    const minuteMinOfDay = minuteDt.getHours() * 60 + minuteDt.getMinutes();
-    const clearedToday =
-      db.sessions.some((s) => s.completed && todayKey(new Date(s.startTime)) === todayStr) ||
-      db.timetableBlocks.some((b) => {
-        if ((!b.autoBlock && !b.autoPomodoro) || b.day !== minuteDow) return false;
-        const [sh, sm] = b.startTime.split(':').map(Number);
-        const [eh, em] = b.endTime.split(':').map(Number);
-        const sMin = (sh || 0) * 60 + (sm || 0);
-        const eMin = (eh || 0) * 60 + (em || 0);
-        return sMin < eMin && eMin <= minuteMinOfDay;
-      });
+    const clearedToday = hasMorningGateCleared(db.sessions, db.timetableBlocks, minuteDt);
     if (db.settings.morningDopamineGateEnabled && !clearedToday) {
       return 'Morning Focus Gate is active';
     }
@@ -845,8 +833,8 @@ export default function BlockScreen() {
                   },
                   {
                     idx: '04',
-                    title: 'Night Curfew',
-                    sub: `${db.settings.nightCurfewStart ?? '23:00'}–${db.settings.nightCurfewEnd ?? '07:00'} lock`,
+                    title: 'Bedtime Lock',
+                    sub: `${format12h(db.settings.nightCurfewStart ?? '23:00')}–${format12h(db.settings.nightCurfewEnd ?? '07:00')} lock`,
                     key: 'nightCurfewEnabled' as const,
                     active: !!db.settings.nightCurfewEnabled,
                     onToggle: () => updateSettings({ nightCurfewEnabled: !db.settings.nightCurfewEnabled }),
@@ -1495,7 +1483,7 @@ export default function BlockScreen() {
             {/* Live URL Tester */}
             <Card style={{ marginTop: 10 }}>
               <View style={styles.appTop}>
-                <IndexLabel index="LIVE" label="URL RULE TESTER" />
+                <IndexLabel index="LIVE" label="LINK CHECKER" />
                 {liveTestUrl.trim().length > 0 && (
                   <Badge
                     label={liveTestResult.matched ? 'BLOCKED' : 'ALLOWED'}
@@ -1531,9 +1519,9 @@ export default function BlockScreen() {
 
             {/* 1-Tap URL Shield Packs */}
             <Card style={{ marginTop: 10 }}>
-              <IndexLabel index="PACKS" label="1-TAP URL SHIELD PACKS" />
+              <IndexLabel index="PACKS" label="QUICK SITE BLOCKS" />
               <Text style={{ fontSize: 11, color: theme.textMuted, marginTop: 4, marginBottom: 8 }}>
-                Add curated domain, path, and regex rules in one tap.
+                Block distracting sites and video feeds in one tap.
               </Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                 {(
@@ -1713,7 +1701,7 @@ export default function BlockScreen() {
                   <View style={styles.rowBetween}>
                     <Badge label={n.appName} tone="amber" />
                     <Text style={{ fontSize: 11, color: theme.textMuted }}>
-                      {new Date(n.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      {new Date(n.timestamp).toLocaleTimeString([], { hour12: true, hour: 'numeric', minute: '2-digit' })}
                     </Text>
                   </View>
                   <Text style={[styles.appName, { color: theme.text, marginTop: 6 }]}>{n.title || 'Notification'}</Text>

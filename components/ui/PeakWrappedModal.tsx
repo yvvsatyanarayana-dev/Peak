@@ -131,6 +131,8 @@ export const PeakWrappedModal: React.FC<PeakWrappedModalProps> = React.memo(
       setSlide((s) => (s - 1 + cards.length) % cards.length);
     };
 
+    if (!visible) return null;
+
     return (
       <Modal visible={visible} animationType="fade" presentationStyle="fullScreen" onRequestClose={onClose}>
         <SafeAreaView

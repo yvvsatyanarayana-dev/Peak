@@ -20,11 +20,16 @@ interface QuickCaptureModalProps {
   onClose: () => void;
 }
 
-export const QuickCaptureModal: React.FC<QuickCaptureModalProps> = ({ visible, onClose }) => {
+export const QuickCaptureModal: React.FC<QuickCaptureModalProps> = React.memo(function QuickCaptureModal({
+  visible,
+  onClose,
+}) {
   const { theme, addPlannerTask, addDistractionNote, hapticTap } = usePeak();
   const [kind, setKind] = useState<'task' | 'note'>('task');
   const [text, setText] = useState('');
   const [priority, setPriority] = useState<PlannerPriority>('medium');
+
+  if (!visible) return null;
 
   const handleSave = () => {
     const clean = text.trim();
@@ -164,7 +169,7 @@ export const QuickCaptureModal: React.FC<QuickCaptureModalProps> = ({ visible, o
       </View>
     </Modal>
   );
-};
+});
 
 const styles = StyleSheet.create({
   backdrop: {

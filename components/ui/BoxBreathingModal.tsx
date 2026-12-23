@@ -68,6 +68,8 @@ export const BoxBreathingModal: React.FC<BoxBreathingModalProps> = React.memo(fu
     return () => clearInterval(id);
   }, [visible, scale, hapticTap]);
 
+  if (!visible) return null;
+
   const phase = PHASES[phaseIdx];
 
   return (

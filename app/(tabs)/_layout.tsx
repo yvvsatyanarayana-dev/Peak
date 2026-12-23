@@ -1,9 +1,12 @@
 import React, { useCallback } from 'react';
 import { Tabs } from 'expo-router';
+import { usePeak } from '@/context/PeakContext';
 import { BentoDock } from '@/components/ui/BentoDock';
 import { LiveMiniTimerBar } from '@/components/ui/LiveMiniTimerBar';
 
 export default function TabsLayout() {
+  const { theme } = usePeak();
+
   const renderTabBar = useCallback(
     (props: { state: React.ComponentProps<typeof BentoDock>['state'] }) => {
       const currentRouteName = props.state?.routes[props.state.index]?.name;
@@ -22,9 +25,10 @@ export default function TabsLayout() {
       tabBar={renderTabBar}
       screenOptions={{
         headerShown: false,
+        sceneStyle: { backgroundColor: theme.bg },
         freezeOnBlur: true,
-        lazy: true,
-        animation: 'fade',
+        lazy: false,
+        animation: 'none',
       }}
     >
       <Tabs.Screen name="index" options={{ title: 'Home' }} />

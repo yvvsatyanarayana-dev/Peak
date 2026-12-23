@@ -41,8 +41,39 @@ export function formatRemainingMs(untilMs: number | null, nowMs: number = Date.n
 }
 
 export function parseHHMM(hhmm: string): number {
-  const [h, m] = hhmm.split(':').map((n) => parseInt(n, 10) || 0);
+  const colon = hhmm.indexOf(':');
+  if (colon < 0) return (parseInt(hhmm, 10) || 0) * 60;
+  const h = parseInt(hhmm.slice(0, colon), 10) || 0;
+  const m = parseInt(hhmm.slice(colon + 1), 10) || 0;
   return h * 60 + m;
+}
+
+export function format12h(hhmm: string): string {
+  const total = parseHHMM(hhmm);
+  const h = Math.floor(total / 60) % 24;
+  const m = total % 60;
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${String(m).padStart(2, '0')} ${suffix}`;
+}
+
+export function hasMorningGateCleared(
+  sessions: readonly { completed: boolean; startTime: number }[],
+  timetableBlocks: readonly { autoBlock?: boolean; autoPomodoro?: boolean; day: number; startTime: string; endTime: string }[],
+  now: Date = new Date()
+): boolean {
+  const todayStr = todayKey(now);
+  if (sessions.some((s) => s.completed && todayKey(new Date(s.startTime)) === todayStr)) {
+    return true;
+  }
+  const dow = now.getDay();
+  const minOfDay = now.getHours() * 60 + now.getMinutes();
+  return timetableBlocks.some((b) => {
+    if ((!b.autoBlock && !b.autoPomodoro) || b.day !== dow) return false;
+    const sMin = parseHHMM(b.startTime);
+    const eMin = parseHHMM(b.endTime);
+    return sMin < eMin && eMin <= minOfDay;
+  });
 }
 
 export function isTimeWithinWindow(startHHMM: string, endHHMM: string, now: Date = new Date()): boolean {

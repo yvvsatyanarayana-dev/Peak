@@ -6,6 +6,7 @@ import {
   AutomationSoundPreset,
   AutomationTriggerType,
 } from '@/types/models';
+import { parseHHMM } from './time';
 
 export interface AutomationEvalContext {
   nowDate: Date;
@@ -79,14 +80,9 @@ function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number)
 }
 
 function isTimeWithinWindow(startHHMM: string, endHHMM: string, nowDate: Date): boolean {
-  const parse = (str: string) => {
-    const [h, m] = str.split(':').map((n) => parseInt(n, 10));
-    if (Number.isNaN(h) || Number.isNaN(m)) return null;
-    return h * 60 + m;
-  };
-  const start = parse(startHHMM);
-  const end = parse(endHHMM);
-  if (start === null || end === null) return false;
+  if (!startHHMM.includes(':') || !endHHMM.includes(':')) return false;
+  const start = parseHHMM(startHHMM);
+  const end = parseHHMM(endHHMM);
   const cur = nowDate.getHours() * 60 + nowDate.getMinutes();
   if (start <= end) return cur >= start && cur <= end;
   // Overnight window (e.g. 22:00-07:00)

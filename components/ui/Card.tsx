@@ -88,30 +88,30 @@ export const Card: React.FC<CardProps> = React.memo(function Card({
         borderColor ??
         (inverted
           ? theme.primary
-          : theme.isDark
-          ? elevated
-            ? '#2E2E36'
-            : '#22222A'
-          : '#DFDFE5'),
+          : elevated
+          ? theme.borderStrong
+          : theme.border),
       padding: flush ? 0 : density.cardPad,
       overflow: 'hidden',
-      ...(inverted
+      ...(theme.isDark
+        ? { elevation: 0 }
+        : inverted
         ? {
             shadowColor: theme.shadowColor,
-            shadowOpacity: theme.isDark ? 0.45 : 0.12,
-            shadowRadius: 16,
-            shadowOffset: { width: 0, height: 6 },
-            elevation: 4,
+            shadowOpacity: 0.12,
+            shadowRadius: 14,
+            shadowOffset: { width: 0, height: 5 },
+            elevation: 3,
           }
         : {
             shadowColor: theme.shadowColor,
-            shadowOpacity: theme.isDark ? 0.24 : 0.05,
-            shadowRadius: 10,
-            shadowOffset: { width: 0, height: 3 },
-            elevation: 2,
+            shadowOpacity: 0.05,
+            shadowRadius: 8,
+            shadowOffset: { width: 0, height: 2 },
+            elevation: 1,
           }),
     }),
-    [inverted, elevated, theme.primary, theme.surfaceAlt, theme.surface, theme.isDark, theme.shadowColor, borderColor, flush, density.cardPad, density.cardRadius]
+    [inverted, elevated, theme.primary, theme.surfaceAlt, theme.surface, theme.border, theme.borderStrong, theme.isDark, theme.shadowColor, borderColor, flush, density.cardPad, density.cardRadius]
   );
 
   const rimColor = theme.isDark ? 'rgba(255,255,255,0.085)' : 'rgba(255,255,255,0.92)';
@@ -187,25 +187,37 @@ export const BentoHousing: React.FC<{
 }> = React.memo(function BentoHousing({ children, style }) {
   const { theme, db } = usePeak();
   const density = getDensityTokens(db.settings.cardDensity);
+  const rimColor = theme.isDark ? 'rgba(255,255,255,0.085)' : 'rgba(255,255,255,0.92)';
   return (
     <View
       style={[
         {
           borderRadius: density.cardRadius,
           borderWidth: 1,
-          borderColor: theme.isDark ? '#22222A' : '#DFDFE5',
+          borderColor: theme.border,
           backgroundColor: theme.border,
           overflow: 'hidden',
           gap: 1,
-          shadowColor: theme.shadowColor,
-          shadowOpacity: theme.isDark ? 0.24 : 0.05,
-          shadowRadius: 10,
-          shadowOffset: { width: 0, height: 3 },
-          elevation: 2,
+          ...(theme.isDark
+            ? { elevation: 0 }
+            : {
+                shadowColor: theme.shadowColor,
+                shadowOpacity: 0.04,
+                shadowRadius: 8,
+                shadowOffset: { width: 0, height: 2 },
+                elevation: 1,
+              }),
         },
         style,
       ]}
     >
+      <View
+        pointerEvents="none"
+        style={[
+          styles.topRim,
+          { backgroundColor: rimColor, left: density.cardRadius, right: density.cardRadius, zIndex: 2 },
+        ]}
+      />
       {children}
     </View>
   );
@@ -223,11 +235,14 @@ export const BentoCell: React.FC<{
   const { theme, db } = usePeak();
   const [pressScale] = useState(() => new Animated.Value(1));
   const density = getDensityTokens(db.settings.cardDensity);
-  const cellStyle: ViewStyle = {
-    flex: 1,
-    padding: Math.max(13, density.cardPad - 2),
-    backgroundColor: inverted ? theme.primary : theme.surface,
-  };
+  const cellStyle = useMemo<ViewStyle>(
+    () => ({
+      flex: 1,
+      padding: Math.max(13, density.cardPad - 2),
+      backgroundColor: inverted ? theme.primary : theme.surface,
+    }),
+    [density.cardPad, inverted, theme.primary, theme.surface]
+  );
   if (onPress) {
     return (
       <Pressable
@@ -235,9 +250,9 @@ export const BentoCell: React.FC<{
         onPress={onPress}
         onPressIn={() => {
           Animated.spring(pressScale, {
-            toValue: 0.972,
-            stiffness: 440,
-            damping: 26,
+            toValue: 0.978,
+            stiffness: 480,
+            damping: 30,
             mass: 0.5,
             useNativeDriver: USE_NATIVE_DRIVER,
           }).start();
@@ -245,8 +260,8 @@ export const BentoCell: React.FC<{
         onPressOut={() => {
           Animated.spring(pressScale, {
             toValue: 1,
-            stiffness: 350,
-            damping: 22,
+            stiffness: 380,
+            damping: 26,
             mass: 0.55,
             useNativeDriver: USE_NATIVE_DRIVER,
           }).start();
