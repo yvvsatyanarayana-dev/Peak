@@ -71,7 +71,7 @@ export const FocusReceiptCard: React.FC<FocusReceiptCardProps> = React.memo(func
     </div>
     <div class="rule"></div>
     <div class="row"><span>FOCUS TIME</span><span class="bold">${todayFocusMin} / ${dailyGoalMin} MIN</span></div>
-    <div class="row"><span>BLOCKS DEFLECTED</span><span class="bold">${deflected}</span></div>
+    <div class="row"><span>APPS BLOCKED</span><span class="bold">${deflected}</span></div>
     <div class="row"><span>TEMP UNLOCKS</span><span class="bold">${unlocked}</span></div>
     <div class="row"><span>SCROLL ALTITUDE</span><span class="bold">${scrollAltitudeM} M</span></div>
     <div class="row"><span>STREAK</span><span class="bold">${streakDays} DAYS</span></div>
@@ -128,7 +128,7 @@ export const FocusReceiptCard: React.FC<FocusReceiptCardProps> = React.memo(func
 
       {[
         ['FOCUS TIME', `${todayFocusMin} / ${dailyGoalMin} MIN`],
-        ['BLOCKS DEFLECTED', String(deflected)],
+        ['APPS BLOCKED', String(deflected)],
         ['TEMP UNLOCKS', String(unlocked)],
         ['SCROLL ALTITUDE', `${scrollAltitudeM} M`],
         ['STREAK', `${streakDays} DAYS`],

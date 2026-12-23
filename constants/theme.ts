@@ -113,7 +113,22 @@ export const Radius = {
   pill: 999,
 } as const;
 
-export type AccentPresetId = 'white' | 'emerald' | 'cyan' | 'amber' | 'crimson';
+export type AccentPresetId =
+  | 'white'
+  | 'crimson'
+  | 'coral'
+  | 'amber'
+  | 'lime'
+  | 'emerald'
+  | 'teal'
+  | 'cyan'
+  | 'cobalt'
+  | 'indigo'
+  | 'violet'
+  | 'magenta'
+  | 'rose'
+  | 'slate'
+  | 'custom';
 
 export interface AccentPresetSpec {
   id: AccentPresetId;
@@ -189,10 +204,160 @@ export const ACCENT_PRESETS: readonly AccentPresetSpec[] = [
     lightAccent: '#B91C1C',
     softRgb: '239,68,68',
   },
+  {
+    id: 'cobalt',
+    label: 'Cobalt',
+    shortLabel: 'COBALT',
+    darkPrimary: '#3B82F6',
+    darkPrimaryText: '#FFFFFF',
+    darkAccent: '#60A5FA',
+    lightPrimary: '#2563EB',
+    lightPrimaryText: '#FFFFFF',
+    lightAccent: '#1D4ED8',
+    softRgb: '59,130,246',
+  },
+  {
+    id: 'indigo',
+    label: 'Indigo',
+    shortLabel: 'INDIGO',
+    darkPrimary: '#818CF8',
+    darkPrimaryText: '#0B0D24',
+    darkAccent: '#A5B4FC',
+    lightPrimary: '#4F46E5',
+    lightPrimaryText: '#FFFFFF',
+    lightAccent: '#4338CA',
+    softRgb: '129,140,248',
+  },
+  {
+    id: 'violet',
+    label: 'Violet',
+    shortLabel: 'VIOLET',
+    darkPrimary: '#A855F7',
+    darkPrimaryText: '#FFFFFF',
+    darkAccent: '#C084FC',
+    lightPrimary: '#7C3AED',
+    lightPrimaryText: '#FFFFFF',
+    lightAccent: '#6D28D9',
+    softRgb: '168,85,247',
+  },
+  {
+    id: 'rose',
+    label: 'Rose',
+    shortLabel: 'ROSE',
+    darkPrimary: '#FB7185',
+    darkPrimaryText: '#1F060C',
+    darkAccent: '#FDA4AF',
+    lightPrimary: '#E11D48',
+    lightPrimaryText: '#FFFFFF',
+    lightAccent: '#BE123C',
+    softRgb: '251,113,133',
+  },
+  {
+    id: 'teal',
+    label: 'Teal',
+    shortLabel: 'TEAL',
+    darkPrimary: '#14B8A6',
+    darkPrimaryText: '#021715',
+    darkAccent: '#2DD4BF',
+    lightPrimary: '#0D9488',
+    lightPrimaryText: '#FFFFFF',
+    lightAccent: '#0F766E',
+    softRgb: '20,184,166',
+  },
+  {
+    id: 'coral',
+    label: 'Coral',
+    shortLabel: 'CORAL',
+    darkPrimary: '#FB923C',
+    darkPrimaryText: '#1F0B02',
+    darkAccent: '#FDBA74',
+    lightPrimary: '#EA580C',
+    lightPrimaryText: '#FFFFFF',
+    lightAccent: '#C2410C',
+    softRgb: '249,115,22',
+  },
+  {
+    id: 'lime',
+    label: 'Lime',
+    shortLabel: 'LIME',
+    darkPrimary: '#A3E635',
+    darkPrimaryText: '#0F1A03',
+    darkAccent: '#BEF264',
+    lightPrimary: '#65A30D',
+    lightPrimaryText: '#FFFFFF',
+    lightAccent: '#4D7C0F',
+    softRgb: '132,204,22',
+  },
+  {
+    id: 'magenta',
+    label: 'Magenta',
+    shortLabel: 'MAGENTA',
+    darkPrimary: '#E879F9',
+    darkPrimaryText: '#1E0424',
+    darkAccent: '#F0ABFC',
+    lightPrimary: '#C026D3',
+    lightPrimaryText: '#FFFFFF',
+    lightAccent: '#A21CAF',
+    softRgb: '217,70,239',
+  },
+  {
+    id: 'slate',
+    label: 'Graphite',
+    shortLabel: 'GRAPHITE',
+    darkPrimary: '#94A3B8',
+    darkPrimaryText: '#090D14',
+    darkAccent: '#CBD5E1',
+    lightPrimary: '#475569',
+    lightPrimaryText: '#FFFFFF',
+    lightAccent: '#334155',
+    softRgb: '148,163,184',
+  },
 ] as const;
 
-export function applyAccentPreset(base: FocusTheme, presetId?: AccentPresetId): FocusTheme {
+function hexToRgbTuple(hex: string): [number, number, number] | null {
+  const clean = hex.replace('#', '').trim();
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return null;
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16),
+  ];
+}
+
+function contrastInkForHex(hex: string): string {
+  const rgb = hexToRgbTuple(hex);
+  if (!rgb) return '#FFFFFF';
+  const [r, g, b] = rgb.map((v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return luminance > 0.38 ? '#09090B' : '#FFFFFF';
+}
+
+export function applyAccentPreset(
+  base: FocusTheme,
+  presetId?: AccentPresetId,
+  customHex?: string | null
+): FocusTheme {
   const id = presetId ?? 'white';
+  if (id === 'custom' && customHex) {
+    const rgb = hexToRgbTuple(customHex);
+    if (rgb) {
+      const softRgb = `${rgb[0]},${rgb[1]},${rgb[2]}`;
+      const soft = `rgba(${softRgb},${base.isDark ? 0.14 : 0.11})`;
+      return {
+        ...base,
+        primary: customHex,
+        primaryText: contrastInkForHex(customHex),
+        primarySoft: soft,
+        accent: customHex,
+        emerald: customHex,
+        emeraldSoft: soft,
+        borderStrong: base.isDark ? `rgba(${softRgb},0.34)` : `rgba(${softRgb},0.30)`,
+      };
+    }
+  }
   if (id === 'white') return base;
   const spec = ACCENT_PRESETS.find((p) => p.id === id);
   if (!spec) return base;

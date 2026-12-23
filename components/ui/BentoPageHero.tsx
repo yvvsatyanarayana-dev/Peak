@@ -3,8 +3,8 @@ import { StyleSheet, Text, View } from 'react-native';
 import { usePeak } from '@/context/PeakContext';
 import { getDensityTokens } from '@/constants/theme';
 import { Card } from '@/components/ui/Card';
-import { MotionView, SpecularSweep } from '@/components/ui/MotionView';
-import { DotGridBackdrop, IndexLabel, PulseDot, RegistrationCorners, SegmentedMeter } from '@/components/ui/HudPrimitives';
+import { MotionView } from '@/components/ui/MotionView';
+import { IndexLabel, PulseDot, SegmentedMeter } from '@/components/ui/HudPrimitives';
 
 interface HeroStat {
   label: string;
@@ -69,10 +69,6 @@ export const BentoPageHero: React.FC<BentoPageHeroProps> = React.memo(function B
         borderColor={danger ? theme.danger : undefined}
         style={{ marginTop: 8 }}
       >
-      <DotGridBackdrop inverted={inv} spacing={16} opacity={0.35} />
-      <RegistrationCorners size={9} inset={10} color={ruleColor} />
-      <SpecularSweep inverted={inv} />
-
       <View style={[styles.body, { paddingHorizontal: density.heroPadH, paddingTop: density.heroPadV, paddingBottom: density.heroPadV - 2 }]}>
         <View style={styles.topRow}>
           <View style={styles.leftRow}>

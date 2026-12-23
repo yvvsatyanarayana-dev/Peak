@@ -25,7 +25,7 @@ import { usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { SectionHeader } from '@/components/ui/ToggleRow';
+import { CollapsibleSection } from '@/components/ui/ToggleRow';
 import { shareTextFile } from '@/services/exportService';
 import { EncryptedVaultCategory, EncryptedVaultItem } from '@/types/models';
 import {
@@ -411,7 +411,7 @@ export default function EncryptedVaultScreen() {
             />
             <View style={[styles.inlineRow, { marginTop: 10 }]}>
               <Button
-                title="Export Ciphertext"
+                title="Export Backup"
                 variant="secondary"
                 compact
                 icon={<Download size={13} color={theme.text} />}
@@ -430,7 +430,7 @@ export default function EncryptedVaultScreen() {
         ) : (
           <>
             {/* Add / Edit Encrypted Item */}
-            <SectionHeader title={editingId ? 'Edit Encrypted Item' : 'Add Encrypted Item'} />
+            <CollapsibleSection title={editingId ? 'Edit Encrypted Item' : 'Add Encrypted Item'}>
             <Card>
               <View style={styles.chipRow}>
                 {(['note', 'goal', 'key', 'journal'] as EncryptedVaultCategory[]).map((cat) => {
@@ -506,9 +506,10 @@ export default function EncryptedVaultScreen() {
                 )}
               </View>
             </Card>
+            </CollapsibleSection>
 
             {/* Filter & Items */}
-            <SectionHeader title={`Encrypted Items (${visibleEntries.length})`} />
+            <CollapsibleSection title={`Encrypted Items (${visibleEntries.length})`}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
               <View style={{ flexDirection: 'row', gap: 6 }}>
                 {CATEGORIES.map((c) => {
@@ -603,6 +604,7 @@ export default function EncryptedVaultScreen() {
                 style={{ flex: 1 }}
               />
             </View>
+            </CollapsibleSection>
           </>
         )}
       </ScrollView>

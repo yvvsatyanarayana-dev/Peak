@@ -1067,7 +1067,7 @@ export default function FuturisticLabScreen() {
                   2-Min Start
                 </Text>
                 <Text style={{ color: theme.primaryText, opacity: 0.65, fontSize: 10 }}>
-                  Beat friction fast
+                  Start faster
                 </Text>
               </Card>
 
@@ -1344,7 +1344,7 @@ export default function FuturisticLabScreen() {
                     color: bleActive ? theme.primaryText : theme.textMuted,
                   }}
                 >
-                  PEER-TO-PEER SYNC PACKET
+                  SHARE STUDY ROOM CODE
                 </Text>
                 <View style={{ flexDirection: 'row', gap: 4 }}>
                   {[25, 45, 90].map((m) => {
@@ -1416,7 +1416,7 @@ export default function FuturisticLabScreen() {
                     });
                     hapticTap('success');
                   } catch {
-                    Alert.alert('Sync Packet Ready', packet);
+                    Alert.alert('Study Code Ready', packet);
                   }
                 }}
               />
@@ -1424,7 +1424,7 @@ export default function FuturisticLabScreen() {
                 <TextInput
                   value={syncInput}
                   onChangeText={setSyncInput}
-                  placeholder="Paste PEAK-SYNC:... packet"
+                  placeholder="Paste PEAK-SYNC:... code"
                   placeholderTextColor={bleActive ? 'rgba(0,0,0,0.45)' : theme.textMuted}
                   autoCapitalize="none"
                   autoCorrect={false}

@@ -180,7 +180,7 @@ export default function BlockInterventionScreen() {
         return;
       }
       if (isNightCurfewActive) {
-        Alert.alert('Strict Night Curfew', 'Hard blackout is active — unlocks are disabled until curfew ends.');
+        Alert.alert('Strict Night Curfew', 'Night Curfew is active — unlocks are disabled until curfew ends.');
         return;
       }
       if (isMorningGateActive && method !== 'pin') {
@@ -276,7 +276,7 @@ export default function BlockInterventionScreen() {
 
   const handleSpendWallet = () => {
     if (isNightCurfewActive) {
-      Alert.alert('Strict Night Curfew', 'Hard blackout is active — Focus Wallet unlocks are disabled until curfew ends.');
+      Alert.alert('Strict Night Curfew', 'Night Curfew is active — Focus Wallet unlocks are disabled until curfew ends.');
       return;
     }
     if (isMorningGateActive) {
@@ -643,7 +643,7 @@ export default function BlockInterventionScreen() {
                 </View>
                 <Text style={[styles.optTitle, { color: theme.text }]}>Wait & Unlock</Text>
                 <Text style={[styles.optSub, { color: theme.textMuted }]}>
-                  {frictionTotal}s friction
+                  {frictionTotal}s wait
                 </Text>
               </BentoCell>
             </View>

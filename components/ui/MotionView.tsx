@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Animated, Easing, Platform, Pressable, StyleSheet, View, ViewStyle } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Animated, Easing, Platform, Pressable, ViewStyle } from 'react-native';
 
 interface MotionViewProps {
   children: React.ReactNode;
@@ -115,68 +115,6 @@ export const PressScale: React.FC<PressScaleProps> = React.memo(function PressSc
 });
 
 /**
- * Subtle one-shot monochrome specular sweep across hero surfaces.
- * Runs purely on the GPU compositor (`translateX` + `opacity`).
+ * Clean no-op placeholder (kept for API compatibility without diagonal light-beam clutter).
  */
-export const SpecularSweep: React.FC<{ inverted?: boolean }> = React.memo(function SpecularSweep({
-  inverted = false,
-}) {
-  const [tx] = useState(() => new Animated.Value(-240));
-  const [op] = useState(() => new Animated.Value(0));
-  const txTrail = useMemo(() => Animated.subtract(tx, 22), [tx]);
-
-  useEffect(() => {
-    const anim = Animated.sequence([
-      Animated.delay(110),
-      Animated.parallel([
-        Animated.timing(tx, {
-          toValue: 520,
-          duration: 860,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: USE_NATIVE_DRIVER,
-        }),
-        Animated.sequence([
-          Animated.timing(op, {
-            toValue: 1,
-            duration: 210,
-            useNativeDriver: USE_NATIVE_DRIVER,
-          }),
-          Animated.timing(op, {
-            toValue: 0,
-            duration: 650,
-            useNativeDriver: USE_NATIVE_DRIVER,
-          }),
-        ]),
-      ]),
-    ]);
-    anim.start();
-    return () => anim.stop();
-  }, [tx, op]);
-
-  return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <Animated.View
-        style={{
-          position: 'absolute',
-          top: -36,
-          bottom: -36,
-          width: 76,
-          opacity: op,
-          transform: [{ translateX: tx }, { rotate: '18deg' }],
-          backgroundColor: inverted ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.065)',
-        }}
-      />
-      <Animated.View
-        style={{
-          position: 'absolute',
-          top: -36,
-          bottom: -36,
-          width: 14,
-          opacity: op,
-          transform: [{ translateX: txTrail }, { rotate: '18deg' }],
-          backgroundColor: inverted ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.10)',
-        }}
-      />
-    </View>
-  );
-});
+export const SpecularSweep: React.FC<{ inverted?: boolean }> = () => null;

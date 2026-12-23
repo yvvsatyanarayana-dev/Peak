@@ -166,7 +166,7 @@ export const CoWorkingPresenceBar: React.FC = React.memo(function CoWorkingPrese
     const mins = Math.max(5, focusingPeer.remainingMin ?? 25);
     hapticTap('success');
     startFocusSession({
-      label: `BLE Pact · ${focusingPeer.code}`,
+      label: `Nearby Focus · ${focusingPeer.code}`,
       mode: 'custom',
       focusMin: mins,
       breakMin: 5,
@@ -220,7 +220,7 @@ export const CoWorkingPresenceBar: React.FC = React.memo(function CoWorkingPrese
               { color: joined ? theme.primaryText : theme.textSecondary },
             ]}
           >
-            {joined ? 'IN FIELD' : 'JOIN BLE'}
+            {joined ? 'JOINED' : 'JOIN NEARBY'}
           </Text>
         </Pressable>
       </View>
@@ -317,7 +317,7 @@ export const CoWorkingPresenceBar: React.FC = React.memo(function CoWorkingPrese
               ? `${activePeers} live · ${ghostPeers.length} ghost (30m) · ${pulseCount} pulse${pulseCount === 1 ? '' : 's'}`
               : ghostPeer
               ? `Focus Ghost detected (${ghostPeer.code} · ${ghostPeer.remainingMin ?? 25}m)`
-              : 'Merge focus auras with nearby Peak users via BLE'}
+              : 'Focus together with nearby Peak users via Bluetooth'}
           </Text>
         </View>
 

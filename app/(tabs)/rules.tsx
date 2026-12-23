@@ -14,6 +14,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   BatteryCharging,
   CalendarClock,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Lock,
   MapPin,
@@ -29,7 +31,7 @@ import { usePeak, useFocusStats } from '@/context/PeakContext';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { SectionHeader, ToggleRow } from '@/components/ui/ToggleRow';
+import { CollapsibleSection, SectionHeader, ToggleRow } from '@/components/ui/ToggleRow';
 import { SleepLockModal } from '@/components/ui/SleepLockModal';
 import { SignaturePadModal } from '@/components/ui/SignaturePadModal';
 import { BentoPageHero } from '@/components/ui/BentoPageHero';
@@ -37,6 +39,8 @@ import { SwipeSheet } from '@/components/ui/SwipeSheet';
 import { CognitiveTwinCard } from '@/components/ui/CognitiveTwinCard';
 import { QuantumSuperpositionCard } from '@/components/ui/QuantumSuperpositionCard';
 import { FocusCompilerCard } from '@/components/ui/FocusCompilerCard';
+import { LockdownClockPicker } from '@/components/ui/LockdownClockPicker';
+import { BentoStepperCell, BentoTimeRangePicker } from '@/components/ui/BentoStepper';
 import { MotionView } from '@/components/ui/MotionView';
 import { GlassAmbientBackdrop, IndexLabel, RegistrationCorners } from '@/components/ui/HudPrimitives';
 import { promptBiometricAuth, verifyPinWithGuard } from '@/services/authGuard';
@@ -129,8 +133,8 @@ export default function RulesScreen() {
   const [rulesGatePin, setRulesGatePin] = useState('');
   const [sleepLockOpen, setSleepLockOpen] = useState(false);
   const [signatureOpen, setSignatureOpen] = useState(false);
-  const [customLockOpen, setCustomLockOpen] = useState(false);
-  const [customLockMin, setCustomLockMin] = useState('45');
+  const [customLockMin, setCustomLockMin] = useState(45);
+  const [lockdownOpen, setLockdownOpen] = useState(false);
   const autoPromptedRef = useRef(false);
 
   const handleUnlockRulesBiometric = useCallback(async () => {
@@ -248,7 +252,7 @@ export default function RulesScreen() {
 
   const triggerPlaceholder: Record<AutomationTriggerType, string> = {
     charging: 'No value needed (triggers while charging)',
-    battery: 'Battery % threshold (e.g. 20)',
+    battery: 'Battery % level (e.g. 20)',
     wifi: 'Exact Wi-Fi name (e.g. Home-WiFi)',
     time: 'Time window (e.g. 22:00-07:00)',
     location: 'Tap "Use Current GPS" below',
@@ -507,7 +511,7 @@ export default function RulesScreen() {
         />
 
         {/* Profiles Row + Quick Custom Profile Creator */}
-        <SectionHeader title="Focus Profiles" />
+        <CollapsibleSection title="Focus Profiles">
         <Card style={{ marginBottom: 8, paddingVertical: 10 }}>
           <View style={styles.inlineRow}>
             <TextInput
@@ -584,12 +588,20 @@ export default function RulesScreen() {
             );
           })}
         </ScrollView>
+        </CollapsibleSection>
 
         {/* Commitment & Lockdown */}
-        <SectionHeader title="Commitment Controls" />
+        <CollapsibleSection title="Commitment Controls">
         <Card borderColor={isLockdown ? theme.danger : theme.border}>
           <RegistrationCorners color={isLockdown ? theme.danger : theme.borderStrong} size={8} inset={9} />
-          <View style={styles.rowBetween}>
+          <Pressable
+            disabled={isLockdown}
+            onPress={() => {
+              hapticTap('light');
+              setLockdownOpen((v) => !v);
+            }}
+            style={styles.rowBetween}
+          >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
               <View style={[styles.iconBox, { backgroundColor: theme.dangerSoft }]}>
                 <Lock size={18} color={theme.danger} />
@@ -603,90 +615,54 @@ export default function RulesScreen() {
                 </Text>
               </View>
             </View>
-          </View>
-          {!isLockdown && (
-            <>
-              <View style={styles.lockRow}>
-                {[60, 180].map((m) => (
-                  <Button
-                    key={m}
-                    title={`Lock ${m / 60}h`}
-                    variant="danger"
-                    compact
-                    style={{ flex: 1 }}
-                    onPress={() =>
-                      Alert.alert(
-                        'Start Lockdown?',
-                        `You won't be able to disable blocking rules for ${m / 60} hour(s).`,
-                        [
-                          { text: 'Cancel', style: 'cancel' },
-                          { text: 'Lock Rules', style: 'destructive', onPress: () => startLockdown(m) },
-                        ]
-                      )
-                    }
-                  />
-                ))}
-                <Button
-                  title={customLockOpen ? 'Hide' : 'Custom'}
-                  variant="secondary"
-                  compact
-                  style={{ flex: 1 }}
-                  onPress={() => {
-                    hapticTap('light');
-                    setCustomLockOpen((v) => !v);
+            {!isLockdown && (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 8 }}>
+                <View
+                  style={{
+                    paddingHorizontal: 8,
+                    paddingVertical: 4,
+                    borderRadius: 8,
+                    backgroundColor: theme.surfaceAlt,
+                    borderWidth: 1,
+                    borderColor: theme.border,
                   }}
-                />
-              </View>
-              {customLockOpen && (
-                <View style={[styles.inlineRow, { marginTop: 10 }]}>
-                  <TextInput
-                    value={customLockMin}
-                    onChangeText={setCustomLockMin}
-                    keyboardType="number-pad"
-                    placeholder="Minutes (5–1440)"
-                    placeholderTextColor={theme.textMuted}
-                    maxLength={4}
-                    style={[
-                      styles.input,
-                      {
-                        flex: 1,
-                        marginBottom: 0,
-                        backgroundColor: theme.surfaceAlt,
-                        color: theme.text,
-                        borderColor: theme.border,
-                      },
-                    ]}
-                  />
-                  <Button
-                    title="Lock Now"
-                    variant="danger"
-                    compact
-                    onPress={() => {
-                      const mins = parseInt(customLockMin.trim(), 10);
-                      if (!mins || mins < 5 || mins > 1440) {
-                        Alert.alert('Invalid Duration', 'Enter a custom duration between 5 and 1440 minutes (24h).');
-                        return;
-                      }
-                      Alert.alert(
-                        'Start Lockdown?',
-                        `You won't be able to disable blocking rules for ${mins >= 60 ? `${(mins / 60).toFixed(1).replace(/\.0$/, '')} hour(s) (${mins}m)` : `${mins} minutes`}.`,
-                        [
-                          { text: 'Cancel', style: 'cancel' },
-                          {
-                            text: 'Lock Rules',
-                            style: 'destructive',
-                            onPress: () => {
-                              setCustomLockOpen(false);
-                              startLockdown(mins);
-                            },
-                          },
-                        ]
-                      );
-                    }}
-                  />
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: theme.text, fontVariant: ['tabular-nums'] }}>
+                    {customLockMin >= 60
+                      ? `${Math.floor(customLockMin / 60)}h${customLockMin % 60 ? ` ${customLockMin % 60}m` : ''}`
+                      : `${customLockMin}m`}
+                  </Text>
                 </View>
-              )}
-            </>
+                {lockdownOpen ? (
+                  <ChevronUp size={18} color={theme.textMuted} />
+                ) : (
+                  <ChevronDown size={18} color={theme.textMuted} />
+                )}
+              </View>
+            )}
+          </Pressable>
+          {!isLockdown && lockdownOpen && (
+            <LockdownClockPicker
+              minutes={customLockMin}
+              onChangeMinutes={setCustomLockMin}
+              onConfirmLock={(mins) => {
+                Alert.alert(
+                  'Start Lockdown?',
+                  `You won't be able to disable blocking rules for ${mins >= 60 ? `${(mins / 60).toFixed(1).replace(/\.0$/, '')} hour(s) (${mins}m)` : `${mins} minutes`}.`,
+                  [
+                    { text: 'Cancel', style: 'cancel' },
+                    {
+                      text: 'Lock Rules',
+                      style: 'destructive',
+                      onPress: () => {
+                        setLockdownOpen(false);
+                        startLockdown(mins);
+                      },
+                    },
+                  ]
+                );
+              }}
+            />
           )}
         </Card>
 
@@ -697,7 +673,7 @@ export default function RulesScreen() {
             [
               {
                 idx: '01',
-                title: 'Rising Friction',
+                title: 'Growing Wait Time',
                 sub: '30s → 1m → 5m → 10m',
                 active: db.settings.risingFrictionEnabled,
                 toggle: () => updateSettings({ risingFrictionEnabled: !db.settings.risingFrictionEnabled }),
@@ -784,6 +760,7 @@ export default function RulesScreen() {
           ))}
         </BentoHousing>
         </MotionView>
+        </CollapsibleSection>
 
         <Button
           title="Open Sleep-Lock Nightstand Clock"
@@ -831,7 +808,7 @@ export default function RulesScreen() {
         )}
 
         {/* Schedules */}
-        <SectionHeader title="Schedules" />
+        <CollapsibleSection title="Schedules">
         <Card>
           <TextInput
             value={schName}
@@ -947,9 +924,10 @@ export default function RulesScreen() {
             </View>
           </Card>
         ))}
+        </CollapsibleSection>
 
         {/* Smart Rule Builder (Multi-Condition IF -> AND -> THEN) */}
-        <SectionHeader title="Smart Automation" />
+        <CollapsibleSection title="Smart Automation">
         <Card>
           <Text style={[styles.microLabel, { color: theme.textMuted }]}>1-TAP TEMPLATES</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
@@ -1286,9 +1264,10 @@ export default function RulesScreen() {
             </Card>
           );
         })}
+        </CollapsibleSection>
 
         {/* Exam Countdown */}
-        <SectionHeader title="Exam Countdown Lock" />
+        <CollapsibleSection title="Exam Countdown Lock">
         <Card>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
             <ShieldAlert size={16} color={theme.danger} />
@@ -1303,29 +1282,93 @@ export default function RulesScreen() {
             placeholderTextColor={theme.textMuted}
             style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border, marginBottom: 8 }]}
           />
-          <View style={styles.inlineRow}>
-            <TextInput
-              value={examDate}
-              onChangeText={setExamDate}
-              placeholder="YYYY-MM-DD"
-              placeholderTextColor={theme.textMuted}
-              style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border, flex: 1 }]}
-            />
-            <Button
-              title="Save"
-              compact
-              onPress={() => {
-                updateSettings({
-                  examTitle: examTitle.trim() || null,
-                  examDate: examDate.trim() || null,
-                });
-                hapticTap('success');
-              }}
-            />
+          <View style={{ gap: 8, marginBottom: 6 }}>
+            <BentoHousing>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 1 }}>
+                <BentoCell style={{ flex: 2.2, paddingVertical: 10, paddingHorizontal: 12 }}>
+                  <Text style={{ fontSize: 9, fontWeight: '800', letterSpacing: 1, color: theme.textMuted }}>
+                    TARGET DATE
+                  </Text>
+                  <Text style={{ fontSize: 15, fontWeight: '900', color: theme.text, marginTop: 2, fontVariant: ['tabular-nums'] }}>
+                    {(() => {
+                      const d = examDate ? new Date(`${examDate}T00:00:00`) : null;
+                      if (!d || Number.isNaN(d.getTime())) return 'Not set';
+                      return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+                    })()}
+                  </Text>
+                </BentoCell>
+                <BentoStepperCell
+                  label="DAYS FROM NOW"
+                  value={(() => {
+                    const d = examDate ? new Date(`${examDate}T00:00:00`) : null;
+                    if (!d || Number.isNaN(d.getTime())) return 30;
+                    const todayMid = new Date();
+                    todayMid.setHours(0, 0, 0, 0);
+                    return Math.max(1, Math.round((d.getTime() - todayMid.getTime()) / 86_400_000));
+                  })()}
+                  unit="d"
+                  min={1}
+                  max={730}
+                  step={1}
+                  onChange={(days) => {
+                    const target = new Date();
+                    target.setHours(0, 0, 0, 0);
+                    target.setDate(target.getDate() + days);
+                    const y = target.getFullYear();
+                    const m = String(target.getMonth() + 1).padStart(2, '0');
+                    const day = String(target.getDate()).padStart(2, '0');
+                    setExamDate(`${y}-${m}-${day}`);
+                  }}
+                />
+              </View>
+            </BentoHousing>
+
+            <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+              {[7, 14, 30, 90].map((dOffset) => {
+                const target = new Date();
+                target.setHours(0, 0, 0, 0);
+                target.setDate(target.getDate() + dOffset);
+                const iso = `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, '0')}-${String(target.getDate()).padStart(2, '0')}`;
+                const active = examDate === iso;
+                return (
+                  <Pressable
+                    key={dOffset}
+                    onPress={() => {
+                      hapticTap('light');
+                      setExamDate(iso);
+                    }}
+                    style={[
+                      styles.prioChip,
+                      {
+                        flex: 1,
+                        alignItems: 'center',
+                        backgroundColor: active ? theme.primary : theme.surfaceAlt,
+                        borderColor: active ? theme.primary : theme.border,
+                      },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 10.5, fontWeight: '800', color: active ? theme.primaryText : theme.textSecondary }}>
+                      +{dOffset}d
+                    </Text>
+                  </Pressable>
+                );
+              })}
+              <Button
+                title="Save"
+                compact
+                onPress={() => {
+                  updateSettings({
+                    examTitle: examTitle.trim() || null,
+                    examDate: examDate.trim() || null,
+                  });
+                  hapticTap('success');
+                }}
+              />
+            </View>
           </View>
           <ToggleRow
             title="Auto-tighten rules near exam"
-            subtitle="Increase friction automatically as exam day approaches"
+            subtitle="Make unlock waits longer as exam day gets closer"
             value={db.settings.examStrictnessAuto}
             onToggle={(v) => updateSettings({ examStrictnessAuto: v })}
           />
@@ -1348,17 +1391,21 @@ export default function RulesScreen() {
             onToggle={(v) => updateSettings({ relapseAutoShieldEnabled: v })}
           />
         </Card>
+        </CollapsibleSection>
 
         {showAdvancedCards && (
           <>
-            <SectionHeader title="Smart Focus Insights" />
-            <CognitiveTwinCard />
+            <CollapsibleSection title="Smart Focus Insights">
+              <CognitiveTwinCard />
+            </CollapsibleSection>
 
-            <SectionHeader title="Quick Mode Switcher" />
-            <QuantumSuperpositionCard />
+            <CollapsibleSection title="Quick Mode Switcher">
+              <QuantumSuperpositionCard />
+            </CollapsibleSection>
 
-            <SectionHeader title="Smart Rule Builder" />
-            <FocusCompilerCard />
+            <CollapsibleSection title="Smart Rule Builder">
+              <FocusCompilerCard />
+            </CollapsibleSection>
           </>
         )}
 
@@ -1430,37 +1477,28 @@ export default function RulesScreen() {
               })}
             </View>
 
-            <View style={styles.inlineRow}>
-              <TextInput
-                value={editSchStart}
-                onChangeText={setEditSchStart}
-                placeholder="09:00"
-                placeholderTextColor={theme.textMuted}
-                style={[styles.input, { flex: 1, backgroundColor: theme.surface, color: theme.text, borderColor: theme.border }]}
-              />
-              <Text style={{ color: theme.textMuted, fontWeight: '700' }}>to</Text>
-              <TextInput
-                value={editSchEnd}
-                onChangeText={setEditSchEnd}
-                placeholder="12:00"
-                placeholderTextColor={theme.textMuted}
-                style={[styles.input, { flex: 1, backgroundColor: theme.surface, color: theme.text, borderColor: theme.border }]}
-              />
-              <Pressable
-                onPress={() => setEditSchStrict(!editSchStrict)}
-                style={[
-                  styles.strictChip,
-                  {
-                    backgroundColor: editSchStrict ? theme.dangerSoft : theme.surfaceAlt,
-                    borderColor: editSchStrict ? theme.danger : theme.border,
-                  },
-                ]}
-              >
-                <Text style={{ fontSize: 11, fontWeight: '700', color: editSchStrict ? theme.danger : theme.textSecondary }}>
-                  Strict
-                </Text>
-              </Pressable>
-            </View>
+            <BentoTimeRangePicker
+              startTime={editSchStart}
+              endTime={editSchEnd}
+              onChangeStart={setEditSchStart}
+              onChangeEnd={setEditSchEnd}
+            />
+            <Pressable
+              onPress={() => setEditSchStrict(!editSchStrict)}
+              style={[
+                styles.strictChip,
+                {
+                  marginTop: 8,
+                  alignItems: 'center',
+                  backgroundColor: editSchStrict ? theme.dangerSoft : theme.surfaceAlt,
+                  borderColor: editSchStrict ? theme.danger : theme.border,
+                },
+              ]}
+            >
+              <Text style={{ fontSize: 11.5, fontWeight: '800', color: editSchStrict ? theme.danger : theme.textSecondary }}>
+                {editSchStrict ? 'Strict Mode ON — Cannot pause during window' : 'Strict Mode OFF — Tap to lock'}
+              </Text>
+            </Pressable>
 
             <Button title="Save Schedule" fullWidth onPress={handleSaveEditedSchedule} style={{ marginTop: 14 }} />
           </View>

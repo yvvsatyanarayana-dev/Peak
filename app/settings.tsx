@@ -32,11 +32,12 @@ import {
   X,
 } from 'lucide-react-native';
 import { usePeak } from '@/context/PeakContext';
-import { Card } from '@/components/ui/Card';
+import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { SectionHeader, ToggleRow } from '@/components/ui/ToggleRow';
+import { CollapsibleSection, ToggleRow } from '@/components/ui/ToggleRow';
 import { BentoPageHero } from '@/components/ui/BentoPageHero';
+import { AccentSwatchBar } from '@/components/ui/AccentSwatchBar';
 import { BentoSegmentedTabs } from '@/components/ui/BentoSegmentedTabs';
 import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel } from '@/components/ui/HudPrimitives';
 import { ImmortalShieldModal } from '@/components/ui/ImmortalShieldModal';
@@ -344,7 +345,7 @@ export default function SettingsScreen() {
         </Card>
 
         {/* Appearance */}
-        <SectionHeader title="Appearance" />
+        <CollapsibleSection title="Appearance">
         <Card>
           <View style={styles.themeRow}>
             {([
@@ -379,8 +380,16 @@ export default function SettingsScreen() {
           </View>
           {(() => {
             const currentId = db.settings.accentPreset ?? 'white';
+            const isCustom = currentId === 'custom' && !!db.settings.customAccentHex;
             const currentAcc = ACCENT_PRESETS.find((a) => a.id === currentId) ?? ACCENT_PRESETS[0];
-            const currentCode = currentAcc.id === 'white' ? 'MONO' : (theme.isDark ? currentAcc.darkPrimary : currentAcc.lightPrimary);
+            const currentLabel = isCustom ? 'CUSTOM' : currentAcc.shortLabel;
+            const currentCode = isCustom
+              ? db.settings.customAccentHex!
+              : currentAcc.id === 'white'
+              ? 'MONO'
+              : theme.isDark
+              ? currentAcc.darkPrimary
+              : currentAcc.lightPrimary;
             return (
               <View style={{ marginTop: 14, marginBottom: 6 }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
@@ -388,72 +397,13 @@ export default function SettingsScreen() {
                     Accent Tint
                   </Text>
                   <Text style={{ fontSize: 10, fontWeight: '800', color: theme.textMuted, letterSpacing: 0.6 }}>
-                    {currentAcc.shortLabel} · {currentCode}
+                    {currentLabel} · {currentCode}
                   </Text>
                 </View>
-                <View style={{ flexDirection: 'row', gap: 6 }}>
-                  {ACCENT_PRESETS.map((acc) => {
-                    const active = currentId === acc.id;
-                    const swatch = theme.isDark ? acc.darkPrimary : acc.lightPrimary;
-                    return (
-                      <Pressable
-                        key={acc.id}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${acc.label} accent tint`}
-                        onPress={() => {
-                          hapticTap('light');
-                          updateSettings({ accentPreset: acc.id });
-                        }}
-                        style={{
-                          flex: 1,
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          paddingVertical: 10,
-                          paddingHorizontal: 2,
-                          borderRadius: 14,
-                          borderWidth: active ? 1.5 : 1,
-                          backgroundColor: active ? theme.surface : theme.surfaceAlt,
-                          borderColor: active ? swatch : theme.border,
-                        }}
-                      >
-                        <View
-                          style={{
-                            width: 18,
-                            height: 18,
-                            borderRadius: 9,
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            borderWidth: active ? 1.5 : 0,
-                            borderColor: swatch,
-                            marginBottom: 6,
-                          }}
-                        >
-                          <View
-                            style={{
-                              width: active ? 10 : 12,
-                              height: active ? 10 : 12,
-                              borderRadius: 6,
-                              backgroundColor: swatch,
-                              borderWidth: acc.id === 'white' ? 1 : 0,
-                              borderColor: 'rgba(128,128,128,0.35)',
-                            }}
-                          />
-                        </View>
-                        <Text
-                          numberOfLines={1}
-                          style={{
-                            fontSize: 9.5,
-                            fontWeight: active ? '900' : '700',
-                            letterSpacing: 0.3,
-                            color: active ? theme.text : theme.textMuted,
-                          }}
-                        >
-                          {acc.shortLabel}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
+                <AccentSwatchBar
+                  value={currentId}
+                  onChange={(id) => updateSettings({ accentPreset: id })}
+                />
                 <View
                   style={{
                     marginTop: 8,
@@ -461,7 +411,7 @@ export default function SettingsScreen() {
                     paddingVertical: 8,
                     borderRadius: 12,
                     borderWidth: 1,
-                    borderColor: theme.borderStrong,
+                    borderColor: theme.border,
                     backgroundColor: theme.surfaceAlt,
                     flexDirection: 'row',
                     alignItems: 'center',
@@ -471,7 +421,7 @@ export default function SettingsScreen() {
                 >
                   <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: theme.primary }}>
                     <Text style={{ fontSize: 9, fontWeight: '900', color: theme.primaryText, letterSpacing: 0.8 }}>
-                      ARMED
+                      ACTIVE
                     </Text>
                   </View>
                   <View style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: theme.border, overflow: 'hidden' }}>
@@ -496,56 +446,50 @@ export default function SettingsScreen() {
             value={db.settings.cardDensity ?? 'standard'}
             onChange={(d) => updateSettings({ cardDensity: d })}
           />
-          <View
-            style={{
-              flexDirection: 'row',
-              borderRadius: 12,
-              borderWidth: 1,
-              borderColor: theme.border,
-              backgroundColor: theme.border,
-              overflow: 'hidden',
-              gap: 1,
-            }}
-          >
-            {[
-              { label: 'HAPTICS', active: db.settings.hapticsEnabled, toggle: () => updateSettings({ hapticsEnabled: !db.settings.hapticsEnabled }) },
-              { label: 'SOUNDS', active: db.settings.soundsEnabled, toggle: () => updateSettings({ soundsEnabled: !db.settings.soundsEnabled }) },
-              { label: 'INTENT', active: db.settings.intentPromptEnabled, toggle: () => updateSettings({ intentPromptEnabled: !db.settings.intentPromptEnabled }) },
-            ].map((chip) => (
-              <Pressable
-                key={chip.label}
-                onPress={() => {
-                  hapticTap('light');
-                  chip.toggle();
-                }}
-                style={{
-                  flex: 1,
-                  height: 38,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 6,
-                  backgroundColor: chip.active ? theme.primary : theme.surfaceAlt,
-                }}
-              >
-                <View
-                  style={{
-                    width: 5,
-                    height: 5,
-                    borderRadius: 2.5,
-                    backgroundColor: chip.active ? theme.primaryText : theme.textMuted,
+          <BentoHousing style={{ borderRadius: 14, shadowOpacity: 0, elevation: 0 }}>
+            <View style={{ flexDirection: 'row', gap: 1 }}>
+              {[
+                { label: 'HAPTICS', active: db.settings.hapticsEnabled, toggle: () => updateSettings({ hapticsEnabled: !db.settings.hapticsEnabled }) },
+                { label: 'SOUNDS', active: db.settings.soundsEnabled, toggle: () => updateSettings({ soundsEnabled: !db.settings.soundsEnabled }) },
+                { label: 'ASK REASON', active: db.settings.intentPromptEnabled, toggle: () => updateSettings({ intentPromptEnabled: !db.settings.intentPromptEnabled }) },
+              ].map((chip) => (
+                <BentoCell
+                  key={chip.label}
+                  inverted={chip.active}
+                  onPress={() => {
+                    hapticTap('light');
+                    chip.toggle();
                   }}
-                />
-                <Text style={{ fontSize: 10, fontWeight: '900', letterSpacing: 0.6, color: chip.active ? theme.primaryText : theme.textSecondary }}>
-                  {chip.label}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
+                  style={{
+                    height: 38,
+                    padding: 0,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 6,
+                    backgroundColor: chip.active ? theme.primary : theme.surfaceAlt,
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 5,
+                      height: 5,
+                      borderRadius: 2.5,
+                      backgroundColor: chip.active ? theme.primaryText : theme.textMuted,
+                    }}
+                  />
+                  <Text style={{ fontSize: 10, fontWeight: '900', letterSpacing: 0.6, color: chip.active ? theme.primaryText : theme.textSecondary }}>
+                    {chip.label}
+                  </Text>
+                </BentoCell>
+              ))}
+            </View>
+          </BentoHousing>
         </Card>
+        </CollapsibleSection>
 
         {/* Notification Sound */}
-        <SectionHeader title="Notification Sound" />
+        <CollapsibleSection title="Notification Sound">
         <Card flush style={{ overflow: 'hidden' }}>
           {NOTIFICATION_SOUND_OPTIONS.map((opt, idx) => {
             const active = (db.settings.notificationSound ?? 'default') === opt.id;
@@ -626,9 +570,10 @@ export default function SettingsScreen() {
             );
           })}
         </Card>
+        </CollapsibleSection>
 
         {/* Block Screen Message */}
-        <SectionHeader title="Block Screen Message" />
+        <CollapsibleSection title="Block Screen Message">
         <Card>
           <TextInput
             value={personalMsg}
@@ -656,9 +601,10 @@ export default function SettingsScreen() {
             }}
           />
         </Card>
+        </CollapsibleSection>
 
         {/* Goals & Time Wallet Ratio */}
-        <SectionHeader title="Goal & Earn-Time Ratio" />
+        <CollapsibleSection title="Goal & Earn-Time Ratio">
         <Card>
           <View style={styles.inlineRow}>
             <View style={{ flex: 1 }}>
@@ -705,9 +651,10 @@ export default function SettingsScreen() {
             }}
           />
         </Card>
+        </CollapsibleSection>
 
         {/* Focus Bank (Rollover Rewards) */}
-        <SectionHeader title="Focus Bank (Rollover Rewards)" />
+        <CollapsibleSection title="Focus Bank (Rollover Rewards)">
         <Card style={{ gap: 10 }}>
           <ToggleRow
             title="Save unused reward minutes"
@@ -747,9 +694,10 @@ export default function SettingsScreen() {
             </View>
           )}
         </Card>
+        </CollapsibleSection>
 
         {/* Partner PIN */}
-        <SectionHeader title="Partner PIN" />
+        <CollapsibleSection title="Partner PIN">
         <Card>
           <View style={styles.rowBetween}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -805,11 +753,11 @@ export default function SettingsScreen() {
             <Button title="Set PIN" compact onPress={handleSavePin} />
           </View>
         </Card>
+        </CollapsibleSection>
 
         {/* Android Quick Settings Tile & Live Home Widgets */}
         {Platform.OS === 'android' && (
-          <>
-            <SectionHeader title="Quick Tile & Live Widgets" />
+          <CollapsibleSection title="Quick Tile & Live Widgets">
             <Card style={{ gap: 10 }}>
               <View style={styles.rowBetween}>
                 <IndexLabel index="ANDROID" label="QUICK TILE & WIDGETS" />
@@ -894,11 +842,11 @@ export default function SettingsScreen() {
                 ))}
               </View>
             </Card>
-          </>
+          </CollapsibleSection>
         )}
 
         {/* App Updates (Live OTA + GitHub APK Releases) */}
-        <SectionHeader title="App Updates" />
+        <CollapsibleSection title="App Updates">
         <Card style={{ gap: 10 }}>
           <View style={styles.rowBetween}>
             <IndexLabel index="VER" label={`PEAK V${getAppVersionLabel()}`} />
@@ -967,9 +915,10 @@ export default function SettingsScreen() {
             />
           )}
         </Card>
+        </CollapsibleSection>
 
         {/* Offline Encrypted .peak Backup & Restore */}
-        <SectionHeader title="Backup & Restore (.peak)" />
+        <CollapsibleSection title="Backup & Restore (.peak)">
         <Card>
           <View style={[styles.rowBetween, { marginBottom: 8 }]}>
             <IndexLabel index="BACKUP" label="SAVE OR RESTORE FILE" />
@@ -1020,9 +969,10 @@ export default function SettingsScreen() {
             style={{ marginTop: 10 }}
           />
         </Card>
+        </CollapsibleSection>
 
         {/* Android Native & Uninstall Protection */}
-        <SectionHeader title="App Blocking & Permissions" />
+        <CollapsibleSection title="App Blocking & Permissions">
         <Card>
           <DotGridBackdrop spacing={14} opacity={0.45} />
           <View style={styles.rowBetween}>
@@ -1159,9 +1109,10 @@ export default function SettingsScreen() {
             onPress={() => router.push('/pro-hub')}
           />
         </Card>
+        </CollapsibleSection>
 
         {/* Danger Zone */}
-        <SectionHeader title="Danger Zone" />
+        <CollapsibleSection title="Danger Zone">
         <Card borderColor="rgba(239,68,68,0.3)">
           <Button
             title="Reset All Local Data"
@@ -1171,6 +1122,7 @@ export default function SettingsScreen() {
             onPress={handleReset}
           />
         </Card>
+        </CollapsibleSection>
 
         <View style={{ marginTop: 18, alignItems: 'center', gap: 4 }}>
           <Text style={{ fontSize: 9, fontWeight: '800', letterSpacing: 1.4, color: theme.textMuted }}>

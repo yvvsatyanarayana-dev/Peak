@@ -107,7 +107,23 @@ export interface SettingsRecord {
   strictnessNightHour?: number;        // Default 21 (9 PM)
   notificationSound?: 'default' | 'tuturu' | 'pulse' | 'alert'; // Custom notification chime
   customTracks?: CustomAudioTrack[];   // User-uploaded study songs for Sound Studio
-  accentPreset?: 'white' | 'emerald' | 'cyan' | 'amber' | 'crimson'; // UI feature #6
+  accentPreset?:
+    | 'white'
+    | 'crimson'
+    | 'coral'
+    | 'amber'
+    | 'lime'
+    | 'emerald'
+    | 'teal'
+    | 'cyan'
+    | 'cobalt'
+    | 'indigo'
+    | 'violet'
+    | 'magenta'
+    | 'rose'
+    | 'slate'
+    | 'custom'; // UI feature #6
+  customAccentHex?: string | null;
   minimalHomeMode?: boolean;           // UI feature #3: Minimal 3-tile Home mode
   sharedDailyBudgetMin?: number;       // Combined daily limit across all blocked apps (0 = off)
   morningDopamineGateEnabled?: boolean; // Lock blocked apps until first focus session today

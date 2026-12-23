@@ -187,7 +187,6 @@ export const BentoHousing: React.FC<{
 }> = React.memo(function BentoHousing({ children, style }) {
   const { theme, db } = usePeak();
   const density = getDensityTokens(db.settings.cardDensity);
-  const rimColor = theme.isDark ? 'rgba(255,255,255,0.085)' : 'rgba(255,255,255,0.92)';
   return (
     <View
       style={[
@@ -208,13 +207,6 @@ export const BentoHousing: React.FC<{
       ]}
     >
       {children}
-      <View
-        pointerEvents="none"
-        style={[
-          styles.topRim,
-          { backgroundColor: rimColor, left: density.cardRadius, right: density.cardRadius },
-        ]}
-      />
     </View>
   );
 });

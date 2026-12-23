@@ -604,7 +604,7 @@ export default function PlannerScreen() {
             {db.timetableBlocks.length > 0 && (
               <Card>
                 <View style={styles.rowBetween}>
-                  <IndexLabel index="SCORE" label="WEEKLY ROUTINE ADHERENCE" />
+                  <IndexLabel index="SCORE" label="WEEKLY ROUTINE SCORE" />
                   <Text style={{ fontSize: 13, fontWeight: '900', color: theme.text, fontVariant: ['tabular-nums'] }}>
                     {adherence.weeklyRatePct}% · {adherence.streakDays}D STREAK
                   </Text>

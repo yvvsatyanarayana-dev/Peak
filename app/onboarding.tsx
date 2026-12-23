@@ -2,15 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { AppState, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing as ReanimatedEasing,
-  FadeInDown,
   FadeInLeft,
   FadeInRight,
-  useAnimatedStyle,
-  useSharedValue,
-  withRepeat,
-  withSequence,
-  withSpring,
-  withTiming,
 } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -28,14 +21,13 @@ import {
   ShieldCheck,
   Smartphone,
   Sun,
-  Target,
   WifiOff,
 } from 'lucide-react-native';
 import { usePeak } from '@/context/PeakContext';
-import { Card } from '@/components/ui/Card';
+import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
-import { SpecularSweep } from '@/components/ui/MotionView';
-import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel, PulseDot, RegistrationCorners, SegmentedMeter } from '@/components/ui/HudPrimitives';
+import { DotGridBackdrop, IndexLabel } from '@/components/ui/HudPrimitives';
+import { AccentSwatchBar } from '@/components/ui/AccentSwatchBar';
 import { ANDROID_APP_CATALOG } from '@/constants/catalog';
 import { PeakNative, NativePermissionStatus } from '@/modules/peak-blocker/src';
 import { Radius, Spacing } from '@/constants/theme';
@@ -60,68 +52,7 @@ export default function OnboardingScreen() {
   const { theme, db, updateSettings, addBlockedItem, hapticTap } = usePeak();
   const [step, setStep] = useState(0);
   const [stepDir, setStepDir] = useState<1 | -1>(1);
-  const progressAnim = useSharedValue(1 / TOTAL_STEPS);
-  const emblemFloat = useSharedValue(0);
-  const haloScale = useSharedValue(1);
-  const haloOpacity = useSharedValue(0.42);
 
-  const goToStep = (next: number) => {
-    setStepDir(next >= step ? 1 : -1);
-    setStep(next);
-  };
-
-  useEffect(() => {
-    progressAnim.value = withSpring((step + 1) / TOTAL_STEPS, {
-      damping: 20,
-      stiffness: 190,
-      mass: 0.7,
-    });
-  }, [step, progressAnim]);
-
-  useEffect(() => {
-    emblemFloat.value = withRepeat(
-      withSequence(
-        withTiming(-4, { duration: 1900, easing: ReanimatedEasing.inOut(ReanimatedEasing.sin) }),
-        withTiming(0, { duration: 1900, easing: ReanimatedEasing.inOut(ReanimatedEasing.sin) })
-      ),
-      -1,
-      false
-    );
-    haloScale.value = withRepeat(
-      withSequence(
-        withTiming(1.22, { duration: 2200, easing: ReanimatedEasing.out(ReanimatedEasing.cubic) }),
-        withTiming(1, { duration: 0 })
-      ),
-      -1,
-      false
-    );
-    haloOpacity.value = withRepeat(
-      withSequence(
-        withTiming(0, { duration: 2200, easing: ReanimatedEasing.out(ReanimatedEasing.cubic) }),
-        withTiming(0.42, { duration: 0 })
-      ),
-      -1,
-      false
-    );
-  }, [emblemFloat, haloScale, haloOpacity]);
-
-  const progressBarStyle = useAnimatedStyle(() => ({
-    width: `${Math.round(progressAnim.value * 100)}%`,
-  }));
-
-  const emblemStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: emblemFloat.value }],
-  }));
-
-  const haloStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: haloScale.value }],
-    opacity: haloOpacity.value,
-  }));
-
-  const stepEntering = (stepDir >= 0 ? FadeInRight : FadeInLeft)
-    .springify()
-    .damping(22)
-    .stiffness(240);
   const [goalMin, setGoalMin] = useState(db.settings.dailyGoalMinutes || 120);
   const [sharedBudgetMin, setSharedBudgetMin] = useState<number>(db.settings.sharedDailyBudgetMin ?? 60);
   const [morningGateOn, setMorningGateOn] = useState<boolean>(!!db.settings.morningDopamineGateEnabled);
@@ -133,6 +64,11 @@ export default function OnboardingScreen() {
   );
   const [selectedPkgs, setSelectedPkgs] = useState<string[]>([]);
   const [perms, setPerms] = useState<NativePermissionStatus>(() => PeakNative.getPermissionStatus());
+
+  const goToStep = (next: number) => {
+    setStepDir(next >= step ? 1 : -1);
+    setStep(next);
+  };
 
   useEffect(() => {
     if (step !== 4) return;
@@ -170,7 +106,6 @@ export default function OnboardingScreen() {
   };
 
   const finish = () => {
-    // Persist only the apps explicitly selected by the user during setup
     for (const pkg of selectedPkgs) {
       const tpl = ANDROID_APP_CATALOG.find((a) => a.identifier === pkg);
       if (tpl) {
@@ -205,129 +140,118 @@ export default function OnboardingScreen() {
     desc: string;
     settingsType: 'accessibility' | 'usageStats' | 'overlay' | 'notificationListener' | 'deviceAdmin';
   }[] = [
-    { key: 'accessibility', title: 'Accessibility Service', desc: 'Blocks apps, Reels/Shorts & browser URLs offline', settingsType: 'accessibility' },
-    { key: 'usageStats', title: 'Usage Access', desc: 'Reads real foreground screen time for limits & stats', settingsType: 'usageStats' },
-    { key: 'overlay', title: 'Display Over Apps', desc: 'Shows the monochrome shield screen over blocked apps', settingsType: 'overlay' },
-    { key: 'notificationListener', title: 'Notification Access', desc: 'Holds distracting alerts inside the Notification Vault', settingsType: 'notificationListener' },
-    { key: 'deviceAdmin', title: 'Uninstall Protection', desc: 'Optional Device Admin lock during strict sessions', settingsType: 'deviceAdmin' },
+    { key: 'accessibility', title: 'Accessibility Service', desc: 'Blocks apps, Reels/Shorts & browser links offline', settingsType: 'accessibility' },
+    { key: 'usageStats', title: 'Usage Access', desc: 'Reads real screen time for daily limits & stats', settingsType: 'usageStats' },
+    { key: 'overlay', title: 'Display Over Apps', desc: 'Shows the shield screen over blocked apps', settingsType: 'overlay' },
+    { key: 'notificationListener', title: 'Notification Access', desc: 'Holds distracting alerts while you focus', settingsType: 'notificationListener' },
+    { key: 'deviceAdmin', title: 'Uninstall Protection', desc: 'Optional lock during strict focus sessions', settingsType: 'deviceAdmin' },
   ];
 
   const grantedCount = Object.values(perms).filter(Boolean).length;
 
+  // Crisp, understated directional fade-slide (no spring overshoot or bounce)
+  const stepEntering = (stepDir >= 0 ? FadeInRight : FadeInLeft)
+    .duration(200)
+    .easing(ReanimatedEasing.out(ReanimatedEasing.cubic));
+
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]}>
-      <GlassAmbientBackdrop />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        {/* Hardware Progress Header */}
+        {/* Minimal Step Progress Header */}
         <View style={styles.topHeader}>
           <View style={styles.topRow}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <PulseDot size={5} color={theme.text} />
-              <IndexLabel index={`0${step + 1}`} label={`OF 0${TOTAL_STEPS} · SETUP`} />
-            </View>
+            <IndexLabel index={`0${step + 1}`} label={`OF 0${TOTAL_STEPS} · SETUP`} />
             {step < TOTAL_STEPS - 1 && (
-              <Pressable onPress={() => goToStep(TOTAL_STEPS - 1)}>
+              <Pressable onPress={() => goToStep(TOTAL_STEPS - 1)} hitSlop={8}>
                 <Text style={[styles.skipTxt, { color: theme.textMuted }]}>SKIP</Text>
               </Pressable>
             )}
           </View>
-          <SegmentedMeter value={(step + 1) / TOTAL_STEPS} segments={TOTAL_STEPS} height={4} style={{ gap: 6 }} />
-          <View style={[styles.progTrack, { backgroundColor: theme.surfaceAlt }]}>
-            <Animated.View style={[styles.progFill, { backgroundColor: theme.primary }, progressBarStyle]} />
+          <View style={styles.stepBarsRow}>
+            {Array.from({ length: TOTAL_STEPS }).map((_, idx) => {
+              const filled = idx <= step;
+              return (
+                <View
+                  key={idx}
+                  style={[
+                    styles.stepBarSeg,
+                    { backgroundColor: filled ? theme.primary : theme.surfaceAlt },
+                  ]}
+                />
+              );
+            })}
           </View>
         </View>
 
-        {/* STEP 1 — Protocol Introduction */}
+        {/* STEP 1 — Welcome & Appearance */}
         {step === 0 && (
           <Animated.View key="step-0" entering={stepEntering} style={styles.stepWrap}>
-            <Card style={{ width: '100%', alignItems: 'center', paddingVertical: 28, marginBottom: 14 }}>
-              <DotGridBackdrop spacing={14} opacity={0.85} />
-              <SpecularSweep />
-              <View style={{ alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
-                <Animated.View
-                  pointerEvents="none"
-                  style={[
-                    {
-                      position: 'absolute',
-                      width: 88,
-                      height: 88,
-                      borderRadius: 22,
-                      borderWidth: 1.5,
-                      borderColor: theme.primary,
-                    },
-                    haloStyle,
-                  ]}
+            <Card style={{ width: '100%', alignItems: 'center', paddingVertical: 26, marginBottom: 10 }}>
+              <DotGridBackdrop spacing={14} opacity={0.55} />
+              <View
+                style={{
+                  width: 72,
+                  height: 72,
+                  borderRadius: 18,
+                  borderWidth: 1,
+                  borderColor: theme.borderStrong,
+                  overflow: 'hidden',
+                  backgroundColor: '#000000',
+                  marginBottom: 14,
+                }}
+              >
+                <Image
+                  source={require('../assets/images/icon.png')}
+                  style={{ width: '100%', height: '100%' }}
+                  resizeMode="cover"
                 />
-                <Animated.View
-                  style={[
-                    {
-                      width: 88,
-                      height: 88,
-                      borderRadius: 22,
-                      borderWidth: 1,
-                      borderColor: theme.isDark ? 'rgba(255,255,255,0.18)' : 'rgba(9,9,11,0.12)',
-                      overflow: 'hidden',
-                      backgroundColor: '#000000',
-                    },
-                    emblemStyle,
-                  ]}
-                >
-                  <Image
-                    source={require('../assets/images/icon.png')}
-                    style={{ width: '100%', height: '100%' }}
-                    resizeMode="cover"
-                  />
-                </Animated.View>
               </View>
-              <Text style={[styles.wordmark, { color: theme.text }]}>PEAK</Text>
+              <Text style={[styles.wordmark, { color: theme.accent }]}>PEAK</Text>
               <Text style={[styles.h1, { color: theme.text }]}>
-                Reclaim deep attention. Zero cloud.
+                Deep focus. Zero cloud.
               </Text>
               <Text style={[styles.p, { color: theme.textSecondary, paddingHorizontal: 8 }]}>
-                No AI. No account. No servers. Every rule, timer, unlock key, and statistic lives strictly on your phone.
+                Every rule, timer, and stat stays strictly on your phone.
               </Text>
             </Card>
 
-            {/* 2×2 Ruled Feature Housing */}
-            <Animated.View
-              entering={FadeInDown.delay(90).springify().damping(22)}
-              style={[styles.ruledHousing, { borderColor: theme.border, backgroundColor: theme.border }]}
-            >
+            {/* 2×2 Ruled Bento Feature Grid */}
+            <BentoHousing style={{ width: '100%' }}>
               <View style={styles.ruledRow}>
-                <View style={[styles.ruledTile, { backgroundColor: theme.surface }]}>
-                  <WifiOff size={16} color={theme.text} />
+                <BentoCell>
+                  <WifiOff size={15} color={theme.accent} />
                   <Text style={[styles.bentoTitle, { color: theme.text }]}>100% OFFLINE</Text>
                   <Text style={[styles.bentoSub, { color: theme.textMuted }]}>On-device storage</Text>
-                </View>
-                <View style={[styles.ruledTile, { backgroundColor: theme.surface }]}>
-                  <Smartphone size={16} color={theme.text} />
+                </BentoCell>
+                <BentoCell>
+                  <Smartphone size={15} color={theme.accent} />
                   <Text style={[styles.bentoTitle, { color: theme.text }]}>PRECISION</Text>
-                  <Text style={[styles.bentoSub, { color: theme.textMuted }]}>Block Reels & Shorts</Text>
-                </View>
+                  <Text style={[styles.bentoSub, { color: theme.textMuted }]}>Blocks Reels & Shorts</Text>
+                </BentoCell>
               </View>
               <View style={styles.ruledRow}>
-                <View style={[styles.ruledTile, { backgroundColor: theme.surface }]}>
-                  <Lock size={16} color={theme.text} />
+                <BentoCell>
+                  <Lock size={15} color={theme.accent} />
                   <Text style={[styles.bentoTitle, { color: theme.text }]}>REAL KEYS</Text>
                   <Text style={[styles.bentoSub, { color: theme.textMuted }]}>QR, Steps, NFC & PIN</Text>
-                </View>
-                <View style={[styles.ruledTile, { backgroundColor: theme.surface }]}>
-                  <ShieldCheck size={16} color={theme.text} />
+                </BentoCell>
+                <BentoCell>
+                  <ShieldCheck size={15} color={theme.accent} />
                   <Text style={[styles.bentoTitle, { color: theme.text }]}>SAFETY FIRST</Text>
                   <Text style={[styles.bentoSub, { color: theme.textMuted }]}>Calls & SMS exempt</Text>
-                </View>
+                </BentoCell>
               </View>
-            </Animated.View>
+            </BentoHousing>
 
-            {/* Theme & Accent Tint Selector */}
-            <Card style={{ width: '100%', marginTop: 14 }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+            {/* Theme & Accent Selector */}
+            <Card style={{ width: '100%', marginTop: 10 }}>
+              <View style={[styles.rowBetween, { marginBottom: 10 }]}>
                 <IndexLabel index="UI" label="THEME & ACCENT" />
                 <Text style={{ fontSize: 10, fontWeight: '800', color: theme.textMuted, letterSpacing: 0.5 }}>
                   {(db.settings.theme ?? 'system').toUpperCase()}
                 </Text>
               </View>
-              <View style={{ flexDirection: 'row', gap: 6, marginBottom: 12 }}>
+              <View style={{ flexDirection: 'row', gap: 6, marginBottom: 10 }}>
                 {(
                   [
                     { id: 'system', label: 'System', Icon: Smartphone },
@@ -364,152 +288,79 @@ export default function OnboardingScreen() {
                   );
                 })}
               </View>
-              <View style={{ flexDirection: 'row', gap: 6 }}>
-                {(
-                  [
-                    { id: 'white', label: 'Pure', swatch: theme.isDark ? '#FAFAFA' : '#09090B' },
-                    { id: 'emerald', label: 'Emerald', swatch: '#10B981' },
-                    { id: 'cyan', label: 'Ice', swatch: '#38BDF8' },
-                    { id: 'amber', label: 'Amber', swatch: '#F59E0B' },
-                    { id: 'crimson', label: 'Crimson', swatch: '#EF4444' },
-                  ] as const
-                ).map((acc) => {
-                  const active = (db.settings.accentPreset ?? 'white') === acc.id;
-                  return (
-                    <Pressable
-                      key={acc.id}
-                      onPress={() => {
-                        hapticTap('light');
-                        updateSettings({ accentPreset: acc.id });
-                      }}
-                      style={{
-                        flex: 1,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        paddingVertical: 9,
-                        paddingHorizontal: 2,
-                        borderRadius: 12,
-                        borderWidth: active ? 1.5 : 1,
-                        backgroundColor: active ? theme.surface : theme.surfaceAlt,
-                        borderColor: active ? acc.swatch : theme.border,
-                      }}
-                    >
-                      <View
-                        style={{
-                          width: 16,
-                          height: 16,
-                          borderRadius: 8,
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          borderWidth: active ? 1.5 : 0,
-                          borderColor: acc.swatch,
-                          marginBottom: 5,
-                        }}
-                      >
-                        <View
-                          style={{
-                            width: active ? 8 : 10,
-                            height: active ? 8 : 10,
-                            borderRadius: 5,
-                            backgroundColor: acc.swatch,
-                            borderWidth: acc.id === 'white' ? 1 : 0,
-                            borderColor: 'rgba(128,128,128,0.35)',
-                          }}
-                        />
-                      </View>
-                      <Text
-                        numberOfLines={1}
-                        style={{
-                          fontSize: 9,
-                          fontWeight: active ? '900' : '700',
-                          letterSpacing: 0.3,
-                          color: active ? theme.text : theme.textMuted,
-                        }}
-                      >
-                        {acc.label.toUpperCase()}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+              <AccentSwatchBar
+                value={db.settings.accentPreset ?? 'white'}
+                onChange={(id) => updateSettings({ accentPreset: id })}
+              />
             </Card>
           </Animated.View>
         )}
 
-        {/* STEP 2 — Daily Focus Goal */}
+        {/* STEP 2 — Daily Focus Target */}
         {step === 1 && (
-          <Animated.View key="step-1" entering={stepEntering} style={styles.stepWrap}>
-            <View style={[styles.heroEmblem, { backgroundColor: theme.surface, borderColor: theme.borderStrong }]}>
-              <RegistrationCorners size={10} inset={8} />
-              <Target size={42} color={theme.text} strokeWidth={1.8} />
-            </View>
-            <Text style={[styles.h1, { color: theme.text }]}>Set your daily target</Text>
-            <Text style={[styles.p, { color: theme.textSecondary }]}>
-              Hitting your daily focus target keeps your streak alive and fills your Earned Time Wallet.
+          <Animated.View key="step-1" entering={stepEntering} style={styles.stepLeftWrap}>
+            <Text style={[styles.h1, { color: theme.text, textAlign: 'left', marginTop: 0 }]}>
+              Set your daily target
+            </Text>
+            <Text style={[styles.p, { color: theme.textSecondary, textAlign: 'left', marginBottom: 16 }]}>
+              Hitting your target keeps your streak alive and earns free screen time ({db.settings.earnRatioFocusMin}m focus → +{db.settings.earnRatioRewardMin}m).
             </Text>
 
-            <View style={styles.goalGrid}>
-              {[60, 90, 120, 180, 240, 300].map((m) => {
-                const active = goalMin === m;
-                return (
-                  <Pressable
-                    key={m}
-                    onPress={() => {
-                      hapticTap('light');
-                      setGoalMin(m);
-                    }}
-                    style={[
-                      styles.goalTile,
-                      {
-                        backgroundColor: active ? theme.primary : theme.surface,
-                        borderColor: active ? theme.primary : theme.border,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={{
-                        color: active ? theme.primaryText : theme.text,
-                        fontSize: 22,
-                        fontWeight: '800',
-                        fontVariant: ['tabular-nums'],
-                      }}
-                    >
-                      {m >= 60 ? `${m / 60}H` : `${m}M`}
-                    </Text>
-                    <Text
-                      style={{
-                        color: active ? theme.primaryText : theme.textMuted,
-                        fontSize: 10,
-                        fontWeight: '700',
-                        letterSpacing: 0.6,
-                        opacity: active ? 0.72 : 1,
-                        marginTop: 2,
-                      }}
-                    >
-                      {m} MIN / DAY
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            <Card style={{ width: '100%', marginTop: 14 }}>
-              <View style={styles.rowBetween}>
-                <IndexLabel index="RATIO" label="EARN TIME" />
-                <Text style={{ color: theme.text, fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'] }}>
-                  {db.settings.earnRatioFocusMin}M → +{db.settings.earnRatioRewardMin}M
-                </Text>
-              </View>
-            </Card>
+            <BentoHousing style={{ width: '100%' }}>
+              {[
+                [60, 90, 120],
+                [180, 240, 300],
+              ].map((row, rIdx) => (
+                <View key={rIdx} style={styles.ruledRow}>
+                  {row.map((m) => {
+                    const active = goalMin === m;
+                    return (
+                      <BentoCell
+                        key={m}
+                        inverted={active}
+                        onPress={() => {
+                          hapticTap('light');
+                          setGoalMin(m);
+                        }}
+                        style={{ alignItems: 'center', paddingVertical: 16 }}
+                      >
+                        <Text
+                          style={{
+                            color: active ? theme.primaryText : theme.text,
+                            fontSize: 22,
+                            fontWeight: '800',
+                            fontVariant: ['tabular-nums'],
+                          }}
+                        >
+                          {m >= 60 ? `${m / 60}H` : `${m}M`}
+                        </Text>
+                        <Text
+                          style={{
+                            color: active ? theme.primaryText : theme.textMuted,
+                            fontSize: 10,
+                            fontWeight: '700',
+                            letterSpacing: 0.6,
+                            opacity: active ? 0.72 : 1,
+                            marginTop: 2,
+                          }}
+                        >
+                          {m} MIN / DAY
+                        </Text>
+                      </BentoCell>
+                    );
+                  })}
+                </View>
+              ))}
+            </BentoHousing>
 
             <Card style={{ width: '100%', marginTop: 10, gap: 10 }}>
               <View style={styles.rowBetween}>
-                <IndexLabel index="POOL" label="SHARED APP BUDGET / DAY" />
+                <IndexLabel index="LIMIT" label="DAILY APP BUDGET" />
                 <Text style={{ color: theme.text, fontSize: 11.5, fontWeight: '800', fontVariant: ['tabular-nums'] }}>
                   {sharedBudgetMin > 0 ? `${sharedBudgetMin}M TOTAL` : 'OFF'}
                 </Text>
               </View>
-              <Text style={{ color: theme.textMuted, fontSize: 11, lineHeight: 15 }}>
+              <Text style={{ color: theme.textMuted, fontSize: 11.5, lineHeight: 16 }}>
                 Once all blocked apps combined reach this daily limit, they stay locked until tomorrow.
               </Text>
               <View style={{ flexDirection: 'row', gap: 6 }}>
@@ -524,8 +375,8 @@ export default function OnboardingScreen() {
                       }}
                       style={{
                         flex: 1,
-                        height: 34,
-                        borderRadius: 9,
+                        height: 36,
+                        borderRadius: 10,
                         borderWidth: 1,
                         borderColor: active ? theme.primary : theme.border,
                         backgroundColor: active ? theme.primary : theme.surfaceAlt,
@@ -533,7 +384,7 @@ export default function OnboardingScreen() {
                         justifyContent: 'center',
                       }}
                     >
-                      <Text style={{ fontSize: 11, fontWeight: '900', color: active ? theme.primaryText : theme.textSecondary }}>
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: active ? theme.primaryText : theme.textSecondary }}>
                         {m === 0 ? 'OFF' : `${m}m`}
                       </Text>
                     </Pressable>
@@ -543,7 +394,7 @@ export default function OnboardingScreen() {
             </Card>
 
             <Card style={{ width: '100%', marginTop: 10, gap: 8 }}>
-              <IndexLabel index="STRICT" label="DISCIPLINE GUARDS (OPTIONAL)" />
+              <IndexLabel index="GUARDS" label="OPTIONAL PROTECTIONS" />
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                 {[
                   { label: 'Morning Gate', on: morningGateOn, toggle: () => setMorningGateOn((v) => !v) },
@@ -560,13 +411,13 @@ export default function OnboardingScreen() {
                     style={{
                       paddingHorizontal: 10,
                       paddingVertical: 7,
-                      borderRadius: 9,
+                      borderRadius: 10,
                       borderWidth: 1,
                       borderColor: g.on ? theme.primary : theme.border,
                       backgroundColor: g.on ? theme.primary : theme.surfaceAlt,
                     }}
                   >
-                    <Text style={{ fontSize: 10.5, fontWeight: '800', color: g.on ? theme.primaryText : theme.textSecondary }}>
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: g.on ? theme.primaryText : theme.textSecondary }}>
                       {g.on ? `✓ ${g.label}` : g.label}
                     </Text>
                   </Pressable>
@@ -576,42 +427,39 @@ export default function OnboardingScreen() {
           </Animated.View>
         )}
 
-        {/* STEP 3 — Starting Focus Profile */}
+        {/* STEP 3 — Starting Focus Mode */}
         {step === 2 && (
-          <Animated.View key="step-2" entering={stepEntering} style={styles.stepWrap}>
-            <View style={[styles.heroEmblem, { backgroundColor: theme.surface, borderColor: theme.borderStrong }]}>
-              <RegistrationCorners size={10} inset={8} />
-              <Shield size={40} color={theme.text} strokeWidth={1.8} />
-            </View>
-            <Text style={[styles.h1, { color: theme.text }]}>Choose your focus mode</Text>
-            <Text style={[styles.p, { color: theme.textSecondary }]}>
-              Pick a starting profile for your day. Sleep (Allow-Only) stays off until you whitelist essential apps.
+          <Animated.View key="step-2" entering={stepEntering} style={styles.stepLeftWrap}>
+            <Text style={[styles.h1, { color: theme.text, textAlign: 'left', marginTop: 0 }]}>
+              Choose your focus mode
+            </Text>
+            <Text style={[styles.p, { color: theme.textSecondary, textAlign: 'left', marginBottom: 16 }]}>
+              Pick a starting mode for your day. You can switch or customize modes anytime in Rules.
             </Text>
 
-            <View style={{ width: '100%', gap: 8, marginTop: 20 }}>
+            <View style={{ width: '100%', gap: 8 }}>
               {ONBOARDING_PROFILES.map((prof) => {
                 const active = selectedProfileId === prof.id;
                 const Icon = prof.Icon;
                 return (
-                  <Pressable
+                  <Card
                     key={prof.name}
+                    inverted={active}
                     onPress={() => {
                       hapticTap('light');
                       setSelectedProfileId(prof.id);
                     }}
-                    style={[
-                      styles.profTile,
-                      {
-                        backgroundColor: active ? theme.primary : theme.surface,
-                        borderColor: active ? theme.primary : theme.border,
-                      },
-                    ]}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}
                   >
                     <View
                       style={[
                         styles.profIconBox,
                         {
-                          backgroundColor: active ? 'rgba(0,0,0,0.12)' : theme.surfaceAlt,
+                          backgroundColor: active
+                            ? theme.isDark
+                              ? 'rgba(0,0,0,0.16)'
+                              : 'rgba(255,255,255,0.20)'
+                            : theme.surfaceAlt,
                         },
                       ]}
                     >
@@ -628,7 +476,7 @@ export default function OnboardingScreen() {
                             fontWeight: '800',
                             letterSpacing: 0.8,
                             color: active ? theme.primaryText : theme.textMuted,
-                            opacity: active ? 0.75 : 1,
+                            opacity: active ? 0.78 : 1,
                           }}
                         >
                           {prof.tag}
@@ -639,13 +487,13 @@ export default function OnboardingScreen() {
                           fontSize: 11.5,
                           marginTop: 3,
                           color: active ? theme.primaryText : theme.textMuted,
-                          opacity: active ? 0.82 : 1,
+                          opacity: active ? 0.84 : 1,
                         }}
                       >
                         {prof.desc}
                       </Text>
                     </View>
-                  </Pressable>
+                  </Card>
                 );
               })}
             </View>
@@ -654,12 +502,12 @@ export default function OnboardingScreen() {
 
         {/* STEP 4 — Optional First Block List Selection */}
         {step === 3 && (
-          <Animated.View key="step-3" entering={stepEntering} style={{ flex: 1, paddingTop: 6 }}>
-            <Text style={[styles.h1, { color: theme.text, textAlign: 'left' }]}>
+          <Animated.View key="step-3" entering={stepEntering} style={styles.stepLeftWrap}>
+            <Text style={[styles.h1, { color: theme.text, textAlign: 'left', marginTop: 0 }]}>
               Pick apps to guard
             </Text>
             <Text style={[styles.p, { color: theme.textSecondary, textAlign: 'left', marginBottom: 16 }]}>
-              Optional — select distractions you want configured immediately. You can edit limits, Reels/Shorts blocking, or add custom packages anytime.
+              Optional — select distracting apps to block or limit right away.
             </Text>
 
             <View style={styles.appsGrid}>
@@ -701,7 +549,7 @@ export default function OnboardingScreen() {
                         letterSpacing: 0.7,
                         marginTop: 4,
                         color: selected ? theme.primaryText : theme.textMuted,
-                        opacity: selected ? 0.7 : 1,
+                        opacity: selected ? 0.72 : 1,
                       }}
                     >
                       {app.supportsReels ? 'REELS / LIMIT' : app.category.toUpperCase()}
@@ -715,12 +563,12 @@ export default function OnboardingScreen() {
 
         {/* STEP 5 — Live Android Permissions Setup */}
         {step === 4 && (
-          <Animated.View key="step-4" entering={stepEntering} style={{ flex: 1, paddingTop: 6 }}>
+          <Animated.View key="step-4" entering={stepEntering} style={styles.stepLeftWrap}>
             <View style={[styles.rowBetween, { marginBottom: 4 }]}>
               <Text style={[styles.h1, { color: theme.text, textAlign: 'left', marginTop: 0 }]}>
                 System permissions
               </Text>
-              <Text style={{ color: theme.textMuted, fontSize: 11, fontWeight: '800', fontVariant: ['tabular-nums'] }}>
+              <Text style={{ color: theme.accent, fontSize: 11, fontWeight: '800', fontVariant: ['tabular-nums'] }}>
                 {grantedCount}/5 READY
               </Text>
             </View>
@@ -735,13 +583,13 @@ export default function OnboardingScreen() {
               return (
                 <Card
                   key={row.key}
-                  style={{ marginBottom: 8, paddingVertical: 14 }}
-                  borderColor={granted ? theme.borderStrong : theme.border}
+                  style={{ marginBottom: 8 }}
+                  borderColor={granted ? theme.primary : undefined}
                   onPress={() => PeakNative.openPermissionSettings(row.settingsType)}
                 >
                   <View style={styles.permRow}>
                     {granted ? (
-                      <CheckCircle2 size={20} color={theme.text} />
+                      <CheckCircle2 size={20} color={theme.primary} />
                     ) : (
                       <Circle size={20} color={theme.textMuted} />
                     )}
@@ -750,7 +598,7 @@ export default function OnboardingScreen() {
                       <Text style={{ color: theme.text, fontWeight: '700', fontSize: 14, marginTop: 2 }}>
                         {row.title}
                       </Text>
-                      <Text style={{ color: theme.textMuted, fontSize: 11, marginTop: 2 }}>{row.desc}</Text>
+                      <Text style={{ color: theme.textMuted, fontSize: 11.5, marginTop: 2 }}>{row.desc}</Text>
                     </View>
                     <ChevronRight size={16} color={theme.textMuted} />
                   </View>
@@ -758,12 +606,12 @@ export default function OnboardingScreen() {
               );
             })}
 
-            <Card style={{ marginTop: 6 }} borderColor={theme.borderStrong}>
+            <Card style={{ marginTop: 4 }}>
               <Text style={{ color: theme.textSecondary, fontSize: 11, lineHeight: 16, fontWeight: '600' }}>
-                RESTRICTED SETTINGS: If Accessibility says &quot;Controlled by restricted setting&quot;, open App Info below → tap ⋮ (top right) → Allow restricted settings, then toggle Peak Blocking Engine ON.
+                Android 13+: If Accessibility is restricted, open App Info below → tap ⋮ (top right) → Allow restricted settings, then turn Peak ON.
               </Text>
               <Button
-                title="Open App Info (Allow Restricted Settings)"
+                title="Open App Info"
                 variant="secondary"
                 compact
                 fullWidth
@@ -772,11 +620,9 @@ export default function OnboardingScreen() {
               />
             </Card>
 
-            <Card style={{ marginTop: 8 }} borderColor={theme.border}>
-              <Text style={{ color: theme.textMuted, fontSize: 11, lineHeight: 16, fontWeight: '600' }}>
-                SAFETY PROTOCOL: Phone calls, SMS, and emergency apps are permanently exempt. You can revoke any permission in Android Settings at any time.
-              </Text>
-            </Card>
+            <Text style={{ color: theme.textMuted, fontSize: 11, lineHeight: 16, textAlign: 'center', marginTop: 10 }}>
+              Calls, SMS, and emergency apps are always allowed.
+            </Text>
           </Animated.View>
         )}
 
@@ -807,57 +653,19 @@ export default function OnboardingScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   scroll: { flexGrow: 1, paddingHorizontal: Spacing.lg, paddingVertical: Spacing.lg },
-  topHeader: { gap: 10, marginBottom: 20 },
-  progTrack: { height: 3, width: '100%', borderRadius: 2, overflow: 'hidden' },
-  progFill: { height: '100%', borderRadius: 2 },
+  topHeader: { gap: 10, marginBottom: 18 },
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   skipTxt: { fontSize: 10, fontWeight: '800', letterSpacing: 1.2 },
-  stepWrap: { alignItems: 'center', flex: 1, paddingTop: 14 },
-  heroEmblem: {
-    width: 88,
-    height: 88,
-    borderRadius: 24,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 18,
-  },
-  wordmark: { fontSize: 14, fontWeight: '900', letterSpacing: 3.4, marginBottom: 6 },
-  h1: { fontSize: 26, fontWeight: '800', textAlign: 'center', letterSpacing: -0.8, marginTop: 6 },
-  p: { fontSize: 13, textAlign: 'center', lineHeight: 20, marginTop: 8 },
-  ruledHousing: {
-    width: '100%',
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    overflow: 'hidden',
-    gap: 1,
-  },
+  stepBarsRow: { flexDirection: 'row', gap: 6 },
+  stepBarSeg: { flex: 1, height: 4, borderRadius: 2 },
+  stepWrap: { alignItems: 'center', flex: 1, paddingTop: 4 },
+  stepLeftWrap: { flex: 1, paddingTop: 4 },
+  wordmark: { fontSize: 13, fontWeight: '900', letterSpacing: 3.2, marginBottom: 4 },
+  h1: { fontSize: 24, fontWeight: '800', textAlign: 'center', letterSpacing: -0.6, marginTop: 4 },
+  p: { fontSize: 13, textAlign: 'center', lineHeight: 19, marginTop: 6 },
   ruledRow: { flexDirection: 'row', gap: 1 },
-  ruledTile: { flex: 1, padding: 16, gap: 5 },
-  bentoGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    width: '100%',
-    marginTop: 22,
-  },
-  bentoTile: { width: '48.7%', padding: 14, gap: 6 },
-  bentoTitle: { fontSize: 11, fontWeight: '900', letterSpacing: 0.9, marginTop: 4 },
-  bentoSub: { fontSize: 11, lineHeight: 15 },
-  goalGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    width: '100%',
-    marginTop: 22,
-  },
-  goalTile: {
-    width: '31.5%',
-    paddingVertical: 16,
-    borderRadius: Radius.md,
-    borderWidth: 1,
-    alignItems: 'center',
-  },
+  bentoTitle: { fontSize: 11, fontWeight: '900', letterSpacing: 0.8, marginTop: 8 },
+  bentoSub: { fontSize: 11, lineHeight: 15, marginTop: 2 },
   appsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   appTile: {
     width: '48.7%',
@@ -866,14 +674,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  profTile: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 14,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-  },
   profIconBox: {
     width: 38,
     height: 38,
@@ -882,5 +682,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   permRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  footer: { marginTop: 24, gap: 6 },
+  footer: { marginTop: 20, gap: 6 },
 });

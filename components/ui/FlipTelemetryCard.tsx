@@ -78,7 +78,7 @@ export const FlipTelemetryCard: React.FC<FlipTelemetryCardProps> = React.memo(
           <Pressable
             onPress={toggleFlip}
             hitSlop={10}
-            accessibilityLabel="Flip card for telemetry"
+            accessibilityLabel="Flip card for stats"
             style={[
               styles.flipBtn,
               {

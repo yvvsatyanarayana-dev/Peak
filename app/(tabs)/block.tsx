@@ -29,9 +29,10 @@ import {
 } from 'lucide-react-native';
 import { usePeak, useFocusStats } from '@/context/PeakContext';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
+import { BentoStepperCell } from '@/components/ui/BentoStepper';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { SectionHeader } from '@/components/ui/ToggleRow';
+import { CollapsibleSection } from '@/components/ui/ToggleRow';
 import { BentoPageHero } from '@/components/ui/BentoPageHero';
 import { BentoSegmentedTabs } from '@/components/ui/BentoSegmentedTabs';
 import { SwipeSheet } from '@/components/ui/SwipeSheet';
@@ -845,7 +846,7 @@ export default function BlockScreen() {
                   {
                     idx: '04',
                     title: 'Night Curfew',
-                    sub: `${db.settings.nightCurfewStart ?? '23:00'}–${db.settings.nightCurfewEnd ?? '07:00'} blackout`,
+                    sub: `${db.settings.nightCurfewStart ?? '23:00'}–${db.settings.nightCurfewEnd ?? '07:00'} lock`,
                     key: 'nightCurfewEnabled' as const,
                     active: !!db.settings.nightCurfewEnabled,
                     onToggle: () => updateSettings({ nightCurfewEnabled: !db.settings.nightCurfewEnabled }),
@@ -951,7 +952,7 @@ export default function BlockScreen() {
 
             {db.settings.nightCurfewEnabled && <NightCurfewCard />}
 
-            <SectionHeader title="Configured Apps" actionLabel="+ Add App" onAction={() => setAddModalOpen(true)} />
+            <CollapsibleSection title="Configured Apps" actionLabel="+ Add App" onAction={() => setAddModalOpen(true)}>
 
             {hasAnyApp && (
               <View
@@ -1421,6 +1422,7 @@ export default function BlockScreen() {
                 );
               })
             )}
+            </CollapsibleSection>
           </MotionView>
         )}
 
@@ -1428,7 +1430,7 @@ export default function BlockScreen() {
           <MotionView delay={40} distance={8}>
             <Card style={{ marginTop: Spacing.md }}>
               <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
-                Block a domain, keyword, URL path, or custom regex pattern
+                Block a domain, keyword, or link pattern
               </Text>
               <View style={[styles.typeRow, { flexWrap: 'wrap' }]}>
                 {(
@@ -1613,7 +1615,7 @@ export default function BlockScreen() {
               </View>
             </Card>
 
-            <SectionHeader title="Blocked Websites & Keywords" />
+            <CollapsibleSection title="Blocked Websites & Keywords">
             {webItems.length === 0 ? (
               <Card style={styles.emptyCard}>
                 <Globe size={28} color={theme.textMuted} />
@@ -1657,6 +1659,7 @@ export default function BlockScreen() {
                 );
               })
             )}
+            </CollapsibleSection>
           </MotionView>
         )}
 
@@ -1695,7 +1698,7 @@ export default function BlockScreen() {
               />
             </View>
 
-            <SectionHeader title="Held Notifications" />
+            <CollapsibleSection title="Held Notifications">
             {pendingVault.length === 0 ? (
               <Card style={styles.emptyCard}>
                 <BellOff size={28} color={theme.textMuted} />
@@ -1718,17 +1721,17 @@ export default function BlockScreen() {
                 </Card>
               ))
             )}
+            </CollapsibleSection>
 
             {releasedVault.length > 0 && (
-              <>
-                <SectionHeader title="Released After Session" />
+              <CollapsibleSection title="Released After Session">
                 {releasedVault.slice(0, 10).map((n) => (
                   <Card key={n.id} style={{ marginBottom: 8, opacity: 0.75 }}>
                     <Text style={[styles.appName, { color: theme.text }]}>{n.appName}: {n.title}</Text>
                     {n.body ? <Text style={[styles.appPkg, { color: theme.textSecondary }]}>{n.body}</Text> : null}
                   </Card>
                 ))}
-              </>
+              </CollapsibleSection>
             )}
           </MotionView>
         )}
@@ -1914,35 +1917,37 @@ export default function BlockScreen() {
               })}
             </View>
 
-            <View style={styles.tripleRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Daily Min</Text>
-                <TextInput
-                  value={editDailyLimit}
-                  onChangeText={setEditDailyLimit}
-                  keyboardType="number-pad"
-                  style={[styles.input, { backgroundColor: theme.surface, color: theme.text, borderColor: theme.border }]}
+            <BentoHousing>
+              <View style={{ flexDirection: 'row', gap: 1 }}>
+                <BentoStepperCell
+                  label="DAILY MIN"
+                  value={parseInt(editDailyLimit, 10) || 0}
+                  unit="m"
+                  min={0}
+                  max={240}
+                  step={5}
+                  onChange={(n) => setEditDailyLimit(String(n))}
+                />
+                <BentoStepperCell
+                  label="OPENS/DAY"
+                  value={parseInt(editLaunchLimit, 10) || 0}
+                  unit="×"
+                  min={0}
+                  max={30}
+                  step={1}
+                  onChange={(n) => setEditLaunchLimit(String(n))}
+                />
+                <BentoStepperCell
+                  label="CAP/OPEN"
+                  value={parseInt(editSessionCap, 10) || 0}
+                  unit="m"
+                  min={0}
+                  max={60}
+                  step={2}
+                  onChange={(n) => setEditSessionCap(String(n))}
                 />
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Opens/Day</Text>
-                <TextInput
-                  value={editLaunchLimit}
-                  onChangeText={setEditLaunchLimit}
-                  keyboardType="number-pad"
-                  style={[styles.input, { backgroundColor: theme.surface, color: theme.text, borderColor: theme.border }]}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Cap Min</Text>
-                <TextInput
-                  value={editSessionCap}
-                  onChangeText={setEditSessionCap}
-                  keyboardType="number-pad"
-                  style={[styles.input, { backgroundColor: theme.surface, color: theme.text, borderColor: theme.border }]}
-                />
-              </View>
-            </View>
+            </BentoHousing>
 
             {/* Smart Scroll & Reels Budget */}
             <View style={{ marginTop: 12, gap: 6 }}>

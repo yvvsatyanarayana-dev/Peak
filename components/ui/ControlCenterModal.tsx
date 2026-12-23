@@ -13,7 +13,7 @@ import {
 import { usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel, PulseDot } from '@/components/ui/HudPrimitives';
-import { ACCENT_PRESETS } from '@/constants/theme';
+import { AccentSwatchBar } from '@/components/ui/AccentSwatchBar';
 import { SwipeSheet } from '@/components/ui/SwipeSheet';
 
 interface ControlCenterModalProps {
@@ -130,54 +130,12 @@ export const ControlCenterModal: React.FC<ControlCenterModalProps> = React.memo(
 
                 <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: theme.border }} />
 
-                <View>
+                <View style={{ gap: 8 }}>
                   <IndexLabel index="02" label="ACCENT TINT" />
-                  <View style={styles.accentRow}>
-                    {ACCENT_PRESETS.map((acc) => {
-                      const active = currentAccent === acc.id;
-                      const swatch = theme.isDark ? acc.darkPrimary : acc.lightPrimary;
-                      return (
-                        <Pressable
-                          key={acc.id}
-                          onPress={() => {
-                            hapticTap('light');
-                            updateSettings({ accentPreset: acc.id });
-                          }}
-                          style={[
-                            styles.accentTile,
-                            {
-                              borderWidth: active ? 1.5 : 1,
-                              backgroundColor: active ? theme.surface : theme.surfaceAlt,
-                              borderColor: active ? swatch : theme.border,
-                            },
-                          ]}
-                        >
-                          <View
-                            style={[
-                              styles.swatch,
-                              {
-                                backgroundColor: swatch,
-                                borderWidth: acc.id === 'white' ? 1 : 0,
-                                borderColor: 'rgba(128,128,128,0.4)',
-                              },
-                            ]}
-                          />
-                          <Text
-                            numberOfLines={1}
-                            style={[
-                              styles.accentTxt,
-                              {
-                                fontWeight: active ? '900' : '700',
-                                color: active ? theme.text : theme.textMuted,
-                              },
-                            ]}
-                          >
-                            {acc.shortLabel}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
+                  <AccentSwatchBar
+                    value={currentAccent}
+                    onChange={(id) => updateSettings({ accentPreset: id })}
+                  />
                 </View>
               </Card>
 
@@ -340,16 +298,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   themeTxt: { fontSize: 11, fontWeight: '800' },
-  accentRow: { flexDirection: 'row', gap: 6, marginTop: 8 },
-  accentTile: {
-    flex: 1,
-    alignItems: 'center',
-    paddingVertical: 8,
-    paddingHorizontal: 2,
-    borderRadius: 11,
-  },
-  swatch: { width: 14, height: 14, borderRadius: 7, marginBottom: 4 },
-  accentTxt: { fontSize: 8.5, letterSpacing: 0.3 },
   pairRow: { flexDirection: 'row', gap: 8 },
   pairCard: {
     flex: 1,

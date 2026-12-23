@@ -138,8 +138,8 @@ export const FocusProofModal: React.FC<FocusProofModalProps> = React.memo(
                   ]}
                 >
                   {cert.tamperFree
-                    ? `TAMPER-FREE · ${cert.dateKey}`
-                    : `${tamperFlags} CLOCK TAMPER FLAG`}
+                    ? `VERIFIED · ${cert.dateKey}`
+                    : `${tamperFlags} TIME CHANGE ALERT`}
                 </Text>
               </View>
 

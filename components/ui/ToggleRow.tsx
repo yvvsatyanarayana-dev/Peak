@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { usePeak } from '@/context/PeakContext';
 import { getDensityTokens, Radius, Spacing } from '@/constants/theme';
 
@@ -104,22 +105,31 @@ interface SectionHeaderProps {
   title: string;
   actionLabel?: string;
   onAction?: () => void;
+  collapsible?: boolean;
+  collapsed?: boolean;
+  onToggle?: () => void;
 }
 
 export const SectionHeader: React.FC<SectionHeaderProps> = React.memo(function SectionHeader({
   title,
   actionLabel,
   onAction,
+  collapsible = false,
+  collapsed = false,
+  onToggle,
 }) {
   const { theme, db } = usePeak();
   const density = getDensityTokens(db.settings.cardDensity);
-  return (
-    <View style={[styles.secRow, { marginTop: density.sectionGapTop, marginBottom: density.sectionGapBottom }]}>
+  const headerContent = (
+    <>
       <Text style={[styles.secTitle, { color: theme.textMuted }]}>{title.toUpperCase()}</Text>
       <View style={[styles.secRule, { backgroundColor: theme.border }]} />
       {actionLabel && onAction ? (
         <Pressable
-          onPress={onAction}
+          onPress={(e) => {
+            e.stopPropagation?.();
+            onAction();
+          }}
           hitSlop={8}
           style={[
             styles.secActionPill,
@@ -129,7 +139,72 @@ export const SectionHeader: React.FC<SectionHeaderProps> = React.memo(function S
           <Text style={[styles.secAction, { color: theme.text }]}>{actionLabel}</Text>
         </Pressable>
       ) : null}
+      {collapsible ? (
+        <View style={[styles.secChevPill, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
+          {collapsed ? (
+            <ChevronDown size={13} color={theme.textMuted} />
+          ) : (
+            <ChevronUp size={13} color={theme.textMuted} />
+          )}
+        </View>
+      ) : null}
+    </>
+  );
+
+  if (collapsible && onToggle) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: !collapsed }}
+        onPress={onToggle}
+        hitSlop={4}
+        style={[styles.secRow, { marginTop: density.sectionGapTop, marginBottom: density.sectionGapBottom }]}
+      >
+        {headerContent}
+      </Pressable>
+    );
+  }
+
+  return (
+    <View style={[styles.secRow, { marginTop: density.sectionGapTop, marginBottom: density.sectionGapBottom }]}>
+      {headerContent}
     </View>
+  );
+});
+
+interface CollapsibleSectionProps {
+  title: string;
+  actionLabel?: string;
+  onAction?: () => void;
+  defaultCollapsed?: boolean;
+  children: React.ReactNode;
+}
+
+export const CollapsibleSection: React.FC<CollapsibleSectionProps> = React.memo(function CollapsibleSection({
+  title,
+  actionLabel,
+  onAction,
+  defaultCollapsed = false,
+  children,
+}) {
+  const { hapticTap } = usePeak();
+  const [collapsed, setCollapsed] = useState(defaultCollapsed);
+
+  return (
+    <>
+      <SectionHeader
+        title={title}
+        actionLabel={actionLabel}
+        onAction={onAction}
+        collapsible
+        collapsed={collapsed}
+        onToggle={() => {
+          hapticTap('light');
+          setCollapsed((v) => !v);
+        }}
+      />
+      {!collapsed ? children : null}
+    </>
   );
 });
 
@@ -198,5 +273,13 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.5,
+  },
+  secChevPill: {
+    width: 24,
+    height: 22,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

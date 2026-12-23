@@ -1,6 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Animated, Platform, StyleSheet, Text, View, ViewStyle } from 'react-native';
-import Svg, { Circle, Defs, Pattern, Rect } from 'react-native-svg';
+import React from 'react';
+import { StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { usePeak } from '@/context/PeakContext';
 
 interface SegmentedMeterProps {
@@ -115,82 +114,14 @@ export const IndexLabel: React.FC<IndexLabelProps> = React.memo(function IndexLa
 });
 
 /**
- * Architectural monochrome dot-matrix backdrop for hero Bento modules.
- * Lightweight vector pattern (zero blur, zero images).
+ * Disabled dot-grid backdrop placeholder for clean, noise-free Bento surfaces.
  */
 export const DotGridBackdrop: React.FC<{
   inverted?: boolean;
   spacing?: number;
   opacity?: number;
   breathing?: boolean;
-}> = React.memo(function DotGridBackdrop({
-  inverted = false,
-  spacing = 14,
-  opacity = 1,
-  breathing = false,
-}) {
-  const { theme } = usePeak();
-  const [pulse] = useState(() => new Animated.Value(1));
-
-  useEffect(() => {
-    if (!breathing) {
-      pulse.setValue(1);
-      return;
-    }
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulse, {
-          toValue: 0.48,
-          duration: 1800,
-          useNativeDriver: Platform.OS !== 'web',
-        }),
-        Animated.timing(pulse, {
-          toValue: 1,
-          duration: 1800,
-          useNativeDriver: Platform.OS !== 'web',
-        }),
-      ])
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [breathing, pulse]);
-
-  const dotColor = inverted
-    ? theme.isDark
-      ? 'rgba(0,0,0,0.09)'
-      : 'rgba(255,255,255,0.12)'
-    : theme.isDark
-    ? 'rgba(255,255,255,0.065)'
-    : 'rgba(9,9,11,0.065)';
-
-  return (
-    <Animated.View
-      pointerEvents="none"
-      style={[
-        StyleSheet.absoluteFill,
-        { opacity: breathing ? Animated.multiply(pulse, opacity) : opacity },
-      ]}
-    >
-      <Svg width="100%" height="100%">
-        <Defs>
-          <Pattern
-            id={inverted ? 'dotInv' : 'dotBase'}
-            width={spacing}
-            height={spacing}
-            patternUnits="userSpaceOnUse"
-          >
-            <Circle cx={spacing / 2} cy={spacing / 2} r={1} fill={dotColor} />
-          </Pattern>
-        </Defs>
-        <Rect
-          width="100%"
-          height="100%"
-          fill={`url(#${inverted ? 'dotInv' : 'dotBase'})`}
-        />
-      </Svg>
-    </Animated.View>
-  );
-});
+}> = () => null;
 
 /**
  * Disabled ambient backdrop placeholder.
@@ -207,70 +138,17 @@ export const PulseDot: React.FC<{ color?: string; size?: number; active?: boolea
   active = true,
 }) => {
   const { theme } = usePeak();
-  const [opacity] = useState(() => new Animated.Value(1));
-  const [ringScale] = useState(() => new Animated.Value(1));
-  const [ringOpacity] = useState(() => new Animated.Value(0));
-
-  useEffect(() => {
-    if (!active) {
-      opacity.setValue(0.45);
-      ringScale.setValue(1);
-      ringOpacity.setValue(0);
-      return;
-    }
-    const useNative = Platform.OS !== 'web';
-    const loop = Animated.loop(
-      Animated.parallel([
-        Animated.sequence([
-          Animated.timing(opacity, { toValue: 0.4, duration: 950, useNativeDriver: useNative }),
-          Animated.timing(opacity, { toValue: 1, duration: 950, useNativeDriver: useNative }),
-        ]),
-        Animated.sequence([
-          Animated.parallel([
-            Animated.timing(ringScale, { toValue: 2.35, duration: 1400, useNativeDriver: useNative }),
-            Animated.sequence([
-              Animated.timing(ringOpacity, { toValue: 0.55, duration: 200, useNativeDriver: useNative }),
-              Animated.timing(ringOpacity, { toValue: 0, duration: 1200, useNativeDriver: useNative }),
-            ]),
-          ]),
-          Animated.delay(500),
-          Animated.parallel([
-            Animated.timing(ringScale, { toValue: 1, duration: 0, useNativeDriver: useNative }),
-            Animated.timing(ringOpacity, { toValue: 0, duration: 0, useNativeDriver: useNative }),
-          ]),
-        ]),
-      ])
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [active, opacity, ringScale, ringOpacity]);
-
   const dotColor = color ?? theme.text;
   return (
-    <View style={{ width: size * 2.2, height: size * 2.2, alignItems: 'center', justifyContent: 'center' }}>
-      <Animated.View
-        pointerEvents="none"
-        style={{
-          position: 'absolute',
-          width: size,
-          height: size,
-          borderRadius: size / 2,
-          borderWidth: 1,
-          borderColor: dotColor,
-          opacity: ringOpacity,
-          transform: [{ scale: ringScale }],
-        }}
-      />
-      <Animated.View
-        style={{
-          width: size,
-          height: size,
-          borderRadius: size / 2,
-          backgroundColor: dotColor,
-          opacity,
-        }}
-      />
-    </View>
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        backgroundColor: dotColor,
+        opacity: active ? 1 : 0.4,
+      }}
+    />
   );
 };
 

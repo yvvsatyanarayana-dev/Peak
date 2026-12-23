@@ -13,7 +13,7 @@ import { usePeak, useFocusStats } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { SectionHeader } from '@/components/ui/ToggleRow';
+import { CollapsibleSection, SectionHeader } from '@/components/ui/ToggleRow';
 import { BentoPageHero } from '@/components/ui/BentoPageHero';
 import { MotionView, SpecularSweep } from '@/components/ui/MotionView';
 import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
@@ -379,7 +379,7 @@ export default function StatsScreen() {
 
         {/* Focus Trend Area Chart */}
         <MotionView delay={70} distance={8}>
-        <SectionHeader title="7-Day Focus Trend" />
+        <CollapsibleSection title="7-Day Focus Trend">
         <Card>
           <View style={[styles.rowBetween, { marginBottom: 8 }]}>
             <IndexLabel index="C1" label="TREND AREA" />
@@ -389,11 +389,12 @@ export default function StatsScreen() {
           </View>
           <FocusTrendAreaChart data={stats.weeklyDays} goalMin={db.settings.dailyGoalMinutes} />
         </Card>
+        </CollapsibleSection>
         </MotionView>
 
         {/* Self-Control Ratio Donut */}
         <Animated.View entering={FadeInDown.delay(140).springify().damping(24).stiffness(230)}>
-        <SectionHeader title="Self-Control Ratio" />
+        <CollapsibleSection title="Self-Control Ratio">
         <Card>
           <View style={[styles.rowBetween, { marginBottom: 8 }]}>
             <IndexLabel index="C2" label="BLOCKED VS UNLOCKED" />
@@ -406,11 +407,12 @@ export default function StatsScreen() {
             unlocked={unlockedEventsCount}
           />
         </Card>
+        </CollapsibleSection>
         </Animated.View>
 
         {/* Weekly Comparison */}
         <Animated.View entering={FadeInDown.delay(185).springify().damping(24).stiffness(230)}>
-        <SectionHeader title="Weekly Report (Last 7 Days)" />
+        <CollapsibleSection title="Weekly Report (Last 7 Days)">
         <Card>
           <View style={[styles.rowBetween, { marginBottom: 8 }]}>
             <IndexLabel index="C3" label="DAILY VOLUME" />
@@ -423,11 +425,12 @@ export default function StatsScreen() {
             Daily goal reference: {db.settings.dailyGoalMinutes}m · Solid bars hit your goal
           </Text>
         </Card>
+        </CollapsibleSection>
         </Animated.View>
 
         {/* Project Time Breakdown */}
         <Animated.View entering={FadeInDown.delay(230).springify().damping(24).stiffness(230)}>
-        <SectionHeader title="Project Time Breakdown" />
+        <CollapsibleSection title="Project Time Breakdown">
         <Card>
           <View style={[styles.rowBetween, { marginBottom: 8 }]}>
             <IndexLabel index="C4" label="ALLOCATION" />
@@ -437,12 +440,13 @@ export default function StatsScreen() {
           </View>
           <ProjectBreakdownChart projects={db.projects} />
         </Card>
+        </CollapsibleSection>
         </Animated.View>
 
         {showAllCharts && (
           <>
         {/* Task Analytics (Live Synced: Focus Suite + Study Hub) */}
-        <SectionHeader title="Task Execution & Analytics" />
+        <CollapsibleSection title="Task Execution & Analytics">
         <Card>
           <View style={[styles.rowBetween, { marginBottom: 10 }]}>
             <IndexLabel index="C5" label="TASKS · SYNCED" />
@@ -452,9 +456,10 @@ export default function StatsScreen() {
           </View>
           <TaskAnalyticsChart tasks={db.plannerTasks} today={todayKey()} />
         </Card>
+        </CollapsibleSection>
 
         {/* 365-Day Focus Heat-Map Calendar */}
-        <SectionHeader title="Focus Heat-Map (365 Days)" />
+        <CollapsibleSection title="Focus Heat-Map (365 Days)">
         <Card>
           <View style={[styles.rowBetween, { marginBottom: 10 }]}>
             <IndexLabel index="C6" label="YEAR GRID" />
@@ -469,29 +474,35 @@ export default function StatsScreen() {
             goalMin={db.settings.dailyGoalMinutes}
           />
         </Card>
+        </CollapsibleSection>
 
         {/* Urge Forecast, Streak Multiplier & Focus Debt Ledger */}
-        <SectionHeader title="Urge Forecast & Streak Boost" />
-        <UrgeForecastCard />
+        <CollapsibleSection title="Urge Forecast & Streak Boost">
+          <UrgeForecastCard />
+        </CollapsibleSection>
 
         {/* Biggest Time Drains Report */}
-        <SectionHeader title="Biggest Time Drains" />
-        <TimeThiefCard />
+        <CollapsibleSection title="Biggest Time Drains">
+          <TimeThiefCard />
+        </CollapsibleSection>
 
         {/* 24-Hour Scroll Activity Graph */}
-        <SectionHeader title="Scroll Activity (24h)" />
-        <SeismographCard />
+        <CollapsibleSection title="Scroll Activity (24h)">
+          <SeismographCard />
+        </CollapsibleSection>
 
         {/* Session Black Box Flight Recorder (#2) */}
-        <SectionHeader title="Session Recap" />
-        <BlackBoxCard />
+        <CollapsibleSection title="Session Recap">
+          <BlackBoxCard />
+        </CollapsibleSection>
 
         {/* Ghost Streak Comeback Challenge (#9) */}
-        <SectionHeader title="Comeback Challenge" />
-        <GhostStreakCard />
+        <CollapsibleSection title="Comeback Challenge">
+          <GhostStreakCard />
+        </CollapsibleSection>
 
         {/* Cognitive Fatigue Detector (#3) */}
-        <SectionHeader title="Brain Fatigue Check" />
+        <CollapsibleSection title="Brain Fatigue Check">
         {(() => {
           const fatigue = computeFatigueReport(db.sessions);
           const warn = fatigue.level === 'BURNOUT RISK' || fatigue.level === 'TIRED';
@@ -517,6 +528,7 @@ export default function StatsScreen() {
             </Card>
           );
         })()}
+        </CollapsibleSection>
 
         {/* Peak Wrapped 5-Card Story Deck (#9) */}
         <Button
@@ -984,7 +996,7 @@ export default function StatsScreen() {
         </View>
         <View style={{ marginTop: 8 }}>
           <Button
-            title="Tamper-Proof Focus Certificate"
+            title="Verified Focus Certificate"
             variant="secondary"
             icon={<ShieldCheck size={16} color={theme.emerald} />}
             onPress={() => {

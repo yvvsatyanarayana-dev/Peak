@@ -29,11 +29,13 @@ import {
 import { useRouter } from 'expo-router';
 import { usePeak } from '@/context/PeakContext';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
+import { BentoTimeRangePicker } from '@/components/ui/BentoStepper';
+import { PomodoroConsole } from '@/components/ui/PomodoroConsole';
 import { Button } from '@/components/ui/Button';
 import { ProgressRing } from '@/components/ui/ProgressRing';
 import { MotionView } from '@/components/ui/MotionView';
 import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel, RegistrationCorners, SegmentedMeter } from '@/components/ui/HudPrimitives';
-import { SectionHeader, ToggleRow } from '@/components/ui/ToggleRow';
+import { CollapsibleSection, ToggleRow } from '@/components/ui/ToggleRow';
 import { FlipLockCard } from '@/components/ui/FlipLockCard';
 import { CoWorkingPresenceBar } from '@/components/ui/CoWorkingPresenceBar';
 import { HolographicFocusField } from '@/components/ui/HolographicFocusField';
@@ -428,72 +430,16 @@ export default function FocusTabScreen() {
                     style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border, marginBottom: 10 }]}
                   />
 
-                  <View style={styles.presetRow}>
-                    {[
-                      { m: 15, tag: 'SPRINT' },
-                      { m: 25, tag: 'POMO' },
-                      { m: 45, tag: 'DEEP' },
-                      { m: 90, tag: 'LONG' },
-                    ].map(({ m, tag }) => {
-                      const active = focusMin === String(m);
-                      return (
-                        <Pressable
-                          key={m}
-                          onPress={() => {
-                            hapticTap('light');
-                            setFocusMin(String(m));
-                          }}
-                          style={[
-                            styles.presetChip,
-                            {
-                              flex: 1,
-                              alignItems: 'center',
-                              backgroundColor: active ? theme.primary : theme.surfaceAlt,
-                              borderColor: active ? theme.primary : theme.border,
-                            },
-                          ]}
-                        >
-                          <Text style={{ fontSize: 15, fontWeight: '800', fontVariant: ['tabular-nums'], color: active ? theme.primaryText : theme.text }}>
-                            {m}M
-                          </Text>
-                          <Text style={{ fontSize: 8, fontWeight: '800', letterSpacing: 1, marginTop: 1, color: active ? theme.primaryText : theme.textMuted, opacity: active ? 0.72 : 1 }}>
-                            {tag}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-
-                  {mode === 'pomodoro' && (
-                    <View style={styles.cycleInputs}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.smallLabel, { color: theme.textMuted }]}>Focus (m)</Text>
-                        <TextInput
-                          value={focusMin}
-                          onChangeText={setFocusMin}
-                          keyboardType="number-pad"
-                          style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border }]}
-                        />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.smallLabel, { color: theme.textMuted }]}>Break (m)</Text>
-                        <TextInput
-                          value={breakMin}
-                          onChangeText={setBreakMin}
-                          keyboardType="number-pad"
-                          style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border }]}
-                        />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.smallLabel, { color: theme.textMuted }]}>Cycles</Text>
-                        <TextInput
-                          value={cycles}
-                          onChangeText={setCycles}
-                          keyboardType="number-pad"
-                          style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border }]}
-                        />
-                      </View>
-                    </View>
+                  {(mode === 'pomodoro' || mode === 'custom') && (
+                    <PomodoroConsole
+                      focusMin={parseInt(focusMin, 10) || 25}
+                      breakMin={parseInt(breakMin, 10) || 5}
+                      cycles={parseInt(cycles, 10) || 4}
+                      singleTimer={mode === 'custom'}
+                      onChangeFocus={(n) => setFocusMin(String(n))}
+                      onChangeBreak={(n) => setBreakMin(String(n))}
+                      onChangeCycles={(n) => setCycles(String(n))}
+                    />
                   )}
 
                   {openTasks.length > 0 && (
@@ -714,7 +660,7 @@ export default function FocusTabScreen() {
             </View>
 
             {/* Lo-Fi & Relaxed Music + Custom Song Uploads */}
-            <SectionHeader title="Lo-Fi & Relaxed Music" actionLabel="+ Upload Song" onAction={handleUploadSong} />
+            <CollapsibleSection title="Lo-Fi & Relaxed Music" actionLabel="+ Upload Song" onAction={handleUploadSong}>
             <Card style={{ gap: 12 }}>
               <View style={styles.soundHeader}>
                 <Headphones size={16} color={theme.text} />
@@ -891,6 +837,7 @@ export default function FocusTabScreen() {
                 )}
               </View>
             </Card>
+            </CollapsibleSection>
           </MotionView>
         )}
 
@@ -969,18 +916,11 @@ export default function FocusTabScreen() {
               </Pressable>
             </Card>
 
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-              <SectionHeader title="Synced Tasks" />
-              <Pressable
-                onPress={() => router.push('/planner')}
-                hitSlop={8}
-                style={{ paddingHorizontal: 8, paddingVertical: 4 }}
-              >
-                <Text style={{ fontSize: 11, fontWeight: '800', color: theme.textMuted, letterSpacing: 0.5 }}>
-                  STUDY HUB →
-                </Text>
-              </Pressable>
-            </View>
+            <CollapsibleSection
+              title="Synced Tasks"
+              actionLabel="STUDY HUB →"
+              onAction={() => router.push('/planner')}
+            >
             {db.tasks.length > 0 && (
               <Card style={{ marginTop: 6, marginBottom: 6 }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
@@ -1126,6 +1066,7 @@ export default function FocusTabScreen() {
                 );
               })
             )}
+            </CollapsibleSection>
           </>
         )}
 
@@ -1147,7 +1088,7 @@ export default function FocusTabScreen() {
                 </BentoCell>
               </View>
             </BentoHousing>
-            <SectionHeader title="Time-Block Day Planner" />
+            <CollapsibleSection title="Time-Block Day Planner">
             <Card>
               <TextInput
                 value={blockTitle}
@@ -1156,26 +1097,18 @@ export default function FocusTabScreen() {
                 placeholderTextColor={theme.textMuted}
                 style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border, marginBottom: 8 }]}
               />
-              <View style={styles.inlineAdd}>
-                <TextInput
-                  value={blockStart}
-                  onChangeText={setBlockStart}
-                  placeholder="09:00"
-                  placeholderTextColor={theme.textMuted}
-                  style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border, flex: 1 }]}
-                />
-                <Text style={{ color: theme.textMuted }}>→</Text>
-                <TextInput
-                  value={blockEnd}
-                  onChangeText={setBlockEnd}
-                  placeholder="10:30"
-                  placeholderTextColor={theme.textMuted}
-                  style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border, flex: 1 }]}
-                />
-                <Button
-                  title="Plan"
-                  compact
-                  onPress={() => {
+              <BentoTimeRangePicker
+                startTime={blockStart}
+                endTime={blockEnd}
+                onChangeStart={setBlockStart}
+                onChangeEnd={setBlockEnd}
+              />
+              <Button
+                title="Add Time Block"
+                compact
+                fullWidth
+                style={{ marginTop: 10 }}
+                onPress={() => {
                     if (!blockTitle.trim()) return;
                     const sTime = blockStart.trim() || '09:00';
                     const eTime = blockEnd.trim() || '10:00';
@@ -1212,7 +1145,6 @@ export default function FocusTabScreen() {
                     commitPlan();
                   }}
                 />
-              </View>
             </Card>
 
             {todayBlocks.length === 0 ? (
@@ -1247,8 +1179,9 @@ export default function FocusTabScreen() {
                 ))}
               </View>
             )}
+            </CollapsibleSection>
 
-            <SectionHeader title="Habit Tracker" />
+            <CollapsibleSection title="Habit Tracker">
             <Card>
               <View style={styles.inlineAdd}>
                 <TextInput
@@ -1298,6 +1231,7 @@ export default function FocusTabScreen() {
                 );
               })}
             </View>
+            </CollapsibleSection>
           </>
         )}
 

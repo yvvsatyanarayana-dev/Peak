@@ -1832,8 +1832,8 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         : systemScheme === 'light'
         ? LightTheme
         : DarkTheme;
-    return applyAccentPreset(base, db.settings.accentPreset);
-  }, [db.settings.theme, db.settings.accentPreset, systemScheme]);
+    return applyAccentPreset(base, db.settings.accentPreset, db.settings.customAccentHex);
+  }, [db.settings.theme, db.settings.accentPreset, db.settings.customAccentHex, systemScheme]);
 
   // Actions
   const updateSettings = useCallback((patch: Partial<SettingsRecord>) => {

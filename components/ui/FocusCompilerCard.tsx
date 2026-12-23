@@ -12,7 +12,7 @@ const PRESET_SPECS = [
     text: "Block all social media 9-11am and 2-4pm weekdays, but allow YouTube if the title contains 'lecture' or 'tutorial'. If I switch apps >5 times in 10min, trigger 30s breathing exercise and lock for 15min. On weekends, only block after 10pm. Sync with my Google Calendar 'Deep Work' events.",
   },
   {
-    label: 'Weekly Taper',
+    label: 'Weekly Cutback',
     text: 'Reduce YouTube by 5% weekly until 15m unless focusing',
   },
   {
@@ -26,7 +26,7 @@ type InspectorTab = 'rules' | 'safety' | 'preview';
 const KIND_META: Record<string, { badge: string }> = {
   schedule: { badge: 'SCHEDULE' },
   app_limit: { badge: 'APP RULE' },
-  app_taper: { badge: 'TAPER' },
+  app_taper: { badge: 'REDUCE' },
   semantic_allow: { badge: 'STUDY FILTER' },
   switch_loop_guard: { badge: 'SWITCH GUARD' },
   calendar_sync: { badge: 'CALENDAR' },

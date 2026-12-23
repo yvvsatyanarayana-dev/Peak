@@ -119,14 +119,14 @@ const GUIDE_ITEMS: GuideItem[] = [
   {
     id: 'block-modes',
     category: 'block',
-    title: 'Full Block vs Daily Limit vs Whitelist',
+    title: 'Full Block vs Daily Limit vs Always Allow',
     summary: 'Every app in Peak uses one of 3 clear rules.',
     steps: [
       'Full Block (0m/day): Blocks the entire app immediately whenever the rule is active.',
       'Daily Limit (e.g. 45m/day): Lets you use the app until your daily time runs out, even when Peak is closed.',
-      'Whitelist: Marks an app as “always allowed” — Peak never blocks it (use only for essential apps like Maps or Notes).',
+      'Always Allow: Marks an app as safe — Peak never blocks it (use only for essential apps like Maps or Notes).',
     ],
-    tip: 'Always leave Whitelist OFF on Instagram, Chrome, YouTube, or any app you want blocked.',
+    tip: 'Always leave Always Allow OFF on Instagram, Chrome, YouTube, or any app you want blocked.',
     route: '/(tabs)/block',
     routeLabel: 'Manage Apps',
     icon: Shield,
@@ -616,7 +616,7 @@ export default function GuideScreen() {
           <View style={styles.quickRow}>
             {[
               { n: '01', label: 'Turn on Accessibility' },
-              { n: '02', label: 'Add apps & leave Whitelist OFF' },
+              { n: '02', label: 'Add apps & pick limits' },
               { n: '03', label: 'Tap lightning orb to test' },
             ].map((step) => (
               <View

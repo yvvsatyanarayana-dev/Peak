@@ -14,7 +14,7 @@ import { usePeak } from '@/context/PeakContext';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { SectionHeader } from '@/components/ui/ToggleRow';
+import { CollapsibleSection } from '@/components/ui/ToggleRow';
 import { BentoPageHero } from '@/components/ui/BentoPageHero';
 import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel, RegistrationCorners, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import { QrMatrix } from '@/components/ui/QrMatrix';
@@ -152,7 +152,7 @@ export default function UnlockChallengeScreen() {
         />
 
         {/* QR Key */}
-        <SectionHeader title="Physical QR Key" />
+        <CollapsibleSection title="Physical QR Key">
         <Card>
           <DotGridBackdrop spacing={14} opacity={0.55} />
           <View style={styles.row}>
@@ -210,9 +210,10 @@ export default function UnlockChallengeScreen() {
             </View>
           )}
         </Card>
+        </CollapsibleSection>
 
         {/* Step Unlock */}
-        <SectionHeader title="Step Unlock (Live Pedometer)" />
+        <CollapsibleSection title="Step Unlock (Live Step Counter)">
         <Card>
           <View style={styles.row}>
             <View style={[styles.iconBox, { backgroundColor: theme.emeraldSoft }]}>
@@ -246,9 +247,10 @@ export default function UnlockChallengeScreen() {
             style={{ marginTop: 12 }}
           />
         </Card>
+        </CollapsibleSection>
 
         {/* Seamless Ruled 1×2 Hardware Triggers */}
-        <SectionHeader title="Hardware Triggers" />
+        <CollapsibleSection title="Hardware Triggers">
         <BentoHousing>
           <View style={{ flexDirection: 'row', gap: 1 }}>
             <BentoCell>
@@ -290,6 +292,7 @@ export default function UnlockChallengeScreen() {
             </BentoCell>
           </View>
         </BentoHousing>
+        </CollapsibleSection>
 
         <View style={{ height: 40 }} />
       </ScrollView>
