@@ -427,19 +427,6 @@ class PeakBlockerModule : Module() {
     } catch (_: Exception) {
       false
     }
-
-    Function("setZenOrientation") { mode: String ->
-      val activity = appContext.currentActivity ?: return@Function false
-      val target = when (mode) {
-        "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        "sensor" -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
-        else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-      }
-      activity.runOnUiThread {
-        activity.requestedOrientation = target
-      }
-      true
-    }
   }
 
   private fun hasUsageStatsPermission(): Boolean {
