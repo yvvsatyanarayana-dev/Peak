@@ -352,7 +352,7 @@ export default function EncryptedVaultScreen() {
               <Text style={[styles.cardTitle, { color: theme.text }]}>Create Vault Passphrase</Text>
             </View>
             <Text style={[styles.bodyText, { color: theme.textMuted }]}>
-              Your passphrase is never stored. Entries are encrypted offline using v3 Encrypt-then-MAC before saving to your phone.
+              Encrypted offline on your device. Passphrase is never stored.
             </Text>
             <TextInput
               value={passInput}
@@ -390,7 +390,7 @@ export default function EncryptedVaultScreen() {
               <Text style={[styles.cardTitle, { color: theme.text }]}>Unlock Vault</Text>
             </View>
             <Text style={[styles.bodyText, { color: theme.textMuted }]}>
-              {encryptedItems.length} encrypted {encryptedItems.length === 1 ? 'item' : 'items'} stored offline. Auto-locks whenever you leave Peak.
+              {encryptedItems.length} encrypted {encryptedItems.length === 1 ? 'item' : 'items'} · Auto-locks on exit
             </Text>
             <TextInput
               value={passInput}

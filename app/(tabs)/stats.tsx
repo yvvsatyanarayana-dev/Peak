@@ -8,7 +8,7 @@ import {
   ShieldCheck,
   Snowflake,
 } from 'lucide-react-native';
-import { usePeak, useFocusStats } from '@/context/PeakContext';
+import { useNowMs, usePeak, useFocusStats } from '@/context/PeakContext';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -59,7 +59,8 @@ import { getDensityTokens, Spacing } from '@/constants/theme';
 import { dayShortLabel, formatMinutesCompact, todayKey } from '@/utils/time';
 
 export default function StatsScreen() {
-  const { theme, db, timer, nowMs, addBlockedItem, updateSettings, hapticTap, useStreakFreeze: applyStreakFreeze } = usePeak();
+  const nowMs = useNowMs();
+  const { theme, db, liveFocusMinBucket, addBlockedItem, updateSettings, hapticTap, useStreakFreeze: applyStreakFreeze } = usePeak();
   const stats = useFocusStats();
   const [reportPeriod, setReportPeriod] = useState<ReportPeriod>('week');
   const [showAllCharts, setShowAllCharts] = useState(false);
@@ -103,10 +104,6 @@ export default function StatsScreen() {
       if (usageTimer) clearTimeout(usageTimer);
     };
   }, []);
-
-  // Bucket live session to whole minutes so analytics update real-time without 60x/min churn
-  const liveFocusMinBucket =
-    timer.isRunning && timer.phase === 'focus' ? Math.floor(timer.accumulatedFocusSec / 60) : 0;
 
   const periodStats = useMemo(
     () => computePeriodAnalytics(db, reportPeriod, liveFocusMinBucket * 60),
@@ -420,9 +417,6 @@ export default function StatsScreen() {
             </Text>
           </View>
           <WeeklyBarChart data={stats.weeklyDays} goalMin={db.settings.dailyGoalMinutes} />
-          <Text style={[styles.chartFoot, { color: theme.textMuted }]}>
-            Daily goal reference: {db.settings.dailyGoalMinutes}m · Solid bars hit your goal
-          </Text>
         </Card>
         </CollapsibleSection>
 
@@ -590,8 +584,8 @@ export default function StatsScreen() {
           </View>
           <Text style={[styles.chartFoot, { color: theme.textMuted }]}>
             {db.blockEvents.length === 0
-              ? 'No blocked attempts logged yet — cells light up in real time as Peak intercepts distractions.'
-              : `${db.blockEvents.length} total blocked attempt${db.blockEvents.length === 1 ? '' : 's'} mapped by hour & day.`}
+              ? 'No blocked attempts yet'
+              : `${db.blockEvents.length} blocked attempt${db.blockEvents.length === 1 ? '' : 's'}`}
           </Text>
         </Card>
 
@@ -815,8 +809,8 @@ export default function StatsScreen() {
                     </Text>
                     <Text style={{ color: active && stats.todayUnlocked > 0 ? theme.danger : theme.textMuted, fontSize: 11, marginTop: 2 }}>
                       {active && stats.todayUnlocked > 0
-                        ? `Quest failed today (${stats.todayUnlocked} unlock used) — try again tomorrow.`
-                        : `Progress: ${stats.todayFocusMin}/90m today · ${stats.todayUnlocked} temp unlocks`}
+                        ? `Failed today (${stats.todayUnlocked} unlock) — retry tomorrow`
+                        : `${stats.todayFocusMin}/90m · ${stats.todayUnlocked} unlocks`}
                     </Text>
                   </View>
                   <Button

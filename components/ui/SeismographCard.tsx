@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Line, Polyline } from 'react-native-svg';
 import { Activity } from 'lucide-react-native';
-import { usePeak } from '@/context/PeakContext';
+import { useNowMs, usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel } from '@/components/ui/HudPrimitives';
 import { formatHourShort } from '@/utils/urgeForecast';
@@ -12,7 +12,8 @@ const H = 66;
 const MID = H / 2;
 
 export const SeismographCard: React.FC = React.memo(function SeismographCard() {
-  const { theme, db, nowMs } = usePeak();
+  const nowMs = useNowMs();
+  const { theme, db } = usePeak();
   // Quantize to 1-minute buckets so the 48-bin SVG waveform never recomputes every 1s during active timers
   const nowBucketMin = Math.floor(nowMs / 60_000);
 

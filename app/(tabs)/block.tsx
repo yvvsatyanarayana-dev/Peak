@@ -27,7 +27,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react-native';
-import { usePeak, useFocusStats } from '@/context/PeakContext';
+import { useNowMs, usePeak, useFocusStats } from '@/context/PeakContext';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { BentoStepperCell } from '@/components/ui/BentoStepper';
 import { Badge } from '@/components/ui/Badge';
@@ -121,12 +121,12 @@ function getAppCapabilities(identifier: string): {
 export default function BlockScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ tab?: string }>();
+  const nowMs = useNowMs();
   const {
     theme,
     db,
-    timer,
+    isFocusPhaseRunning,
     env,
-    nowMs,
     updateSettings,
     addBlockedItem,
     updateBlockedItem,
@@ -294,7 +294,7 @@ export default function BlockScreen() {
     ) {
       return 'Quick Block is active';
     }
-    if (timer.isRunning && timer.phase === 'focus') {
+    if (isFocusPhaseRunning) {
       return 'Focus session is running';
     }
     if (activeTtTitle) return `Timetable block "${activeTtTitle}" is active`;
@@ -748,9 +748,6 @@ export default function BlockScreen() {
                     : 'OFF'}
                 </Text>
               </View>
-              <Text style={{ fontSize: 11.5, color: theme.textSecondary, lineHeight: 16 }}>
-                Combined daily time across all blocked apps. Once reached, every blocked app locks until tomorrow.
-              </Text>
               {sharedBudgetMin > 0 && (
                 <SegmentedMeter
                   value={Math.min(1, sharedUsedSec / (sharedBudgetMin * 60))}
@@ -1512,11 +1509,8 @@ export default function BlockScreen() {
             </Card>
 
             {/* 1-Tap URL Shield Packs */}
-            <Card style={{ marginTop: 10 }}>
+            <Card style={{ marginTop: 10, gap: 10 }}>
               <IndexLabel index="PACKS" label="QUICK SITE BLOCKS" />
-              <Text style={{ fontSize: 11, color: theme.textMuted, marginTop: 4, marginBottom: 8 }}>
-                Block distracting sites and video feeds in one tap.
-              </Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                 {(
                   [

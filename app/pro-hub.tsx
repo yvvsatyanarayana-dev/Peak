@@ -28,7 +28,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react-native';
-import { usePeak, useFocusStats } from '@/context/PeakContext';
+import { useNowMs, usePeak, useFocusStats } from '@/context/PeakContext';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -49,11 +49,11 @@ type ProTab = 'work' | 'deep' | 'share';
 
 export default function ProHubScreen() {
   const router = useRouter();
+  const nowTick = useNowMs();
   const {
     theme,
     db,
     env,
-    nowMs: nowTick,
     updateSettings,
     startFocusSession,
     setSoundPreset,

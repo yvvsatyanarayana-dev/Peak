@@ -1,7 +1,8 @@
 import React, { useMemo, useRef } from 'react';
 import { Animated, PanResponder, Platform, StyleSheet, Text, View } from 'react-native';
 import { Check, Trash2 } from 'lucide-react-native';
-import { usePeak } from '@/context/PeakContext';
+import { usePeakTheme } from '@/context/PeakContext';
+import { getDensityTokens } from '@/constants/theme';
 
 interface SwipeableRowProps {
   children: React.ReactNode;
@@ -21,7 +22,8 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = React.memo(function Swi
   rightLabel = 'DONE',
   leftLabel = 'DELETE',
 }) {
-  const { theme } = usePeak();
+  const { theme, cardDensity } = usePeakTheme();
+  const cardRadius = getDensityTokens(cardDensity).cardRadius;
   const translateX = useRef(new Animated.Value(0)).current;
   const onRightRef = useRef(onSwipeRight);
   const onLeftRef = useRef(onSwipeLeft);
@@ -76,7 +78,7 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = React.memo(function Swi
   );
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { borderRadius: cardRadius }]}>
       <View style={styles.underlay}>
         <View style={[styles.side, { backgroundColor: theme.emeraldSoft }]}>
           <Check size={14} color={theme.emerald} />

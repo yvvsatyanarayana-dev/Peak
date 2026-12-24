@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Clock, Crosshair, Shield } from 'lucide-react-native';
-import { usePeak } from '@/context/PeakContext';
+import { useNowMs, usePeak, usePeakTimer } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel } from '@/components/ui/HudPrimitives';
 import { parseHHMM, todayKey } from '@/utils/time';
@@ -35,7 +35,9 @@ const LANE_H = 30;
 const LANE_GAP = 4;
 
 export const BentoSwimlaneRibbon: React.FC = React.memo(function BentoSwimlaneRibbon() {
-  const { theme, db, timer, nowMs, hapticTap } = usePeak();
+  const nowMs = useNowMs();
+  const timer = usePeakTimer();
+  const { theme, db, hapticTap } = usePeak();
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [zoom, setZoom] = useState<1 | 2 | 3>(2);
   const [selected, setSelected] = useState<LaneBlock | null>(null);

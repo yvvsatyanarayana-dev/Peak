@@ -1,9 +1,9 @@
-import React, { useMemo, useState } from 'react';
-import { Animated, Platform, Pressable, StyleSheet, View, ViewStyle } from 'react-native';
-import { usePeak } from '@/context/PeakContext';
+import React, { useMemo } from 'react';
+import { Pressable, StyleSheet, View, ViewStyle } from 'react-native';
+import Animated from 'react-native-reanimated';
+import { usePeakTheme } from '@/context/PeakContext';
+import { usePressSpring } from '@/components/ui/MotionView';
 import { getDensityTokens, Spacing } from '@/constants/theme';
-
-const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 
 const LAYOUT_KEYS = new Set([
   'flex',
@@ -67,13 +67,13 @@ export const Card: React.FC<CardProps> = React.memo(function Card({
   borderColor,
   flush = false,
 }) {
-  const { theme, db } = usePeak();
-  const [pressScale] = useState(() => new Animated.Value(1));
+  const { theme, cardDensity } = usePeakTheme();
+  const { animatedStyle: pressAnimStyle, onPressIn, onPressOut } = usePressSpring(0.982, !onPress);
   const { outer, inner } = useMemo(
     () => (onPress ? splitCardStyle(style) : { outer: {}, inner: {} }),
     [onPress, style]
   );
-  const density = getDensityTokens(db.settings.cardDensity);
+  const density = getDensityTokens(cardDensity);
 
   const base = useMemo<ViewStyle>(
     () => ({
@@ -130,24 +130,8 @@ export const Card: React.FC<CardProps> = React.memo(function Card({
       <Pressable
         accessibilityRole="button"
         onPress={onPress}
-        onPressIn={() => {
-          Animated.spring(pressScale, {
-            toValue: 0.982,
-            stiffness: 420,
-            damping: 26,
-            mass: 0.55,
-            useNativeDriver: USE_NATIVE_DRIVER,
-          }).start();
-        }}
-        onPressOut={() => {
-          Animated.spring(pressScale, {
-            toValue: 1,
-            stiffness: 340,
-            damping: 22,
-            mass: 0.6,
-            useNativeDriver: USE_NATIVE_DRIVER,
-          }).start();
-        }}
+        onPressIn={onPressIn}
+        onPressOut={onPressOut}
         style={outer}
       >
         <Animated.View
@@ -155,7 +139,7 @@ export const Card: React.FC<CardProps> = React.memo(function Card({
             base,
             inner,
             outer.flex !== undefined ? { flex: 1 } : null,
-            { transform: [{ scale: pressScale }] },
+            pressAnimStyle,
           ]}
         >
           {rimHighlight}
@@ -173,7 +157,7 @@ export const Card: React.FC<CardProps> = React.memo(function Card({
 });
 
 export const Divider: React.FC<{ style?: ViewStyle }> = React.memo(function Divider({ style }) {
-  const { theme } = usePeak();
+  const { theme } = usePeakTheme();
   return <View style={[styles.divider, { backgroundColor: theme.border }, style]} />;
 });
 
@@ -185,8 +169,8 @@ export const BentoHousing: React.FC<{
   children: React.ReactNode;
   style?: ViewStyle | ViewStyle[];
 }> = React.memo(function BentoHousing({ children, style }) {
-  const { theme, db } = usePeak();
-  const density = getDensityTokens(db.settings.cardDensity);
+  const { theme, cardDensity } = usePeakTheme();
+  const density = getDensityTokens(cardDensity);
   const rimColor = theme.isDark ? 'rgba(255,255,255,0.085)' : 'rgba(255,255,255,0.92)';
   return (
     <View
@@ -232,9 +216,9 @@ export const BentoCell: React.FC<{
   onPress?: () => void;
   style?: ViewStyle | ViewStyle[];
 }> = React.memo(function BentoCell({ children, inverted = false, onPress, style }) {
-  const { theme, db } = usePeak();
-  const [pressScale] = useState(() => new Animated.Value(1));
-  const density = getDensityTokens(db.settings.cardDensity);
+  const { theme, cardDensity } = usePeakTheme();
+  const { animatedStyle: pressAnimStyle, onPressIn, onPressOut } = usePressSpring(0.978, !onPress);
+  const density = getDensityTokens(cardDensity);
   const cellStyle = useMemo<ViewStyle>(
     () => ({
       flex: 1,
@@ -248,27 +232,11 @@ export const BentoCell: React.FC<{
       <Pressable
         accessibilityRole="button"
         onPress={onPress}
-        onPressIn={() => {
-          Animated.spring(pressScale, {
-            toValue: 0.978,
-            stiffness: 480,
-            damping: 30,
-            mass: 0.5,
-            useNativeDriver: USE_NATIVE_DRIVER,
-          }).start();
-        }}
-        onPressOut={() => {
-          Animated.spring(pressScale, {
-            toValue: 1,
-            stiffness: 380,
-            damping: 26,
-            mass: 0.55,
-            useNativeDriver: USE_NATIVE_DRIVER,
-          }).start();
-        }}
+        onPressIn={onPressIn}
+        onPressOut={onPressOut}
         style={{ flex: 1 }}
       >
-        <Animated.View style={[cellStyle, style, { transform: [{ scale: pressScale }] }]}>
+        <Animated.View style={[cellStyle, style, pressAnimStyle]}>
           {children}
         </Animated.View>
       </Pressable>

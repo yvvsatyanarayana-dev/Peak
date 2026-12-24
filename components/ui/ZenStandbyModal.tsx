@@ -15,7 +15,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
 import { Headphones, Lock, Pause, Play, RotateCw, X } from 'lucide-react-native';
-import { useFocusStats, usePeak } from '@/context/PeakContext';
+import { useFocusStats, useNowMs, usePeak, usePeakTimer } from '@/context/PeakContext';
 import { PeakNative } from '@/modules/peak-blocker/src';
 import { formatClock, formatRemainingMs, isTimeWithinWindow } from '@/utils/time';
 
@@ -45,11 +45,11 @@ function describeArc(cx: number, cy: number, r: number, startAngle: number, endA
 
 export const ZenStandbyModal: React.FC<ZenStandbyModalProps> = React.memo(
   function ZenStandbyModal({ visible, onClose }) {
+    const nowMs = useNowMs();
+    const timer = usePeakTimer();
     const {
       theme,
       db,
-      timer,
-      nowMs,
       isTimerLocked,
       pauseFocusSession,
       resumeFocusSession,

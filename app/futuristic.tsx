@@ -33,7 +33,7 @@ import {
   Users,
   X,
 } from 'lucide-react-native';
-import { usePeak, useFocusStats } from '@/context/PeakContext';
+import { usePeak, usePeakTimer, useFocusStats } from '@/context/PeakContext';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { QuickCaptureModal } from '@/components/ui/QuickCaptureModal';
@@ -70,10 +70,10 @@ const LANDMARKS = [
 
 export default function FuturisticLabScreen() {
   const router = useRouter();
+  const timer = usePeakTimer();
   const {
     theme,
     db,
-    timer,
     env,
     updateSettings,
     addFlashcard,

@@ -24,7 +24,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react-native';
-import { usePeak } from '@/context/PeakContext';
+import { usePeak, usePeakTimer } from '@/context/PeakContext';
 import type { SoundPreset } from '@/services/soundEngine';
 import { formatClock } from '@/utils/time';
 
@@ -50,10 +50,10 @@ export const LiveMiniTimerBar: React.FC<LiveMiniTimerBarProps> = React.memo(
   function LiveMiniTimerBar({ visible }) {
     const router = useRouter();
     const insets = useSafeAreaInsets();
+    const timer = usePeakTimer();
     const {
       theme,
       db,
-      timer,
       isTimerLocked,
       soundPreset,
       setSoundPreset,

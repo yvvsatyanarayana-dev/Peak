@@ -27,7 +27,7 @@ import {
   Trash2,
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
-import { usePeak } from '@/context/PeakContext';
+import { useNowMs, usePeak, usePeakTimer } from '@/context/PeakContext';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { BentoTimeRangePicker } from '@/components/ui/BentoStepper';
 import { PomodoroConsole } from '@/components/ui/PomodoroConsole';
@@ -54,11 +54,11 @@ type FocusSubTab = 'timer' | 'tasks' | 'planner';
 
 export default function FocusTabScreen() {
   const router = useRouter();
+  const nowMs = useNowMs();
+  const timer = usePeakTimer();
   const {
     theme,
     db,
-    nowMs,
-    timer,
     isTimerLocked,
     soundPreset,
     setSoundPreset,
@@ -596,7 +596,7 @@ export default function FocusTabScreen() {
             <Card flush style={{ paddingHorizontal: 14, paddingVertical: 4 }}>
               <ToggleRow
                 title="Floating Study Pill (Over Apps)"
-                subtitle="Show live timer pill on top of allowed study apps on Android"
+                subtitle="Live timer over study apps"
                 value={db.settings.floatingStudyPillEnabled !== false}
                 onToggle={(v) => {
                   updateSettings({ floatingStudyPillEnabled: v });
@@ -662,13 +662,6 @@ export default function FocusTabScreen() {
             {/* Lo-Fi & Relaxed Music + Custom Song Uploads */}
             <CollapsibleSection title="Lo-Fi & Relaxed Music" actionLabel="+ Upload Song" onAction={handleUploadSong}>
             <Card style={{ gap: 12 }}>
-              <View style={styles.soundHeader}>
-                <Headphones size={16} color={theme.text} />
-                <Text style={[styles.smallLabel, { color: theme.textSecondary, marginBottom: 0 }]}>
-                  Pure Lo-Fi & calm instrumental music · 100% offline
-                </Text>
-              </View>
-
               <View style={styles.soundGrid}>
                 {FOCUS_SOUND_OPTIONS.map((opt) => {
                   const active = soundPreset === opt.id && !activeTrackId;

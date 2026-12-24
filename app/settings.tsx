@@ -32,7 +32,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react-native';
-import { usePeak } from '@/context/PeakContext';
+import { useNowMs, usePeak } from '@/context/PeakContext';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -60,11 +60,11 @@ import { ACCENT_PRESETS, Radius, Spacing, ThemeMode } from '@/constants/theme';
 
 export default function SettingsScreen() {
   const router = useRouter();
+  const nowMs = useNowMs();
   const {
     theme,
     db,
-    timer,
-    nowMs,
+    isTimerLocked,
     updateSettings,
     restoreSnapshot,
     resetAllData,
@@ -127,7 +127,7 @@ export default function SettingsScreen() {
     db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
   const isQuickActive =
     db.settings.quickBlockActive && !!db.settings.quickBlockUntil && db.settings.quickBlockUntil > nowMs;
-  const isShielded = isLockdown || isQuickActive || timer.isRunning;
+  const isShielded = isLockdown || isQuickActive || isTimerLocked;
 
   const handleSavePin = async () => {
     if (isShielded && db.settings.pinHash) {
@@ -409,22 +409,21 @@ export default function SettingsScreen() {
           })()}
           <View style={[styles.rowBetween, { marginTop: 10, marginBottom: 6 }]}>
             <Text style={[styles.lbl, { color: theme.textMuted }]}>Card Density</Text>
-            <Text style={{ fontSize: 9.5, fontWeight: '800', color: theme.accent, fontVariant: ['tabular-nums'] }}>
-              {(db.settings.cardDensity ?? 'standard').toUpperCase()} · {db.settings.cardDensity === 'compact' ? '12P / 7G' : db.settings.cardDensity === 'spacious' ? '22P / 15G' : '18P / 11G'}
+            <Text style={{ fontSize: 9.5, fontWeight: '800', color: theme.accent }}>
+              {(db.settings.cardDensity ?? 'standard').toUpperCase()}
             </Text>
           </View>
           <BentoHousing style={{ borderRadius: 16 }}>
             <View style={{ flexDirection: 'row', gap: 1 }}>
               {(
                 [
-                  { id: 'compact', label: 'COMPACT', spec: '12px · 7px', bars: [4, 4, 4], gap: 2 },
-                  { id: 'standard', label: 'STANDARD', spec: '18px · 11px', bars: [6, 6], gap: 4 },
-                  { id: 'spacious', label: 'SPACIOUS', spec: '22px · 15px', bars: [9, 9], gap: 6 },
+                  { id: 'compact', label: 'COMPACT', bars: [4, 4, 4], gap: 2 },
+                  { id: 'standard', label: 'STANDARD', bars: [6, 6], gap: 4 },
+                  { id: 'spacious', label: 'SPACIOUS', bars: [9, 9], gap: 6 },
                 ] as const
               ).map((item) => {
                 const active = (db.settings.cardDensity ?? 'standard') === item.id;
                 const ink = active ? theme.accent : theme.textSecondary;
-                const mutedInk = active ? theme.textSecondary : theme.textMuted;
                 return (
                   <BentoCell
                     key={item.id}
@@ -466,9 +465,6 @@ export default function SettingsScreen() {
                     </View>
                     <Text style={{ fontSize: 9.5, fontWeight: '900', letterSpacing: 0.7, color: active ? theme.text : theme.textSecondary }}>
                       {item.label}
-                    </Text>
-                    <Text style={{ fontSize: 8.5, fontWeight: '700', color: mutedInk, fontVariant: ['tabular-nums'] }}>
-                      {item.spec}
                     </Text>
                   </BentoCell>
                 );
@@ -772,18 +768,10 @@ export default function SettingsScreen() {
         {Platform.OS === 'android' && (
           <CollapsibleSection title="Quick Tile & Live Widgets">
             <Card style={{ gap: 10 }}>
-              <View style={styles.rowBetween}>
-                <IndexLabel index="ANDROID" label="QUICK TILE & WIDGETS" />
-                <Text style={{ fontSize: 10, fontWeight: '700', color: theme.textMuted }}>
-                  1-TAP PIN
-                </Text>
-              </View>
-              <Text style={{ fontSize: 11.5, color: theme.textSecondary, lineHeight: 16 }}>
-                Add the Peak Focus tile to your Android Quick Settings shade or pin live Bento widgets to your home screen.
-              </Text>
+              <IndexLabel index="ANDROID" label="QUICK TILE & WIDGETS" />
               <ToggleRow
                 title="Floating Study Pill (Over Apps)"
-                subtitle="Show live timer pill on top of allowed study apps on Android"
+                subtitle="Live timer over study apps"
                 value={db.settings.floatingStudyPillEnabled !== false}
                 onToggle={(v) => {
                   updateSettings({ floatingStudyPillEnabled: v });
@@ -861,15 +849,7 @@ export default function SettingsScreen() {
         {/* App Updates (Live OTA + GitHub APK Releases) */}
         <CollapsibleSection title="App Updates">
         <Card style={{ gap: 10 }}>
-          <View style={styles.rowBetween}>
-            <IndexLabel index="VER" label={`PEAK V${getAppVersionLabel()}`} />
-            <Text style={{ fontSize: 10, fontWeight: '700', color: theme.textMuted }}>
-              LIVE + APK UPDATES
-            </Text>
-          </View>
-          <Text style={{ fontSize: 11.5, color: theme.textSecondary, lineHeight: 16 }}>
-            Checks for silent live updates without downloading a new APK, or checks GitHub Releases for newer native APKs.
-          </Text>
+          <IndexLabel index="VER" label={`PEAK V${getAppVersionLabel()}`} />
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Button
               title={checkingUpdate ? 'Checking...' : 'Live Update'}
@@ -943,9 +923,6 @@ export default function SettingsScreen() {
           </View>
           <Text style={{ fontSize: 11, color: theme.textSecondary, marginBottom: 10 }}>
             {db.blockedItems.length} Rules · {db.timetableBlocks.length} Timetable · {db.sessions.length} Sessions · {db.encryptedVaultItems?.length ?? 0} Vault Notes
-          </Text>
-          <Text style={[styles.lbl, { color: theme.textMuted }]}>
-            Optional passphrase (AES-style encrypted .peak file)
           </Text>
           <TextInput
             value={backupPass}

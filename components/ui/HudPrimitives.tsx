@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View, ViewStyle } from 'react-native';
-import { usePeak } from '@/context/PeakContext';
+import { usePeakTheme } from '@/context/PeakContext';
 
 interface SegmentedMeterProps {
   value: number; // 0..1
@@ -30,7 +30,7 @@ export const SegmentedMeter: React.FC<SegmentedMeterProps> = React.memo(function
   inverted = false,
   style,
 }) {
-  const { theme } = usePeak();
+  const { theme } = usePeakTheme();
   const clamped = Math.max(0, Math.min(1, value));
   const filledCount = Math.round(clamped * segments);
   const indices = getSegmentIndices(segments);
@@ -87,7 +87,7 @@ interface IndexLabelProps {
  * Swiss technical cell label e.g. "01 / FOCUS"
  */
 export const IndexLabel: React.FC<IndexLabelProps> = React.memo(function IndexLabel({ index, label, inverted = false }) {
-  const { theme } = usePeak();
+  const { theme } = usePeakTheme();
   const dimNum = inverted
     ? theme.isDark
       ? 'rgba(0,0,0,0.48)'
@@ -134,7 +134,7 @@ export const GlassAmbientBackdrop: React.FC = () => null;
  */
 export const PulseDot: React.FC<{ color?: string; size?: number; active?: boolean }> = React.memo(
   function PulseDot({ color, size = 6, active = true }) {
-    const { theme } = usePeak();
+    const { theme } = usePeakTheme();
     const dotColor = color ?? theme.text;
     return (
       <View

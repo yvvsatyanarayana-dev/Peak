@@ -2,12 +2,14 @@ import React from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { Atom, Link2 } from 'lucide-react-native';
-import { usePeak } from '@/context/PeakContext';
+import { useNowMs, usePeak, usePeakTimer } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel, PulseDot } from '@/components/ui/HudPrimitives';
 
 export const QuantumSuperpositionCard: React.FC = React.memo(function QuantumSuperpositionCard() {
-  const { theme, db, timer, nowMs, updateSettings, updateProfile, hapticTap } = usePeak();
+  const nowMs = useNowMs();
+  const timer = usePeakTimer();
+  const { theme, db, updateSettings, updateProfile, hapticTap } = usePeak();
 
   const isLocked =
     db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;

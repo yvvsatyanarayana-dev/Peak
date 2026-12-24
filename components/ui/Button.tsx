@@ -1,8 +1,8 @@
-import React, { useMemo, useState } from 'react';
-import { Animated, Platform, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
-import { usePeak } from '@/context/PeakContext';
-
-const USE_NATIVE_DRIVER = Platform.OS !== 'web';
+import React, { useMemo } from 'react';
+import { Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import Animated from 'react-native-reanimated';
+import { usePeakTheme } from '@/context/PeakContext';
+import { usePressSpring } from '@/components/ui/MotionView';
 
 const LAYOUT_KEYS = new Set([
   'flex',
@@ -70,8 +70,8 @@ function ButtonImpl({
   fullWidth = false,
   style,
 }: ButtonProps) {
-  const { theme, hapticTap } = usePeak();
-  const [pressScale] = useState(() => new Animated.Value(1));
+  const { theme, hapticTap } = usePeakTheme();
+  const { animatedStyle: pressAnimStyle, onPressIn, onPressOut } = usePressSpring(0.968, disabled);
   const { outer, inner } = useMemo(() => splitButtonStyle(style), [style]);
 
   const handlePress = () => {
@@ -117,25 +117,8 @@ function ButtonImpl({
       accessibilityRole="button"
       onPress={handlePress}
       disabled={disabled}
-      onPressIn={() => {
-        if (disabled) return;
-        Animated.spring(pressScale, {
-          toValue: 0.968,
-          stiffness: 460,
-          damping: 25,
-          mass: 0.5,
-          useNativeDriver: USE_NATIVE_DRIVER,
-        }).start();
-      }}
-      onPressOut={() => {
-        Animated.spring(pressScale, {
-          toValue: 1,
-          stiffness: 350,
-          damping: 22,
-          mass: 0.55,
-          useNativeDriver: USE_NATIVE_DRIVER,
-        }).start();
-      }}
+      onPressIn={onPressIn}
+      onPressOut={onPressOut}
       style={[outer, fullWidth && { width: '100%' }]}
     >
       <Animated.View
@@ -151,7 +134,6 @@ function ButtonImpl({
             borderColor,
             overflow: 'hidden',
             opacity: disabled ? 0.32 : 1,
-            transform: [{ scale: pressScale }],
             ...(isSolid || isDanger
               ? {
                   shadowColor: theme.shadowColor,
@@ -162,6 +144,7 @@ function ButtonImpl({
                 }
               : null),
           },
+          pressAnimStyle,
           outer.flex !== undefined ? { flex: 1 } : null,
           fullWidth && { width: '100%' },
           inner,

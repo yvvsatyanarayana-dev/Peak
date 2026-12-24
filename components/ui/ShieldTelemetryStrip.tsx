@@ -1,12 +1,14 @@
 import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Lock, Shield, ShieldCheck } from 'lucide-react-native';
-import { usePeak } from '@/context/PeakContext';
+import { useNowMs, usePeak, usePeakTimer } from '@/context/PeakContext';
 import { PulseDot } from '@/components/ui/HudPrimitives';
 import { formatRemainingMs, hasMorningGateCleared, isTimeWithinWindow } from '@/utils/time';
 
 export const ShieldTelemetryStrip: React.FC = React.memo(function ShieldTelemetryStrip() {
-  const { theme, db, timer, nowMs, startQuickBlock, stopQuickBlock, hapticTap } = usePeak();
+  const nowMs = useNowMs();
+  const timer = usePeakTimer();
+  const { theme, db, startQuickBlock, stopQuickBlock, hapticTap } = usePeak();
 
   const isLockdown =
     db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;

@@ -16,7 +16,7 @@ import {
   QrCode,
   Wallet,
 } from 'lucide-react-native';
-import { usePeak } from '@/context/PeakContext';
+import { useNowMs, usePeak } from '@/context/PeakContext';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { DotGridBackdrop, IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
@@ -91,10 +91,10 @@ const BurnScrollCard = React.memo(function BurnScrollCard({
 export default function BlockInterventionScreen() {
   const router = useRouter();
   const { itemId } = useLocalSearchParams<{ itemId?: string }>();
+  const nowMs = useNowMs();
   const {
     theme,
     db,
-    nowMs,
     grantTempUnlock,
     logBlockEvent,
     spendWalletSeconds,

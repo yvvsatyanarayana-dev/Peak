@@ -27,7 +27,7 @@ import {
   Wifi,
   X,
 } from 'lucide-react-native';
-import { usePeak, useFocusStats } from '@/context/PeakContext';
+import { useNowMs, usePeak, useFocusStats } from '@/context/PeakContext';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -65,12 +65,12 @@ import { format12h, formatRemainingMs } from '@/utils/time';
 const DAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 export default function RulesScreen() {
+  const nowMs = useNowMs();
   const {
     theme,
     db,
-    timer,
+    isFocusPhaseRunning,
     env,
-    nowMs,
     updateSettings,
     startLockdown,
     addProfile,
@@ -182,7 +182,7 @@ export default function RulesScreen() {
     db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
   const isQuickActive =
     db.settings.quickBlockActive && !!db.settings.quickBlockUntil && db.settings.quickBlockUntil > nowMs;
-  const isShieldProtected = isLockdown || isQuickActive || (timer.isRunning && timer.phase === 'focus');
+  const isShieldProtected = isLockdown || isQuickActive || isFocusPhaseRunning;
 
   const toggleDay = (d: number) => {
     setSchDays((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d]));
@@ -611,7 +611,7 @@ export default function RulesScreen() {
                   {isLockdown ? `Lockdown: ${formatRemainingMs(db.settings.lockdownUntil, nowMs)}` : 'Lockdown Mode'}
                 </Text>
                 <Text style={[styles.cardSub, { color: theme.textSecondary }]}>
-                  Rules cannot be edited or deleted until the timer expires.
+                  Locks all rules until timer ends
                 </Text>
               </View>
             </View>

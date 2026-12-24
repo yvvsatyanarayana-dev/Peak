@@ -17,7 +17,7 @@ import {
   X,
   Zap,
 } from 'lucide-react-native';
-import { usePeak } from '@/context/PeakContext';
+import { useNowMs, usePeak, usePeakTimer } from '@/context/PeakContext';
 import { PeakNative } from '@/modules/peak-blocker/src';
 import { QuickSearchModal } from '@/components/ui/QuickSearchModal';
 import { FocusProofModal } from '@/components/ui/FocusProofModal';
@@ -68,7 +68,9 @@ const NAV_PAD = 5;
 export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock({ state }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { theme, db, timer, nowMs, soundPreset, setSoundPreset, updateSettings, startFocusSession, startQuickBlock, stopQuickBlock, hapticTap } = usePeak();
+  const nowMs = useNowMs();
+  const timer = usePeakTimer();
+  const { theme, db, soundPreset, setSoundPreset, updateSettings, startFocusSession, startQuickBlock, stopQuickBlock, hapticTap } = usePeak();
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchMounted, setSearchMounted] = useState(false);
   const [quickWheelOpen, setQuickWheelOpen] = useState(false);

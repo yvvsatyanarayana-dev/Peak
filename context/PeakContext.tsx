@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Linking, Platform, useColorScheme } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { applyAccentPreset, DarkTheme, FocusTheme, LightTheme } from '@/constants/theme';
+import { applyAccentPreset, CardDensity, DarkTheme, FocusTheme, LightTheme } from '@/constants/theme';
 import {
   clearDatabase,
   createInitialSnapshot,
@@ -148,9 +148,8 @@ export interface CelebrationBannerState {
 interface PeakContextValue {
   hydrated: boolean;
   theme: FocusTheme;
-  nowMs: number;
   db: FocusDatabaseSnapshot;
-  timer: ActiveTimerState;
+  liveFocusMinBucket: number;
   env: LiveEnvironmentState;
   celebration: CelebrationBannerState | null;
   dismissCelebration: () => void;
@@ -198,6 +197,7 @@ interface PeakContextValue {
 
   // Focus Timer & Tasks
   isTimerLocked: boolean;
+  isFocusPhaseRunning: boolean;
   startFocusSession: (opts: {
     label: string;
     mode: 'custom' | 'pomodoro';
@@ -307,7 +307,16 @@ interface PeakContextValue {
   resetAllData: () => Promise<void>;
 }
 
+export interface PeakThemeContextValue {
+  theme: FocusTheme;
+  cardDensity: CardDensity | undefined;
+  hapticTap: (kind?: 'light' | 'medium' | 'success' | 'warning' | 'error') => void;
+}
+
 const PeakContext = createContext<PeakContextValue | null>(null);
+const PeakThemeContext = createContext<PeakThemeContextValue | null>(null);
+const PeakNowContext = createContext<number>(Date.now());
+const PeakTimerContext = createContext<ActiveTimerState>(IDLE_TIMER);
 
 export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const systemScheme = useColorScheme();
@@ -3899,14 +3908,19 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }));
   }, []);
 
+  const isTimerLocked = timer.isRunning;
+  const isFocusPhaseRunning = timer.isRunning && timer.phase === 'focus';
+  const liveFocusMinBucket =
+    isFocusPhaseRunning ? Math.floor(timer.accumulatedFocusSec / 60) : 0;
+
   const value = useMemo<PeakContextValue>(
     () => ({
       hydrated,
       theme,
-      nowMs,
       db,
-      timer,
-      isTimerLocked: timer.isRunning,
+      isTimerLocked,
+      isFocusPhaseRunning,
+      liveFocusMinBucket,
       env,
       celebration,
       dismissCelebration,
@@ -4020,9 +4034,10 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [
       hydrated,
       theme,
-      nowMs,
       db,
-      timer,
+      isTimerLocked,
+      isFocusPhaseRunning,
+      liveFocusMinBucket,
       env,
       celebration,
       dismissCelebration,
@@ -4135,7 +4150,24 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
     ]
   );
 
-  return <PeakContext.Provider value={value}>{children}</PeakContext.Provider>;
+  const themeValue = useMemo<PeakThemeContextValue>(
+    () => ({
+      theme,
+      cardDensity: db.settings.cardDensity,
+      hapticTap,
+    }),
+    [theme, db.settings.cardDensity, hapticTap]
+  );
+
+  return (
+    <PeakThemeContext.Provider value={themeValue}>
+      <PeakContext.Provider value={value}>
+        <PeakTimerContext.Provider value={timer}>
+          <PeakNowContext.Provider value={nowMs}>{children}</PeakNowContext.Provider>
+        </PeakTimerContext.Provider>
+      </PeakContext.Provider>
+    </PeakThemeContext.Provider>
+  );
 };
 
 export function usePeak(): PeakContextValue {
@@ -4144,11 +4176,22 @@ export function usePeak(): PeakContextValue {
   return ctx;
 }
 
+export function usePeakTheme(): PeakThemeContextValue {
+  const ctx = useContext(PeakThemeContext);
+  if (!ctx) throw new Error('usePeakTheme must be used inside PeakProvider');
+  return ctx;
+}
+
+export function usePeakTimer(): ActiveTimerState {
+  return useContext(PeakTimerContext);
+}
+
+export function useNowMs(): number {
+  return useContext(PeakNowContext);
+}
+
 export function useFocusStats() {
-  const { db, timer } = usePeak();
-  // Round live focus ticks to whole minutes so heatmaps & reports don't recompute 60x/min during sessions.
-  const liveFocusMinBucket =
-    timer.isRunning && timer.phase === 'focus' ? Math.floor(timer.accumulatedFocusSec / 60) : 0;
+  const { db, liveFocusMinBucket } = usePeak();
 
   return useMemo(() => {
     const today = todayKey();

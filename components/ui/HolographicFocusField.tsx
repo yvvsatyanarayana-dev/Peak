@@ -20,7 +20,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { Activity, Maximize2, Minimize2, Pause, Play, Sparkles, Wind } from 'lucide-react-native';
-import { usePeak } from '@/context/PeakContext';
+import { usePeak, usePeakTimer } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { DotGridBackdrop, IndexLabel } from '@/components/ui/HudPrimitives';
 import { formatClock } from '@/utils/time';
@@ -93,9 +93,9 @@ function HolographicParticle({
 }
 
 export const HolographicFocusField: React.FC = React.memo(function HolographicFocusField() {
+  const timer = usePeakTimer();
   const {
     theme,
-    timer,
     isTimerLocked,
     pauseFocusSession,
     resumeFocusSession,

@@ -22,7 +22,7 @@ import {
   Wind,
   X,
 } from 'lucide-react-native';
-import { usePeak, useFocusStats } from '@/context/PeakContext';
+import { useNowMs, usePeak, usePeakTimer, useFocusStats } from '@/context/PeakContext';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { QuickCaptureModal } from '@/components/ui/QuickCaptureModal';
 import { PeakHeroCard } from '@/components/ui/PeakHeroCard';
@@ -73,12 +73,12 @@ export default function HomeScreen() {
   const [intentDraft, setIntentDraft] = React.useState('');
   const [editingIntent, setEditingIntent] = React.useState(false);
   const router = useRouter();
+  const nowMs = useNowMs();
+  const timer = usePeakTimer();
   const {
     theme,
     db,
-    timer,
     env,
-    nowMs,
     stopQuickBlock,
     startFocusSession,
     updateSettings,
@@ -1354,7 +1354,7 @@ export default function HomeScreen() {
               </Text>
               <Text style={{ fontSize: 10.5, fontWeight: '600', color: theme.primaryText, opacity: 0.78 }}>
                 {examCountdown.ramp > 0
-                  ? `Auto ramp: +${examCountdown.ramp}m/day recommended · ${db.settings.examDate}`
+                  ? `+${examCountdown.ramp}m/day · ${db.settings.examDate}`
                   : db.settings.examDate}
               </Text>
             </View>

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Animated, AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Defs, Line, Path, RadialGradient, Stop } from 'react-native-svg';
 import { Link2, Lock, Radio, ShieldCheck, Sparkles, Users } from 'lucide-react-native';
-import { usePeak } from '@/context/PeakContext';
+import { useNowMs, usePeak, usePeakTimer } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel, PulseDot } from '@/components/ui/HudPrimitives';
 import { PeakNative } from '@/modules/peak-blocker/src';
@@ -19,11 +19,11 @@ interface BlePeer {
 }
 
 export const CoWorkingPresenceBar: React.FC = React.memo(function CoWorkingPresenceBar() {
+  const nowMs = useNowMs();
+  const timer = usePeakTimer();
   const {
     theme,
     db,
-    timer,
-    nowMs,
     startFocusSession,
     startQuickBlock,
     hapticTap,

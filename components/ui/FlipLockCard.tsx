@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Smartphone } from 'lucide-react-native';
-import { usePeak } from '@/context/PeakContext';
+import { usePeak, usePeakTimer } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel } from '@/components/ui/HudPrimitives';
 import { Radius } from '@/constants/theme';
@@ -12,7 +12,8 @@ import { sendInstantNotification } from '@/services/notificationService';
  * Uses real accelerometer to detect face-down lock & warns when lifted mid-session.
  */
 export const FlipLockCard: React.FC = React.memo(function FlipLockCard() {
-  const { theme, timer, logBlockEvent, hapticTap } = usePeak();
+  const timer = usePeakTimer();
+  const { theme, logBlockEvent, hapticTap } = usePeak();
   const [armed, setArmed] = useState(false);
   const [faceDown, setFaceDown] = useState(false);
   const [lifts, setLifts] = useState(0);
@@ -138,9 +139,9 @@ export const FlipLockCard: React.FC = React.memo(function FlipLockCard() {
       >
         {armed
           ? faceDown
-            ? 'Phone is face-down. Lifting it triggers a haptic alert & logs a mark.'
-            : `Place your phone face-down now · Lifts detected: ${lifts}`
-          : 'Lay your phone flat to lock in. Picking it up early logs a Lift Detected mark.'}
+            ? 'Face-down · active'
+            : `Place face-down · ${lifts} lifts`
+          : 'Place phone face-down to lock in'}
       </Text>
     </Card>
   );

@@ -4,7 +4,7 @@ import { Flame, ShieldAlert, TrendingUp } from 'lucide-react-native';
 import { usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { DotGridBackdrop, IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
-import { GridCrosshair, MicroRuler } from '@/components/ui/TelemetryCrosshair';
+import { GridCrosshair } from '@/components/ui/TelemetryCrosshair';
 import { computeUrgeForecast, formatHourShort, getStreakMultiplier } from '@/utils/urgeForecast';
 import { Radius } from '@/constants/theme';
 
@@ -84,7 +84,6 @@ export const UrgeForecastCard: React.FC = React.memo(function UrgeForecastCard()
             </Text>
           ))}
         </View>
-        <MicroRuler ticks={25} />
       </Card>
 
       {/* 2-Column Bento Strip: Streak Multiplier & Focus Debt Ledger */}

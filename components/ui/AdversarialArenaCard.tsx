@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Flame, ShieldAlert, ShieldCheck, Swords, Zap } from 'lucide-react-native';
-import { usePeak } from '@/context/PeakContext';
+import { usePeak, usePeakTimer } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { DotGridBackdrop, IndexLabel } from '@/components/ui/HudPrimitives';
 import {
@@ -23,7 +23,8 @@ const VECTOR_LABELS: Record<LureTriggerType, string> = {
 };
 
 export const AdversarialArenaCard: React.FC = React.memo(function AdversarialArenaCard() {
-  const { theme, db, timer, hapticTap } = usePeak();
+  const timer = usePeakTimer();
+  const { theme, db, hapticTap } = usePeak();
   const [policy, setPolicy] = useState<ArenaPolicyState>(INITIAL_ARENA_POLICY);
   const [activeLure, setActiveLure] = useState<AdversaryLure | null>(null);
   const [lastOutcome, setLastOutcome] = useState<{ resisted: boolean; reactionMs: number } | null>(null);

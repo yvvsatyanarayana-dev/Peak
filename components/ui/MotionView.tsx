@@ -1,5 +1,39 @@
-import React, { useEffect, useState } from 'react';
-import { Animated, Easing, Platform, Pressable, ViewStyle } from 'react-native';
+import React, { useCallback, useEffect } from 'react';
+import { Pressable, ViewStyle } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+
+const PRESS_IN_SPRING = { stiffness: 460, damping: 30, mass: 0.55 } as const;
+const PRESS_OUT_SPRING = { stiffness: 360, damping: 24, mass: 0.6 } as const;
+const ENTRANCE_EASING = Easing.out(Easing.cubic);
+
+/**
+ * Shared UI-thread tactile press spring hook (zero JS-bridge overhead).
+ */
+export function usePressSpring(activeScale = 0.975, disabled = false) {
+  const scale = useSharedValue(1);
+
+  const onPressIn = useCallback(() => {
+    if (disabled) return;
+    scale.set(withSpring(activeScale, PRESS_IN_SPRING));
+  }, [activeScale, disabled, scale]);
+
+  const onPressOut = useCallback(() => {
+    scale.set(withSpring(1, PRESS_OUT_SPRING));
+  }, [scale]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
+
+  return { animatedStyle, onPressIn, onPressOut };
+}
 
 interface MotionViewProps {
   children: React.ReactNode;
@@ -8,11 +42,8 @@ interface MotionViewProps {
   style?: ViewStyle | ViewStyle[];
 }
 
-const USE_NATIVE_DRIVER = Platform.OS !== 'web';
-
 /**
- * Hardware-accelerated tactile entrance animation:
- * crisp cubic fade + weighted spring settle on the native UI thread (zero JS lag).
+ * UI-thread entrance transition with cubic ease-out fade + subtle vertical settle.
  */
 export const MotionView: React.FC<MotionViewProps> = React.memo(function MotionView({
   children,
@@ -20,36 +51,27 @@ export const MotionView: React.FC<MotionViewProps> = React.memo(function MotionV
   distance = 6,
   style,
 }) {
-  const [opacity] = useState(() => new Animated.Value(0.94));
-  const [translateY] = useState(() => new Animated.Value(Math.min(distance, 6)));
+  const opacity = useSharedValue(0.92);
+  const translateY = useSharedValue(Math.min(distance, 8));
 
   useEffect(() => {
-    const cappedDelay = Math.min(delay, 40);
-    const anim = Animated.parallel([
-      Animated.timing(opacity, {
-        toValue: 1,
-        duration: 130,
-        delay: cappedDelay,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: USE_NATIVE_DRIVER,
-      }),
-      Animated.timing(translateY, {
-        toValue: 0,
-        duration: 140,
-        delay: cappedDelay,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: USE_NATIVE_DRIVER,
-      }),
-    ]);
-    anim.start();
-    return () => anim.stop();
+    const cappedDelay = Math.min(delay, 60);
+    opacity.value = withDelay(
+      cappedDelay,
+      withTiming(1, { duration: 150, easing: ENTRANCE_EASING })
+    );
+    translateY.value = withDelay(
+      cappedDelay,
+      withTiming(0, { duration: 170, easing: ENTRANCE_EASING })
+    );
   }, [delay, opacity, translateY]);
 
-  return (
-    <Animated.View style={[{ opacity, transform: [{ translateY }] }, style]}>
-      {children}
-    </Animated.View>
-  );
+  const animStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ translateY: translateY.value }],
+  }));
+
+  return <Animated.View style={[animStyle, style]}>{children}</Animated.View>;
 });
 
 interface PressScaleProps {
@@ -61,7 +83,7 @@ interface PressScaleProps {
 }
 
 /**
- * Ultra-lightweight native-driver spring press wrapper for tactile hardware feel.
+ * Lightweight UI-thread spring press wrapper for tactile hardware feel.
  */
 export const PressScale: React.FC<PressScaleProps> = React.memo(function PressScale({
   children,
@@ -70,41 +92,18 @@ export const PressScale: React.FC<PressScaleProps> = React.memo(function PressSc
   activeScale = 0.972,
   disabled = false,
 }) {
-  const [scale] = useState(() => new Animated.Value(1));
-
-  const pressIn = () => {
-    Animated.spring(scale, {
-      toValue: activeScale,
-      stiffness: 480,
-      damping: 32,
-      mass: 0.5,
-      useNativeDriver: USE_NATIVE_DRIVER,
-    }).start();
-  };
-
-  const pressOut = () => {
-    Animated.spring(scale, {
-      toValue: 1,
-      stiffness: 340,
-      damping: 22,
-      mass: 0.6,
-      useNativeDriver: USE_NATIVE_DRIVER,
-    }).start();
-  };
+  const { animatedStyle, onPressIn, onPressOut } = usePressSpring(activeScale, disabled);
 
   return (
     <Pressable
       disabled={disabled}
       onPress={onPress}
-      onPressIn={pressIn}
-      onPressOut={pressOut}
+      onPressIn={onPressIn}
+      onPressOut={onPressOut}
     >
-      <Animated.View style={[{ transform: [{ scale }] }, style]}>{children}</Animated.View>
+      <Animated.View style={[animatedStyle, style]}>{children}</Animated.View>
     </Pressable>
   );
 });
 
-/**
- * Clean no-op placeholder (kept for API compatibility without diagonal light-beam clutter).
- */
-export const SpecularSweep: React.FC<{ inverted?: boolean }> = () => null;
+export const SpecularSweep: React.FC<{ inverted?: boolean; active?: boolean; width?: number }> = () => null;

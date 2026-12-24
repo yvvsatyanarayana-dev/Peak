@@ -18,6 +18,8 @@ import {
   BookOpen,
   Briefcase,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Circle,
   Clock,
   FileUp,
@@ -29,7 +31,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react-native';
-import { usePeak, useFocusStats } from '@/context/PeakContext';
+import { useNowMs, usePeak, useFocusStats } from '@/context/PeakContext';
 import { BentoPageHero } from '@/components/ui/BentoPageHero';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -37,7 +39,7 @@ import { QuickCaptureModal } from '@/components/ui/QuickCaptureModal';
 import { SwipeableRow } from '@/components/ui/SwipeableRow';
 import { WeekTimetableGrid } from '@/components/ui/WeekTimetableGrid';
 import { CircadianChronosphere } from '@/components/ui/CircadianChronosphere';
-import { SectionHeader } from '@/components/ui/ToggleRow';
+import { CollapsibleSection, SectionHeader } from '@/components/ui/ToggleRow';
 import { IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import { NightCurfewCard } from '@/components/ui/NightCurfewCard';
 import { BentoSwimlaneRibbon } from '@/components/ui/BentoSwimlaneRibbon';
@@ -88,10 +90,10 @@ function overlaps(a: TimetableBlock, b: TimetableBlock): boolean {
 
 export default function PlannerScreen() {
   const router = useRouter();
+  const nowMs = useNowMs();
   const {
     theme,
     db,
-    nowMs,
     startFocusSession,
     addTimetableBlock,
     importTimetableBlocks,
@@ -158,6 +160,7 @@ export default function PlannerScreen() {
   const [ttProfileId, setTtProfileId] = useState<string | null>(null);
   const [ttDnd, setTtDnd] = useState(false);
   const [ttSound, setTtSound] = useState<AutomationSoundPreset | null>(null);
+  const [expandedBlockId, setExpandedBlockId] = useState<string | null>(null);
   const [editingGridBlockId, setEditingGridBlockId] = useState<string | null>(null);
   const [gridEditTitle, setGridEditTitle] = useState('');
   const [gridEditStart, setGridEditStart] = useState('');
@@ -856,9 +859,6 @@ export default function PlannerScreen() {
               <View style={styles.rowBetween}>
                 <View style={{ flex: 1 }}>
                   <IndexLabel index="IMPORT" label="MD · PDF · ICS TIMETABLE" />
-                  <Text style={{ fontSize: 11, color: theme.textMuted, marginTop: 3 }}>
-                    Auto-arms app blocking, notifications & Pomodoro on study blocks.
-                  </Text>
                 </View>
                 <Pressable
                   onPress={() => setTtImportOpen((v) => !v)}
@@ -1354,10 +1354,13 @@ export default function PlannerScreen() {
               />
             </Card>
 
+            <CollapsibleSection title={`Today's Schedule (${dayBlocks.length})`}>
+              <View style={{ gap: 8 }}>
             {dayBlocks.map((b) => {
               const isDoneToday = !!b.completedDates?.includes(today);
               const isActiveNow =
                 b.day === todayDay && isTimeWithinWindow(b.startTime, b.endTime, new Date(nowMinBucket * 60_000));
+              const isExpanded = expandedBlockId === b.id;
               return (
                 <SwipeableRow
                   key={b.id}
@@ -1372,9 +1375,7 @@ export default function PlannerScreen() {
                   rightLabel={isDoneToday ? 'UNDO' : 'DONE'}
                 >
                   <Card
-                    style={{
-                      borderColor: isActiveNow ? theme.primary : theme.border,
-                    }}
+                    borderColor={isActiveNow ? theme.accent : undefined}
                   >
                   <View style={styles.rowBetween}>
                     <Pressable
@@ -1391,7 +1392,13 @@ export default function PlannerScreen() {
                         <Circle size={18} color={theme.textMuted} />
                       )}
                     </Pressable>
-                    <View style={{ flex: 1, minWidth: 0 }}>
+                    <Pressable
+                      onPress={() => {
+                        hapticTap('light');
+                        setExpandedBlockId((cur) => (cur === b.id ? null : b.id));
+                      }}
+                      style={{ flex: 1, minWidth: 0 }}
+                    >
                       {isActiveNow && (
                         <View
                           style={{
@@ -1434,10 +1441,11 @@ export default function PlannerScreen() {
                             textDecorationLine: isDoneToday ? 'line-through' : 'none',
                           },
                         ]}
+                        numberOfLines={1}
                       >
                         {b.title}
                       </Text>
-                      <Text style={[styles.metaTxt, { color: theme.textMuted }]}>
+                      <Text style={[styles.metaTxt, { color: theme.textMuted }]} numberOfLines={1}>
                         {fmt12h(b.startTime)} – {fmt12h(b.endTime)} · {b.category.toUpperCase()}
                         {b.autoBlock ? ' · SHIELD' : ''}
                         {b.autoPomodoro ? ' · POMO' : ''}
@@ -1446,147 +1454,195 @@ export default function PlannerScreen() {
                         {b.enableDnd ? ' · DND' : ''}
                         {b.soundPreset ? ` · ${b.soundPreset.toUpperCase()}` : ''}
                       </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        hapticTap('light');
+                        setExpandedBlockId((cur) => (cur === b.id ? null : b.id));
+                      }}
+                      hitSlop={10}
+                      style={[
+                        styles.miniChip,
+                        {
+                          backgroundColor: isExpanded ? theme.surfaceAlt : theme.surface,
+                          borderColor: isExpanded ? theme.accent : theme.border,
+                          marginLeft: 8,
+                        },
+                      ]}
+                      accessibilityLabel={isExpanded ? 'Collapse options' : 'Expand options'}
+                    >
+                      {isExpanded ? (
+                        <ChevronUp size={13} color={theme.accent} />
+                      ) : (
+                        <ChevronDown size={13} color={theme.textMuted} />
+                      )}
+                    </Pressable>
+                  </View>
+
+                  {isExpanded && (
+                    <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: theme.border, gap: 8 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <Pressable
+                            onPress={() => {
+                              if (b.autoBlock && isLiveProtectedBlock(b)) {
+                                Alert.alert('Live Block Protected', 'Cannot disable Shield on a live timetable block until it ends.');
+                                return;
+                              }
+                              hapticTap('light');
+                              updateTimetableBlock(b.id, { autoBlock: !b.autoBlock });
+                            }}
+                            style={[
+                              styles.miniChip,
+                              {
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 4,
+                                backgroundColor: b.autoBlock ? theme.primary : theme.surfaceAlt,
+                                borderColor: b.autoBlock ? theme.primary : theme.border,
+                              },
+                            ]}
+                          >
+                            <Shield size={10} color={b.autoBlock ? theme.primaryText : theme.textMuted} />
+                            <Text style={{ fontSize: 9.5, fontWeight: '800', color: b.autoBlock ? theme.primaryText : theme.textMuted }}>
+                              SHIELD
+                            </Text>
+                          </Pressable>
+                          <Pressable
+                            onPress={() => {
+                              hapticTap('light');
+                              updateTimetableBlock(b.id, { autoPomodoro: !b.autoPomodoro });
+                            }}
+                            style={[
+                              styles.miniChip,
+                              {
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 4,
+                                backgroundColor: b.autoPomodoro ? theme.primary : theme.surfaceAlt,
+                                borderColor: b.autoPomodoro ? theme.primary : theme.border,
+                              },
+                            ]}
+                          >
+                            <Clock size={10} color={b.autoPomodoro ? theme.primaryText : theme.textMuted} />
+                            <Text style={{ fontSize: 9.5, fontWeight: '800', color: b.autoPomodoro ? theme.primaryText : theme.textMuted }}>
+                              POMO
+                            </Text>
+                          </Pressable>
+                          <Pressable
+                            onPress={() => {
+                              hapticTap('light');
+                              updateTimetableBlock(b.id, { notifyStart: b.notifyStart === false });
+                            }}
+                            style={[
+                              styles.miniChip,
+                              {
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 4,
+                                backgroundColor: b.notifyStart !== false ? theme.primary : theme.surfaceAlt,
+                                borderColor: b.notifyStart !== false ? theme.primary : theme.border,
+                              },
+                            ]}
+                          >
+                            <Bell size={10} color={b.notifyStart !== false ? theme.primaryText : theme.textMuted} />
+                            <Text style={{ fontSize: 9.5, fontWeight: '800', color: b.notifyStart !== false ? theme.primaryText : theme.textMuted }}>
+                              ALERT
+                            </Text>
+                          </Pressable>
+                        </View>
+                        <Pressable onPress={() => guardTimetableBlockDelete(b)} hitSlop={8}>
+                          <Trash2 size={15} color={theme.danger} />
+                        </Pressable>
+                      </View>
+
+                      <View style={styles.chipWrap}>
+                        <Pressable
+                          onPress={() => {
+                            hapticTap('light');
+                            const cycle = [0, 5, 10, 15];
+                            const cur = b.prepMinutes ?? 0;
+                            const next = cycle[(cycle.indexOf(cur) + 1) % cycle.length];
+                            updateTimetableBlock(b.id, { prepMinutes: next > 0 ? next : null });
+                          }}
+                          style={[
+                            styles.miniChip,
+                            {
+                              backgroundColor: b.prepMinutes ? theme.primarySoft : theme.surfaceAlt,
+                              borderColor: b.prepMinutes ? theme.primary : theme.border,
+                            },
+                          ]}
+                        >
+                          <Text style={{ fontSize: 9.5, fontWeight: '800', color: b.prepMinutes ? theme.accent : theme.textMuted }}>
+                            {b.prepMinutes ? `PREP -${b.prepMinutes}M` : 'PREP'}
+                          </Text>
+                        </Pressable>
+                        {db.profiles.length > 0 && (
+                          <Pressable
+                            onPress={() => {
+                              hapticTap('light');
+                              const ids: (string | null)[] = [null, ...db.profiles.map((p) => p.id)];
+                              const cur = b.profileId ?? null;
+                              updateTimetableBlock(b.id, { profileId: ids[(ids.indexOf(cur) + 1) % ids.length] });
+                            }}
+                            style={[
+                              styles.miniChip,
+                              {
+                                backgroundColor: b.profileId ? theme.primarySoft : theme.surfaceAlt,
+                                borderColor: b.profileId ? theme.primary : theme.border,
+                              },
+                            ]}
+                          >
+                            <Text style={{ fontSize: 9.5, fontWeight: '800', color: b.profileId ? theme.accent : theme.textMuted }}>
+                              {b.profileId ? (profileNameMap.get(b.profileId) ?? 'PROFILE').toUpperCase() : 'PROFILE'}
+                            </Text>
+                          </Pressable>
+                        )}
+                        <Pressable
+                          onPress={() => {
+                            hapticTap('light');
+                            updateTimetableBlock(b.id, { enableDnd: !b.enableDnd });
+                          }}
+                          style={[
+                            styles.miniChip,
+                            {
+                              backgroundColor: b.enableDnd ? theme.primarySoft : theme.surfaceAlt,
+                              borderColor: b.enableDnd ? theme.primary : theme.border,
+                            },
+                          ]}
+                        >
+                          <Text style={{ fontSize: 9.5, fontWeight: '800', color: b.enableDnd ? theme.accent : theme.textMuted }}>
+                            {b.enableDnd ? 'DND ON' : 'DND'}
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={() => {
+                            hapticTap('light');
+                            const cycle: (AutomationSoundPreset | null)[] = [null, 'lofi', 'piano', 'pad', 'acoustic', 'ambient'];
+                            const cur = b.soundPreset ?? null;
+                            updateTimetableBlock(b.id, { soundPreset: cycle[(cycle.indexOf(cur) + 1) % cycle.length] });
+                          }}
+                          style={[
+                            styles.miniChip,
+                            {
+                              backgroundColor: b.soundPreset ? theme.primarySoft : theme.surfaceAlt,
+                              borderColor: b.soundPreset ? theme.primary : theme.border,
+                            },
+                          ]}
+                        >
+                          <Text style={{ fontSize: 9.5, fontWeight: '800', color: b.soundPreset ? theme.accent : theme.textMuted }}>
+                            {b.soundPreset ? b.soundPreset.toUpperCase() : 'LO-FI'}
+                          </Text>
+                        </Pressable>
+                      </View>
                     </View>
-                    <Pressable
-                      onPress={() => {
-                        if (b.autoBlock && isLiveProtectedBlock(b)) {
-                          Alert.alert('Live Block Protected', 'Cannot disable Shield on a live timetable block until it ends.');
-                          return;
-                        }
-                        hapticTap('light');
-                        updateTimetableBlock(b.id, { autoBlock: !b.autoBlock });
-                      }}
-                      style={[
-                        styles.miniChip,
-                        {
-                          backgroundColor: b.autoBlock ? theme.primary : theme.surfaceAlt,
-                          borderColor: b.autoBlock ? theme.primary : theme.border,
-                          marginRight: 4,
-                        },
-                      ]}
-                    >
-                      <Shield size={10} color={b.autoBlock ? theme.primaryText : theme.textMuted} />
-                    </Pressable>
-                    <Pressable
-                      onPress={() => {
-                        hapticTap('light');
-                        updateTimetableBlock(b.id, { autoPomodoro: !b.autoPomodoro });
-                      }}
-                      style={[
-                        styles.miniChip,
-                        {
-                          backgroundColor: b.autoPomodoro ? theme.primary : theme.surfaceAlt,
-                          borderColor: b.autoPomodoro ? theme.primary : theme.border,
-                          marginRight: 4,
-                        },
-                      ]}
-                    >
-                      <Clock size={10} color={b.autoPomodoro ? theme.primaryText : theme.textMuted} />
-                    </Pressable>
-                    <Pressable
-                      onPress={() => {
-                        hapticTap('light');
-                        updateTimetableBlock(b.id, { notifyStart: b.notifyStart === false });
-                      }}
-                      style={[
-                        styles.miniChip,
-                        {
-                          backgroundColor: b.notifyStart !== false ? theme.primary : theme.surfaceAlt,
-                          borderColor: b.notifyStart !== false ? theme.primary : theme.border,
-                          marginRight: 6,
-                        },
-                      ]}
-                    >
-                      <Bell size={10} color={b.notifyStart !== false ? theme.primaryText : theme.textMuted} />
-                    </Pressable>
-                    <Pressable onPress={() => guardTimetableBlockDelete(b)} hitSlop={8}>
-                      <Trash2 size={15} color={theme.textMuted} />
-                    </Pressable>
-                  </View>
-                  {/* Per-Block Bindings & Prep Reminder Bar (#2 & #5) */}
-                  <View style={[styles.chipWrap, { marginTop: 8 }]}>
-                    <Pressable
-                      onPress={() => {
-                        hapticTap('light');
-                        const cycle = [0, 5, 10, 15];
-                        const cur = b.prepMinutes ?? 0;
-                        const next = cycle[(cycle.indexOf(cur) + 1) % cycle.length];
-                        updateTimetableBlock(b.id, { prepMinutes: next > 0 ? next : null });
-                      }}
-                      style={[
-                        styles.miniChip,
-                        {
-                          backgroundColor: b.prepMinutes ? theme.primarySoft : theme.surfaceAlt,
-                          borderColor: b.prepMinutes ? theme.primary : theme.border,
-                        },
-                      ]}
-                    >
-                      <Text style={{ fontSize: 9.5, fontWeight: '800', color: b.prepMinutes ? theme.accent : theme.textMuted }}>
-                        {b.prepMinutes ? `PREP -${b.prepMinutes}M` : 'PREP'}
-                      </Text>
-                    </Pressable>
-                    {db.profiles.length > 0 && (
-                      <Pressable
-                        onPress={() => {
-                          hapticTap('light');
-                          const ids: (string | null)[] = [null, ...db.profiles.map((p) => p.id)];
-                          const cur = b.profileId ?? null;
-                          updateTimetableBlock(b.id, { profileId: ids[(ids.indexOf(cur) + 1) % ids.length] });
-                        }}
-                        style={[
-                          styles.miniChip,
-                          {
-                            backgroundColor: b.profileId ? theme.primarySoft : theme.surfaceAlt,
-                            borderColor: b.profileId ? theme.primary : theme.border,
-                          },
-                        ]}
-                      >
-                        <Text style={{ fontSize: 9.5, fontWeight: '800', color: b.profileId ? theme.accent : theme.textMuted }}>
-                          {b.profileId ? (profileNameMap.get(b.profileId) ?? 'PROFILE').toUpperCase() : 'PROFILE'}
-                        </Text>
-                      </Pressable>
-                    )}
-                    <Pressable
-                      onPress={() => {
-                        hapticTap('light');
-                        updateTimetableBlock(b.id, { enableDnd: !b.enableDnd });
-                      }}
-                      style={[
-                        styles.miniChip,
-                        {
-                          backgroundColor: b.enableDnd ? theme.primarySoft : theme.surfaceAlt,
-                          borderColor: b.enableDnd ? theme.primary : theme.border,
-                        },
-                      ]}
-                    >
-                      <Text style={{ fontSize: 9.5, fontWeight: '800', color: b.enableDnd ? theme.accent : theme.textMuted }}>
-                        {b.enableDnd ? 'DND ON' : 'DND'}
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => {
-                        hapticTap('light');
-                        const cycle: (AutomationSoundPreset | null)[] = [null, 'lofi', 'piano', 'pad', 'acoustic', 'ambient'];
-                        const cur = b.soundPreset ?? null;
-                        updateTimetableBlock(b.id, { soundPreset: cycle[(cycle.indexOf(cur) + 1) % cycle.length] });
-                      }}
-                      style={[
-                        styles.miniChip,
-                        {
-                          backgroundColor: b.soundPreset ? theme.primarySoft : theme.surfaceAlt,
-                          borderColor: b.soundPreset ? theme.primary : theme.border,
-                        },
-                      ]}
-                    >
-                      <Text style={{ fontSize: 9.5, fontWeight: '800', color: b.soundPreset ? theme.accent : theme.textMuted }}>
-                        {b.soundPreset ? b.soundPreset.toUpperCase() : 'LO-FI'}
-                      </Text>
-                    </Pressable>
-                  </View>
+                  )}
                 </Card>
                 </SwipeableRow>
               );
             })}
+              </View>
+            </CollapsibleSection>
 
             <SectionHeader title="Free Slot Finder" />
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>

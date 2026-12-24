@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Line, Text as SvgText } from 'react-native-svg';
 import { GitBranch, ShieldBan, Timer, Zap } from 'lucide-react-native';
-import { usePeak } from '@/context/PeakContext';
+import { useNowMs, usePeak, usePeakTimer } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel, PulseDot } from '@/components/ui/HudPrimitives';
 import type { BlockedItem } from '@/types/models';
@@ -13,7 +13,9 @@ const CX = W / 2;
 const CY = H / 2;
 
 export const SynapticFocusMap: React.FC = React.memo(function SynapticFocusMap() {
-  const { theme, db, timer, nowMs, updateBlockedItem, startQuickBlock, hapticTap } = usePeak();
+  const nowMs = useNowMs();
+  const timer = usePeakTimer();
+  const { theme, db, updateBlockedItem, startQuickBlock, hapticTap } = usePeak();
   const [selectedCluster, setSelectedCluster] = useState<'short' | 'social' | 'all'>('short');
 
   const isLocked =

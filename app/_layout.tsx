@@ -15,7 +15,7 @@ import { installThemedAlertOverride } from '@/utils/peakAlert';
 installThemedAlertOverride();
 
 const RootNavigator: React.FC = () => {
-  const { hydrated, theme, db, celebration, timer, startFocusSession, extendFocusSession } = usePeak();
+  const { hydrated, theme, db, celebration, isTimerLocked, startFocusSession, extendFocusSession } = usePeak();
   const router = useRouter();
   const segments = useSegments();
   const navState = useRootNavigationState();
@@ -46,7 +46,7 @@ const RootNavigator: React.FC = () => {
       const actionId = response.actionIdentifier;
       const data = response.notification.request.content.data as { route?: string } | undefined;
       if (actionId === 'start_focus_25') {
-        if (!timer.isRunning) {
+        if (!isTimerLocked) {
           startFocusSession({
             label: 'Quick Focus',
             mode: 'pomodoro',
@@ -59,7 +59,7 @@ const RootNavigator: React.FC = () => {
         return;
       }
       if (actionId === 'extend_focus_5') {
-        if (timer.isRunning) extendFocusSession(5);
+        if (isTimerLocked) extendFocusSession(5);
         router.navigate('/(tabs)/focus');
         return;
       }
@@ -89,7 +89,7 @@ const RootNavigator: React.FC = () => {
     return () => {
       sub?.remove();
     };
-  }, [hydrated, navState?.key, router, timer.isRunning, startFocusSession, extendFocusSession]);
+  }, [hydrated, navState?.key, router, isTimerLocked, startFocusSession, extendFocusSession]);
 
   if (!hydrated) {
     return (

@@ -27,7 +27,7 @@ import {
   Zap,
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
-import { usePeak } from '@/context/PeakContext';
+import { useNowMs, usePeak, usePeakTimer } from '@/context/PeakContext';
 import { Radius } from '@/constants/theme';
 
 type SearchCategory = 'all' | 'action' | 'focus' | 'block' | 'stats' | 'pro';
@@ -60,10 +60,10 @@ const CATEGORIES: { id: SearchCategory; label: string }[] = [
 export const QuickSearchModal: React.FC<QuickSearchModalProps> = React.memo(
   function QuickSearchModal({ visible, onClose }) {
     const router = useRouter();
+    const nowMs = useNowMs();
+    const timer = usePeakTimer();
     const {
       db,
-      timer,
-      nowMs,
       theme,
       startFocusSession,
       startQuickBlock,

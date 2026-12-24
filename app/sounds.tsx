@@ -17,7 +17,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react-native';
-import { usePeak } from '@/context/PeakContext';
+import { usePeak, usePeakTimer } from '@/context/PeakContext';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel, PulseDot, SegmentedMeter } from '@/components/ui/HudPrimitives';
@@ -28,10 +28,10 @@ import { formatClock } from '@/utils/time';
 
 export default function SoundStudioScreen() {
   const router = useRouter();
+  const timer = usePeakTimer();
   const {
     theme,
     db,
-    timer,
     soundPreset,
     setSoundPreset,
     updateSettings,

@@ -1,8 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { LayoutAnimation, Platform, Pressable, StyleSheet, Text, UIManager, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
-import { usePeak } from '@/context/PeakContext';
+import { usePeakTheme } from '@/context/PeakContext';
 import { getDensityTokens, Radius, Spacing } from '@/constants/theme';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
+
+const KNOB_SPRING = { stiffness: 420, damping: 28, mass: 0.6 } as const;
 
 interface ToggleRowProps {
   title: string;
@@ -23,19 +30,17 @@ export const ToggleRow: React.FC<ToggleRowProps> = React.memo(function ToggleRow
   iconBg,
   disabled = false,
 }) {
-  const { theme, db, hapticTap } = usePeak();
-  const density = getDensityTokens(db.settings.cardDensity);
-  const [knobX] = useState(() => new Animated.Value(value ? 18 : 0));
+  const { theme, cardDensity, hapticTap } = usePeakTheme();
+  const density = getDensityTokens(cardDensity);
+  const knobX = useSharedValue(value ? 18 : 0);
 
   useEffect(() => {
-    Animated.spring(knobX, {
-      toValue: value ? 18 : 0,
-      stiffness: 420,
-      damping: 28,
-      mass: 0.6,
-      useNativeDriver: Platform.OS !== 'web',
-    }).start();
+    knobX.value = withSpring(value ? 18 : 0, KNOB_SPRING);
   }, [value, knobX]);
+
+  const knobAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: knobX.value }],
+  }));
 
   const handlePress = () => {
     if (disabled) return;
@@ -76,7 +81,6 @@ export const ToggleRow: React.FC<ToggleRowProps> = React.memo(function ToggleRow
           style={[
             styles.thumb,
             {
-              transform: [{ translateX: knobX }],
               backgroundColor: value ? theme.primaryText : theme.textMuted,
               shadowColor: theme.shadowColor,
               shadowOpacity: value ? 0.28 : 0.1,
@@ -84,6 +88,7 @@ export const ToggleRow: React.FC<ToggleRowProps> = React.memo(function ToggleRow
               shadowOffset: { width: 0, height: 1 },
               elevation: 2,
             },
+            knobAnimStyle,
           ]}
         >
           <View
@@ -118,8 +123,8 @@ export const SectionHeader: React.FC<SectionHeaderProps> = React.memo(function S
   collapsed = false,
   onToggle,
 }) {
-  const { theme, db } = usePeak();
-  const density = getDensityTokens(db.settings.cardDensity);
+  const { theme, cardDensity } = usePeakTheme();
+  const density = getDensityTokens(cardDensity);
   const headerContent = (
     <>
       <Text style={[styles.secTitle, { color: theme.textMuted }]}>{title.toUpperCase()}</Text>
@@ -187,7 +192,7 @@ export const CollapsibleSection: React.FC<CollapsibleSectionProps> = React.memo(
   defaultCollapsed = false,
   children,
 }) {
-  const { hapticTap } = usePeak();
+  const { hapticTap } = usePeakTheme();
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
 
   return (
@@ -200,6 +205,7 @@ export const CollapsibleSection: React.FC<CollapsibleSectionProps> = React.memo(
         collapsed={collapsed}
         onToggle={() => {
           hapticTap('light');
+          LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
           setCollapsed((v) => !v);
         }}
       />
