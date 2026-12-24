@@ -5,7 +5,7 @@
   android:layout_height="match_parent"
   android:orientation="vertical"
   android:gravity="center_vertical"
-  android:padding="13dp"
+  android:padding="14dp"
   android:background="@drawable/peak_widget_card_bg">
 
   <LinearLayout
@@ -18,7 +18,7 @@
       android:layout_width="0dp"
       android:layout_height="wrap_content"
       android:layout_weight="1"
-      android:text="03 / TELEMETRY"
+      android:text="03 / TODAY STATS"
       android:textColor="#8E8E98"
       android:textSize="9sp"
       android:textStyle="bold"
@@ -75,8 +75,8 @@
 
     <ImageView
       android:layout_width="1dp"
-      android:layout_height="26dp"
-      android:background="#1E1E26"
+      android:layout_height="28dp"
+      android:background="#1E1E24"
       android:contentDescription="@null" />
 
     <LinearLayout
@@ -108,8 +108,8 @@
 
     <ImageView
       android:layout_width="1dp"
-      android:layout_height="26dp"
-      android:background="#1E1E26"
+      android:layout_height="28dp"
+      android:background="#1E1E24"
       android:contentDescription="@null" />
 
     <LinearLayout

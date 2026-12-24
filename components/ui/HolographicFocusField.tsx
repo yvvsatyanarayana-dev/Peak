@@ -33,9 +33,9 @@ interface ParticleSpec {
   depth: number;
 }
 
-const PARTICLES: ParticleSpec[] = Array.from({ length: 18 }, (_, i) => ({
+const PARTICLES: ParticleSpec[] = Array.from({ length: 10 }, (_, i) => ({
   id: i,
-  angleRad: (i / 18) * Math.PI * 2,
+  angleRad: (i / 10) * Math.PI * 2,
   radius: 56 + (i % 3) * 26,
   size: i % 3 === 0 ? 5 : i % 2 === 0 ? 3.5 : 2.5,
   depth: 0.6 + (i % 4) * 0.35,
@@ -120,7 +120,8 @@ export const HolographicFocusField: React.FC = React.memo(function HolographicFo
   const focusDepthPct = Math.round(
     timer.isRunning ? (timer.isPaused ? progress * 50 : 35 + progress * 65) : 25
   );
-  const visibleParticles = Math.max(6, Math.round((focusDepthPct / 100) * PARTICLES.length));
+  const visibleParticles = Math.max(4, Math.round((focusDepthPct / 100) * PARTICLES.length));
+  const isFieldActive = fullScreen || (timer.isRunning && !timer.isPaused);
 
   // Color temperature shifts with focus depth
   const fieldColor = useMemo(() => {
@@ -130,9 +131,13 @@ export const HolographicFocusField: React.FC = React.memo(function HolographicFo
     return theme.primary;
   }, [timer.isPaused, timer.phase, focusDepthPct, theme.danger, theme.emerald, theme.cyan, theme.primary]);
 
-  // 1. Accelerometer / Tilt Sensor Fusion (foreground-only for battery savings)
+  // 1. Accelerometer / Tilt Sensor Fusion (active sessions / fullscreen only)
   useEffect(() => {
-    if (Platform.OS === 'web') return;
+    if (Platform.OS === 'web' || !isFieldActive) {
+      tiltX.value = 0;
+      tiltY.value = 0;
+      return;
+    }
     let sub: { remove: () => void } | null = null;
     let mounted = true;
     const attach = () => {
@@ -140,12 +145,12 @@ export const HolographicFocusField: React.FC = React.memo(function HolographicFo
       import('expo-sensors')
         .then((m) => {
           if (!mounted || sub || !m.Accelerometer) return;
-          m.Accelerometer.setUpdateInterval(50);
+          m.Accelerometer.setUpdateInterval(120);
           sub = m.Accelerometer.addListener((data) => {
             const clampedX = Math.max(-1, Math.min(1, data.x));
             const clampedY = Math.max(-1, Math.min(1, data.y));
-            tiltX.value = withSpring(clampedX, { damping: 18, stiffness: 140 });
-            tiltY.value = withSpring(clampedY, { damping: 18, stiffness: 140 });
+            tiltX.value = withSpring(clampedX, { damping: 20, stiffness: 150 });
+            tiltY.value = withSpring(clampedY, { damping: 20, stiffness: 150 });
           });
         })
         .catch(() => {});
@@ -164,10 +169,14 @@ export const HolographicFocusField: React.FC = React.memo(function HolographicFo
       appSub.remove();
       detach();
     };
-  }, [tiltX, tiltY]);
+  }, [isFieldActive, tiltX, tiltY]);
 
-  // 2. Breathing Expansion / Contraction Worklet (exact phase-locked INHALE / EXHALE cues)
+  // 2. Breathing Expansion / Contraction Worklet (active sessions / fullscreen only)
   useEffect(() => {
+    if (!isFieldActive) {
+      breath.value = 0;
+      return;
+    }
     const inhaleMs = breathMode === 'box' ? 4000 : breathMode === 'deep' ? 4000 : 5000;
     const exhaleMs = breathMode === 'box' ? 4000 : breathMode === 'deep' ? 7000 : 5000;
     breath.value = 0;
@@ -195,10 +204,14 @@ export const HolographicFocusField: React.FC = React.memo(function HolographicFo
       active = false;
       if (phaseTimer) clearTimeout(phaseTimer);
     };
-  }, [breathMode, breath]);
+  }, [isFieldActive, breathMode, breath]);
 
-  // 3. Heart-Rate Pulse Glow Worklet
+  // 3. Heart-Rate Pulse Glow Worklet (active sessions / fullscreen only)
   useEffect(() => {
+    if (!isFieldActive) {
+      pulse.value = 0;
+      return;
+    }
     const beatMs = Math.max(450, Math.round(60_000 / hrBpm));
     pulse.value = withRepeat(
       withSequence(
@@ -208,7 +221,7 @@ export const HolographicFocusField: React.FC = React.memo(function HolographicFo
       -1,
       false
     );
-  }, [hrBpm, pulse]);
+  }, [isFieldActive, hrBpm, pulse]);
 
   // 4. Focus Break → Entropy Collapse / Reassembly
   useEffect(() => {

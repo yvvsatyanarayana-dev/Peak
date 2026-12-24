@@ -332,7 +332,7 @@ export default function PlannerScreen() {
 
   const handleOneTapStart = (label: string, minutes = 25) => {
     hapticTap('success');
-    startFocusSession({ label, mode: 'custom', focusMin: minutes });
+    startFocusSession({ label, mode: 'custom', focusMin: minutes, source: 'planner' });
     router.push('/(tabs)/focus');
   };
 

@@ -13,6 +13,7 @@ import {
   EyeOff,
   Headphones,
   Lock,
+  Moon,
   Play,
   QrCode,
   Settings,
@@ -30,6 +31,7 @@ import { SwipeSheet } from '@/components/ui/SwipeSheet';
 import { ControlCenterModal } from '@/components/ui/ControlCenterModal';
 import { FlipTelemetryCard } from '@/components/ui/FlipTelemetryCard';
 import { BoxBreathingModal } from '@/components/ui/BoxBreathingModal';
+import { ZenStandbyModal } from '@/components/ui/ZenStandbyModal';
 import { MotionView } from '@/components/ui/MotionView';
 import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel, PulseDot, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import { ActivityFeed } from '@/components/ui/ActivityFeed';
@@ -39,7 +41,7 @@ import { LiveRuleMatrix } from '@/components/ui/LiveRuleMatrix';
 import { TimeLeftCard } from '@/components/ui/TimeLeftCard';
 import { BentoSwimlaneRibbon } from '@/components/ui/BentoSwimlaneRibbon';
 import { ChameleonEmblem } from '@/components/ui/ChameleonEmblem';
-import { Radius, Spacing } from '@/constants/theme';
+import { getDensityTokens, Radius, Spacing } from '@/constants/theme';
 import { daysUntilDate, format12h, formatClock, formatMinutesCompact, formatRemainingMs, parseHHMM, todayKey } from '@/utils/time';
 
 const DEFAULT_HOME_SECTIONS = [
@@ -204,11 +206,12 @@ export default function HomeScreen() {
   const activeHero = isQuickActive || timer.isRunning || !!activeTimetableInfo;
   const nextTask = useMemo(() => db.tasks.find((t) => !t.done) ?? null, [db.tasks]);
   const isMinimalHome = !!db.settings.minimalHomeMode;
-  const cardDensity = db.settings.cardDensity ?? 'standard';
-  const densityPadH = cardDensity === 'compact' ? 12 : cardDensity === 'spacious' ? 20 : Spacing.md;
-  const densityGap = cardDensity === 'compact' ? 8 : cardDensity === 'spacious' ? 16 : 12;
+  const density = getDensityTokens(db.settings.cardDensity);
+  const densityPadH = density.screenPadH;
+  const densityGap = density.listGap;
   const [headerTrayOpen, setHeaderTrayOpen] = React.useState(false);
   const [breathOpen, setBreathOpen] = React.useState(false);
+  const [zenOpen, setZenOpen] = React.useState(false);
   const [belowFoldReady, setBelowFoldReady] = React.useState(false);
   const handleOpenStats = React.useCallback(() => router.push('/(tabs)/stats'), [router]);
 
@@ -321,6 +324,30 @@ export default function HomeScreen() {
             </View>
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Open Zen Mode"
+              onPress={() => {
+                hapticTap('light');
+                setZenOpen(true);
+              }}
+              style={({ pressed }) => ({
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 5,
+                height: 36,
+                paddingHorizontal: 10,
+                borderRadius: 11,
+                borderWidth: 1,
+                backgroundColor: pressed ? theme.surfacePressed : theme.surface,
+                borderColor: theme.borderStrong,
+              })}
+            >
+              <Moon size={13} color={theme.accent} />
+              <Text style={{ fontSize: 10.5, fontWeight: '800', letterSpacing: 0.2, color: theme.text }}>
+                Zen
+              </Text>
+            </Pressable>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Open Control Center"
@@ -615,9 +642,10 @@ export default function HomeScreen() {
                             focusMin: btnMin,
                             breakMin: 5,
                             cyclesTarget: 1,
-                            timetableEndMs: liveBlock
+                            timetableEndMs: liveBlock && !nextBlock.isPlanner
                               ? (nowMinBucket + remBlockMin) * 60_000
                               : null,
+                            source: nextBlock.isPlanner ? 'planner' : 'timetable',
                           });
                           router.push('/(tabs)/focus');
                         }}
@@ -682,6 +710,7 @@ export default function HomeScreen() {
                             breakMin: 5,
                             cyclesTarget: 1,
                             taskId: nextTask.id,
+                            source: 'task',
                           });
                           router.push('/(tabs)/focus');
                         }}
@@ -1631,6 +1660,7 @@ export default function HomeScreen() {
       {breathOpen && (
         <BoxBreathingModal visible={breathOpen} onClose={() => setBreathOpen(false)} />
       )}
+      {zenOpen && <ZenStandbyModal visible={zenOpen} onClose={() => setZenOpen(false)} />}
     </SafeAreaView>
   );
 }

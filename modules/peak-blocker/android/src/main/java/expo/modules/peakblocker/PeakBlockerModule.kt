@@ -9,6 +9,7 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.graphics.drawable.Icon
 import android.net.Uri
@@ -401,6 +402,19 @@ class PeakBlockerModule : Module() {
       }
       false
     }
+
+    Function("setZenOrientation") { mode: String ->
+      val activity = appContext.currentActivity ?: return@Function false
+      val target = when (mode) {
+        "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        "sensor" -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+        else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+      }
+      activity.runOnUiThread {
+        activity.requestedOrientation = target
+      }
+      true
+    }
   }
 
   private fun isAccessibilityEnabled(): Boolean {
@@ -412,6 +426,19 @@ class PeakBlockerModule : Module() {
       }
     } catch (_: Exception) {
       false
+    }
+
+    Function("setZenOrientation") { mode: String ->
+      val activity = appContext.currentActivity ?: return@Function false
+      val target = when (mode) {
+        "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        "sensor" -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+        else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+      }
+      activity.runOnUiThread {
+        activity.requestedOrientation = target
+      }
+      true
     }
   }
 

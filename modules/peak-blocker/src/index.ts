@@ -71,6 +71,7 @@ interface PeakBlockerNative {
   getCognitiveTwinState?(): string;
   requestAddQuickTile?(): string;
   requestPinWidget?(kind: string): boolean;
+  setZenOrientation?(mode: 'sensor' | 'landscape' | 'portrait'): boolean;
 }
 
 const nativeModule = requireOptionalNativeModule<PeakBlockerNative>('PeakBlocker');
@@ -443,6 +444,15 @@ export const PeakNative = {
     if (!nativeModule?.hideStudyPill) return false;
     try {
       return nativeModule.hideStudyPill();
+    } catch {
+      return false;
+    }
+  },
+
+  setZenOrientation(mode: 'sensor' | 'landscape' | 'portrait'): boolean {
+    if (!nativeModule?.setZenOrientation) return false;
+    try {
+      return nativeModule.setZenOrientation(mode);
     } catch {
       return false;
     }

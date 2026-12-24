@@ -238,10 +238,10 @@ export const BentoCell: React.FC<{
   const cellStyle = useMemo<ViewStyle>(
     () => ({
       flex: 1,
-      padding: Math.max(13, density.cardPad - 2),
+      padding: density.cellPad,
       backgroundColor: inverted ? theme.primary : theme.surface,
     }),
-    [density.cardPad, inverted, theme.primary, theme.surface]
+    [density.cellPad, inverted, theme.primary, theme.surface]
   );
   if (onPress) {
     return (

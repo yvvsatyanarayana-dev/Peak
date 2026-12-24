@@ -86,9 +86,9 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
     if (slotWidth <= 0 || activeIndex < 0) return;
     Animated.spring(pillX, {
       toValue: activeIndex * slotWidth,
-      stiffness: 380,
-      damping: 29,
-      mass: 0.65,
+      stiffness: 440,
+      damping: 32,
+      mass: 0.55,
       useNativeDriver: Platform.OS !== 'web',
     }).start();
   }, [activeIndex, slotWidth, pillX]);

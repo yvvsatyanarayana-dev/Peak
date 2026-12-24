@@ -15,7 +15,7 @@ import { Button } from '@/components/ui/Button';
 import { CollapsibleSection, SectionHeader } from '@/components/ui/ToggleRow';
 import { BentoPageHero } from '@/components/ui/BentoPageHero';
 import { SpecularSweep } from '@/components/ui/MotionView';
-import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
+import { GlassAmbientBackdrop, IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import {
   CleanScoreGaugeChart,
   CumulativeFocusChart,
@@ -538,33 +538,33 @@ export default function StatsScreen() {
           }}
         />
 
-        {/* Seamless Ruled Completion Rate & Avg Session Strip */}
-        <Card flush style={{ flexDirection: 'row', alignItems: 'stretch', marginTop: 8 }}>
-          <DotGridBackdrop spacing={14} opacity={0.5} />
-          <View style={{ flex: 1, padding: 14 }}>
-            <IndexLabel index="RATE" label="COMPLETION" />
-            <Text style={{ color: theme.text, fontSize: 26, fontWeight: '900', fontVariant: ['tabular-nums'], marginTop: 4 }}>
-              {db.sessions.length === 0
-                ? '—'
-                : `${Math.round((stats.totalCompletedSessions / db.sessions.length) * 100)}%`}
-            </Text>
-            <Text style={{ color: theme.textMuted, fontSize: 10, marginTop: 2 }}>
-              {stats.totalCompletedSessions}/{db.sessions.length} finished
-            </Text>
+        {/* Seamless Ruled Completion Rate & Avg Session Bento Strip */}
+        <BentoHousing style={{ marginTop: 8 }}>
+          <View style={{ flexDirection: 'row', gap: 1, alignItems: 'stretch' }}>
+            <BentoCell>
+              <IndexLabel index="RATE" label="COMPLETION" />
+              <Text style={{ color: theme.text, fontSize: 26, fontWeight: '900', fontVariant: ['tabular-nums'], marginTop: 4 }}>
+                {db.sessions.length === 0
+                  ? '—'
+                  : `${Math.round((stats.totalCompletedSessions / db.sessions.length) * 100)}%`}
+              </Text>
+              <Text style={{ color: theme.textMuted, fontSize: 10, marginTop: 2 }}>
+                {stats.totalCompletedSessions}/{db.sessions.length} finished
+              </Text>
+            </BentoCell>
+            <BentoCell>
+              <IndexLabel index="AVG" label="SESSION" />
+              <Text style={{ color: theme.text, fontSize: 26, fontWeight: '900', fontVariant: ['tabular-nums'], marginTop: 4 }}>
+                {db.sessions.length === 0
+                  ? '—'
+                  : `${Math.round(stats.totalFocusMin / db.sessions.length)}m`}
+              </Text>
+              <Text style={{ color: theme.textMuted, fontSize: 10, marginTop: 2 }}>
+                average focus length
+              </Text>
+            </BentoCell>
           </View>
-          <View style={{ width: 1, backgroundColor: theme.border, marginVertical: 12 }} />
-          <View style={{ flex: 1, padding: 14 }}>
-            <IndexLabel index="AVG" label="SESSION" />
-            <Text style={{ color: theme.text, fontSize: 26, fontWeight: '900', fontVariant: ['tabular-nums'], marginTop: 4 }}>
-              {db.sessions.length === 0
-                ? '—'
-                : `${Math.round(stats.totalFocusMin / db.sessions.length)}m`}
-            </Text>
-            <Text style={{ color: theme.textMuted, fontSize: 10, marginTop: 2 }}>
-              average focus length
-            </Text>
-          </View>
-        </Card>
+        </BentoHousing>
 
         {/* 24-Hour Peak Distraction Profile */}
         <SectionHeader title="24-Hour Distraction Curve" />

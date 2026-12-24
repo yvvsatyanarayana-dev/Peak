@@ -379,42 +379,70 @@ export function applyAccentPreset(
 
 export type CardDensity = 'compact' | 'standard' | 'spacious';
 
-export function getDensityTokens(density: CardDensity = 'standard') {
-  if (density === 'compact') {
-    return {
-      cardPad: 12,
-      cardRadius: 18,
-      heroPadH: 15,
-      heroPadV: 12,
-      footerPadV: 8,
-      rowPadV: 7,
-      sectionGapTop: 16,
-      sectionGapBottom: 7,
-      listGap: 8,
-    };
-  }
-  if (density === 'spacious') {
-    return {
-      cardPad: 22,
-      cardRadius: 28,
-      heroPadH: 24,
-      heroPadV: 21,
-      footerPadV: 14,
-      rowPadV: 13,
-      sectionGapTop: 30,
-      sectionGapBottom: 13,
-      listGap: 16,
-    };
-  }
-  return {
+export interface DensityTokens {
+  cardPad: number;
+  cellPad: number;
+  cardRadius: number;
+  controlRadius: number;
+  screenPadH: number;
+  heroPadH: number;
+  heroPadV: number;
+  heroFontSize: number;
+  footerPadV: number;
+  rowPadV: number;
+  sectionGapTop: number;
+  sectionGapBottom: number;
+  listGap: number;
+}
+
+const DENSITY_PRESETS: Record<CardDensity, DensityTokens> = {
+  compact: {
+    cardPad: 12,
+    cellPad: 10,
+    cardRadius: 16,
+    controlRadius: 10,
+    screenPadH: 10,
+    heroPadH: 14,
+    heroPadV: 12,
+    heroFontSize: 40,
+    footerPadV: 8,
+    rowPadV: 7,
+    sectionGapTop: 16,
+    sectionGapBottom: 7,
+    listGap: 7,
+  },
+  standard: {
     cardPad: 18,
-    cardRadius: 24,
+    cellPad: 14,
+    cardRadius: 22,
+    controlRadius: 12,
+    screenPadH: 12,
     heroPadH: 20,
     heroPadV: 17,
+    heroFontSize: 46,
     footerPadV: 11,
     rowPadV: 10,
     sectionGapTop: 24,
     sectionGapBottom: 10,
-    listGap: 12,
-  };
+    listGap: 11,
+  },
+  spacious: {
+    cardPad: 22,
+    cellPad: 17,
+    cardRadius: 28,
+    controlRadius: 15,
+    screenPadH: 18,
+    heroPadH: 24,
+    heroPadV: 21,
+    heroFontSize: 52,
+    footerPadV: 14,
+    rowPadV: 13,
+    sectionGapTop: 30,
+    sectionGapBottom: 13,
+    listGap: 15,
+  },
+};
+
+export function getDensityTokens(density: CardDensity = 'standard'): DensityTokens {
+  return DENSITY_PRESETS[density] ?? DENSITY_PRESETS.standard;
 }

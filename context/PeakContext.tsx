@@ -98,6 +98,7 @@ export interface ActiveTimerState {
   accumulatedFocusSec: number;
   endAtMs?: number | null;
   timetableEndMs?: number | null;
+  source?: 'task' | 'timetable' | 'planner' | 'manual';
 }
 
 const IDLE_TIMER: ActiveTimerState = {
@@ -118,6 +119,7 @@ const IDLE_TIMER: ActiveTimerState = {
   startedAt: null,
   accumulatedFocusSec: 0,
   endAtMs: null,
+  source: 'manual',
 };
 
 function isSessionLocked(t: ActiveTimerState, _dbState: FocusDatabaseSnapshot, _now: number): boolean {
@@ -205,6 +207,7 @@ interface PeakContextValue {
     taskId?: string | null;
     profileId?: string | null;
     timetableEndMs?: number | null;
+    source?: 'task' | 'timetable' | 'planner' | 'manual';
   }) => void;
   pauseFocusSession: () => void;
   resumeFocusSession: () => void;
@@ -2414,6 +2417,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
       taskId?: string | null;
       profileId?: string | null;
       timetableEndMs?: number | null;
+      source?: 'task' | 'timetable' | 'planner' | 'manual';
     }) => {
       // Guard: never overwrite an active running timer with a new/shorter session
       if (timerRef.current.isRunning) {
@@ -2445,6 +2449,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         accumulatedFocusSec: 0,
         endAtMs,
         timetableEndMs: opts.timetableEndMs ?? null,
+        source: opts.source ?? (opts.taskId ? 'task' : opts.timetableEndMs ? 'timetable' : 'manual'),
       });
       clearScheduledFinishNotif();
       scheduleCountdownNotification('Focus Complete!', `${opts.label} finished.`, totalSec)

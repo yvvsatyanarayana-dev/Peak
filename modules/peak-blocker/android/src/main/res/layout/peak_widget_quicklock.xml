@@ -5,7 +5,7 @@
   android:layout_height="match_parent"
   android:orientation="vertical"
   android:gravity="center_vertical"
-  android:padding="13dp"
+  android:padding="14dp"
   android:background="@drawable/peak_widget_card_bg">
 
   <LinearLayout
@@ -57,7 +57,7 @@
     <TextView
       android:id="@+id/ql_btn_25"
       android:layout_width="0dp"
-      android:layout_height="36dp"
+      android:layout_height="38dp"
       android:layout_weight="1"
       android:gravity="center"
       android:text="25M"
@@ -70,7 +70,7 @@
     <TextView
       android:id="@+id/ql_btn_45"
       android:layout_width="0dp"
-      android:layout_height="36dp"
+      android:layout_height="38dp"
       android:layout_weight="1"
       android:gravity="center"
       android:text="45M"
@@ -83,7 +83,7 @@
     <TextView
       android:id="@+id/ql_btn_90"
       android:layout_width="0dp"
-      android:layout_height="36dp"
+      android:layout_height="38dp"
       android:layout_weight="1"
       android:gravity="center"
       android:text="90M"
@@ -93,11 +93,18 @@
       android:background="@drawable/peak_widget_btn_dark" />
   </LinearLayout>
 
+  <ImageView
+    android:layout_width="match_parent"
+    android:layout_height="1dp"
+    android:layout_marginTop="9dp"
+    android:layout_marginBottom="6dp"
+    android:background="#1E1E24"
+    android:contentDescription="@null" />
+
   <TextView
     android:id="@+id/ql_footer_text"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginTop="7dp"
     android:text="Tap a preset to arm shield immediately"
     android:textColor="#71717A"
     android:textSize="9.5sp"

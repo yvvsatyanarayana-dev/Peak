@@ -39,7 +39,6 @@ import { Button } from '@/components/ui/Button';
 import { CollapsibleSection, ToggleRow } from '@/components/ui/ToggleRow';
 import { BentoPageHero } from '@/components/ui/BentoPageHero';
 import { AccentSwatchBar } from '@/components/ui/AccentSwatchBar';
-import { BentoSegmentedTabs } from '@/components/ui/BentoSegmentedTabs';
 import { DotGridBackdrop, GlassAmbientBackdrop, IndexLabel } from '@/components/ui/HudPrimitives';
 import { ImmortalShieldModal } from '@/components/ui/ImmortalShieldModal';
 import { PeakNative } from '@/modules/peak-blocker/src';
@@ -405,87 +404,100 @@ export default function SettingsScreen() {
                   value={currentId}
                   onChange={(id) => updateSettings({ accentPreset: id })}
                 />
-                <View
-                  style={{
-                    marginTop: 8,
-                    paddingHorizontal: 10,
-                    paddingVertical: 8,
-                    borderRadius: 12,
-                    borderWidth: 1,
-                    borderColor: theme.border,
-                    backgroundColor: theme.surfaceAlt,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                  }}
-                >
-                  <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: theme.primary }}>
-                    <Text style={{ fontSize: 9, fontWeight: '900', color: theme.primaryText, letterSpacing: 0.8 }}>
-                      ACTIVE
-                    </Text>
-                  </View>
-                  <View style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: theme.border, overflow: 'hidden' }}>
-                    <View style={{ width: '68%', height: '100%', backgroundColor: theme.primary }} />
-                  </View>
-                  <View style={{ paddingHorizontal: 7, paddingVertical: 3, borderRadius: 999, backgroundColor: theme.primarySoft }}>
-                    <Text style={{ fontSize: 9, fontWeight: '900', color: theme.accent }}>+5M</Text>
-                  </View>
-                </View>
               </View>
             );
           })()}
-          <Text style={[styles.lbl, { color: theme.textMuted, marginTop: 10, marginBottom: 6 }]}>
-            Card Density
-          </Text>
-          <BentoSegmentedTabs
-            items={[
-              { id: 'compact', label: 'COMPACT' },
-              { id: 'standard', label: 'STANDARD' },
-              { id: 'spacious', label: 'SPACIOUS' },
-            ]}
-            value={db.settings.cardDensity ?? 'standard'}
-            onChange={(d) => updateSettings({ cardDensity: d })}
-          />
-          <BentoHousing style={{ borderRadius: 14, shadowOpacity: 0, elevation: 0 }}>
+          <View style={[styles.rowBetween, { marginTop: 10, marginBottom: 6 }]}>
+            <Text style={[styles.lbl, { color: theme.textMuted }]}>Card Density</Text>
+            <Text style={{ fontSize: 9.5, fontWeight: '800', color: theme.accent, fontVariant: ['tabular-nums'] }}>
+              {(db.settings.cardDensity ?? 'standard').toUpperCase()} · {db.settings.cardDensity === 'compact' ? '12P / 7G' : db.settings.cardDensity === 'spacious' ? '22P / 15G' : '18P / 11G'}
+            </Text>
+          </View>
+          <BentoHousing style={{ borderRadius: 16 }}>
             <View style={{ flexDirection: 'row', gap: 1 }}>
-              {[
-                { label: 'HAPTICS', active: db.settings.hapticsEnabled, toggle: () => updateSettings({ hapticsEnabled: !db.settings.hapticsEnabled }) },
-                { label: 'SOUNDS', active: db.settings.soundsEnabled, toggle: () => updateSettings({ soundsEnabled: !db.settings.soundsEnabled }) },
-                { label: 'ASK REASON', active: db.settings.intentPromptEnabled, toggle: () => updateSettings({ intentPromptEnabled: !db.settings.intentPromptEnabled }) },
-              ].map((chip) => (
-                <BentoCell
-                  key={chip.label}
-                  inverted={chip.active}
-                  onPress={() => {
-                    hapticTap('light');
-                    chip.toggle();
-                  }}
-                  style={{
-                    height: 38,
-                    padding: 0,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 6,
-                    backgroundColor: chip.active ? theme.primary : theme.surfaceAlt,
-                  }}
-                >
-                  <View
-                    style={{
-                      width: 5,
-                      height: 5,
-                      borderRadius: 2.5,
-                      backgroundColor: chip.active ? theme.primaryText : theme.textMuted,
+              {(
+                [
+                  { id: 'compact', label: 'COMPACT', spec: '12px · 7px', bars: [4, 4, 4], gap: 2 },
+                  { id: 'standard', label: 'STANDARD', spec: '18px · 11px', bars: [6, 6], gap: 4 },
+                  { id: 'spacious', label: 'SPACIOUS', spec: '22px · 15px', bars: [9, 9], gap: 6 },
+                ] as const
+              ).map((item) => {
+                const active = (db.settings.cardDensity ?? 'standard') === item.id;
+                const ink = active ? theme.accent : theme.textSecondary;
+                const mutedInk = active ? theme.textSecondary : theme.textMuted;
+                return (
+                  <BentoCell
+                    key={item.id}
+                    onPress={() => {
+                      hapticTap('light');
+                      updateSettings({ cardDensity: item.id });
                     }}
-                  />
-                  <Text style={{ fontSize: 10, fontWeight: '900', letterSpacing: 0.6, color: chip.active ? theme.primaryText : theme.textSecondary }}>
-                    {chip.label}
-                  </Text>
-                </BentoCell>
-              ))}
+                    style={{
+                      alignItems: 'center',
+                      paddingVertical: 11,
+                      paddingHorizontal: 6,
+                      gap: 6,
+                      backgroundColor: active ? theme.surfaceAlt : theme.surface,
+                    }}
+                  >
+                    <View
+                      style={{
+                        width: 34,
+                        height: 26,
+                        borderRadius: 6,
+                        borderWidth: 1,
+                        borderColor: active ? theme.accent : theme.borderStrong,
+                        padding: 4,
+                        justifyContent: 'center',
+                        gap: item.gap,
+                      }}
+                    >
+                      {item.bars.map((h, i) => (
+                        <View
+                          key={i}
+                          style={{
+                            height: h,
+                            borderRadius: 2,
+                            backgroundColor: ink,
+                            opacity: i === 0 ? 0.95 : 0.45,
+                          }}
+                        />
+                      ))}
+                    </View>
+                    <Text style={{ fontSize: 9.5, fontWeight: '900', letterSpacing: 0.7, color: active ? theme.text : theme.textSecondary }}>
+                      {item.label}
+                    </Text>
+                    <Text style={{ fontSize: 8.5, fontWeight: '700', color: mutedInk, fontVariant: ['tabular-nums'] }}>
+                      {item.spec}
+                    </Text>
+                  </BentoCell>
+                );
+              })}
             </View>
           </BentoHousing>
+        </Card>
+        <Card style={{ marginTop: 8 }}>
+          <ToggleRow
+            title="Haptic Feedback"
+            subtitle="Subtle tactile vibration on taps and timers"
+            value={db.settings.hapticsEnabled}
+            onToggle={(v) => updateSettings({ hapticsEnabled: v })}
+            icon={<Smartphone size={16} color={theme.accent} />}
+          />
+          <ToggleRow
+            title="UI Sounds"
+            subtitle="Soft chimes when focus sessions finish"
+            value={db.settings.soundsEnabled}
+            onToggle={(v) => updateSettings({ soundsEnabled: v })}
+            icon={<Volume2 size={16} color={theme.accent} />}
+          />
+          <ToggleRow
+            title="Ask Unlock Reason"
+            subtitle="Prompt why you want to open a blocked app"
+            value={db.settings.intentPromptEnabled}
+            onToggle={(v) => updateSettings({ intentPromptEnabled: v })}
+            icon={<ShieldCheck size={16} color={theme.accent} />}
+          />
         </Card>
         </CollapsibleSection>
 
@@ -812,7 +824,7 @@ export default function SettingsScreen() {
                     { id: 'quicklock', label: 'Quick Lock' },
                     { id: 'streak', label: 'Streak' },
                     { id: 'stats', label: 'Live Stats' },
-                    { id: 'intent', label: 'Today Win' },
+                    { id: 'intent', label: "Today's Focus" },
                   ] as const
                 ).map((w) => (
                   <Pressable

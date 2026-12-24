@@ -627,9 +627,10 @@ export default function BlockScreen() {
         {tab === 'apps' && (
           <MotionView delay={40} distance={8}>
             {/* Seamless Ruled 1×2 Bento Global Shield Strip */}
-            <View style={[styles.ruledHousing, { borderColor: theme.border, backgroundColor: theme.border, marginTop: 8 }]}>
+            <BentoHousing style={{ marginTop: 8 }}>
               <View style={styles.ruledRow}>
-                <Pressable
+                <BentoCell
+                  inverted={!!db.settings.allowOnlyMode}
                   onPress={() => {
                     if (activeBlockReason && db.settings.allowOnlyMode) {
                       Alert.alert('Rule Protected', `${activeBlockReason}. Allow-Only mode cannot be turned off until it ends.`);
@@ -648,10 +649,6 @@ export default function BlockScreen() {
                     hapticTap('light');
                     updateSettings({ allowOnlyMode: !db.settings.allowOnlyMode });
                   }}
-                  style={[
-                    styles.ruledCell,
-                    { backgroundColor: db.settings.allowOnlyMode ? theme.primary : theme.surface },
-                  ]}
                 >
                   <View style={styles.rowBetween}>
                     <IndexLabel index="01" label={db.settings.allowOnlyMode ? 'ON' : 'OFF'} inverted={db.settings.allowOnlyMode} />
@@ -663,9 +660,10 @@ export default function BlockScreen() {
                   <Text style={[styles.bentoTileSub, { color: db.settings.allowOnlyMode ? theme.primaryText : theme.textMuted, opacity: db.settings.allowOnlyMode ? 0.68 : 1 }]}>
                     Allowed apps only
                   </Text>
-                </Pressable>
+                </BentoCell>
 
-                <Pressable
+                <BentoCell
+                  inverted={!!db.settings.newAppAutoBlock}
                   onPress={() => {
                     if (activeBlockReason && db.settings.newAppAutoBlock) {
                       Alert.alert('Rule Protected', `${activeBlockReason}. 24h Auto-Block cannot be turned off until it ends.`);
@@ -684,10 +682,6 @@ export default function BlockScreen() {
                     hapticTap('light');
                     updateSettings({ newAppAutoBlock: !db.settings.newAppAutoBlock });
                   }}
-                  style={[
-                    styles.ruledCell,
-                    { backgroundColor: db.settings.newAppAutoBlock ? theme.primary : theme.surface },
-                  ]}
                 >
                   <View style={styles.rowBetween}>
                     <IndexLabel index="02" label={db.settings.newAppAutoBlock ? 'ON' : 'OFF'} inverted={db.settings.newAppAutoBlock} />
@@ -699,9 +693,9 @@ export default function BlockScreen() {
                   <Text style={[styles.bentoTileSub, { color: db.settings.newAppAutoBlock ? theme.primaryText : theme.textMuted, opacity: db.settings.newAppAutoBlock ? 0.68 : 1 }]}>
                     Lock newly installed apps
                   </Text>
-                </Pressable>
+                </BentoCell>
               </View>
-            </View>
+            </BentoHousing>
 
             {/* Auto-Block by App Category */}
             <View style={{ marginTop: 10, gap: 6 }}>

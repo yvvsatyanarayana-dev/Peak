@@ -195,18 +195,27 @@ export const ControlCenterModal: React.FC<ControlCenterModalProps> = React.memo(
                   </Text>
                 </View>
                 <View style={styles.themeRow}>
-                  {(['compact', 'standard', 'spacious'] as const).map((d) => {
-                    const active = currentDensity === d;
+                  {(
+                    [
+                      { id: 'compact', label: 'Compact', spec: '12p · 7g' },
+                      { id: 'standard', label: 'Standard', spec: '18p · 11g' },
+                      { id: 'spacious', label: 'Spacious', spec: '22p · 15g' },
+                    ] as const
+                  ).map((d) => {
+                    const active = currentDensity === d.id;
                     return (
                       <Pressable
-                        key={d}
+                        key={d.id}
                         onPress={() => {
                           hapticTap('light');
-                          updateSettings({ cardDensity: d });
+                          updateSettings({ cardDensity: d.id });
                         }}
                         style={[
                           styles.themeBtn,
                           {
+                            flexDirection: 'column',
+                            gap: 1,
+                            paddingVertical: 8,
                             backgroundColor: active ? theme.primary : theme.surfaceAlt,
                             borderColor: active ? theme.primary : theme.border,
                           },
@@ -218,7 +227,21 @@ export const ControlCenterModal: React.FC<ControlCenterModalProps> = React.memo(
                             { color: active ? theme.primaryText : theme.textSecondary },
                           ]}
                         >
-                          {d.charAt(0).toUpperCase() + d.slice(1)}
+                          {d.label}
+                        </Text>
+                        <Text
+                          style={{
+                            fontSize: 8.5,
+                            fontWeight: '700',
+                            fontVariant: ['tabular-nums'],
+                            color: active
+                              ? theme.isDark
+                                ? 'rgba(0,0,0,0.62)'
+                                : 'rgba(255,255,255,0.68)'
+                              : theme.textMuted,
+                          }}
+                        >
+                          {d.spec}
                         </Text>
                       </Pressable>
                     );

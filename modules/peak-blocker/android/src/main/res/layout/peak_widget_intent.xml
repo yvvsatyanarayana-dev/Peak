@@ -5,7 +5,7 @@
   android:layout_height="match_parent"
   android:orientation="vertical"
   android:gravity="center_vertical"
-  android:padding="13dp"
+  android:padding="14dp"
   android:background="@drawable/peak_widget_card_bg">
 
   <LinearLayout
@@ -26,7 +26,7 @@
       android:layout_width="0dp"
       android:layout_height="wrap_content"
       android:layout_weight="1"
-      android:text="04 / TOP 1 WIN"
+      android:text="04 / TODAY'S FOCUS"
       android:textColor="#8E8E98"
       android:textSize="9sp"
       android:textStyle="bold"
@@ -65,7 +65,7 @@
     android:layout_height="1dp"
     android:layout_marginTop="8dp"
     android:layout_marginBottom="6dp"
-    android:background="#1E1E26"
+    android:background="#1E1E24"
     android:contentDescription="@null" />
 
   <TextView

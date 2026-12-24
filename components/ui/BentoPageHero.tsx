@@ -84,7 +84,18 @@ export const BentoPageHero: React.FC<BentoPageHeroProps> = React.memo(function B
 
         <View style={styles.midRow}>
           <View style={{ flex: 1 }}>
-            <Text style={[styles.headline, { color: fg }]} numberOfLines={1} adjustsFontSizeToFit>
+            <Text
+              style={[
+                styles.headline,
+                {
+                  color: fg,
+                  fontSize: density.heroFontSize,
+                  lineHeight: density.heroFontSize + 5,
+                },
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
               {headline}
             </Text>
             {subtitle ? (
