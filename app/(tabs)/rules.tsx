@@ -582,7 +582,7 @@ export default function RulesScreen() {
                 </View>
                 <Text style={[styles.profName, { color: active ? theme.primaryText : theme.text }]}>{p.name}</Text>
                 <Text style={{ fontSize: 10, color: active ? theme.primaryText : theme.textMuted, fontWeight: '700', marginTop: 4, opacity: active ? 0.7 : 1 }}>
-                  {active ? 'ACTIVE NOW' : 'TAP TO ENGAGE'}
+                  {active ? 'ACTIVE' : 'TAP TO USE'}
                 </Text>
               </Card>
             );
@@ -591,7 +591,7 @@ export default function RulesScreen() {
         </CollapsibleSection>
 
         {/* Commitment & Lockdown */}
-        <CollapsibleSection title="Commitment Controls">
+        <CollapsibleSection title="Lock & Protection">
         <Card borderColor={isLockdown ? theme.danger : theme.border}>
           <RegistrationCorners color={isLockdown ? theme.danger : theme.borderStrong} size={8} inset={9} />
           <Pressable
@@ -790,7 +790,7 @@ export default function RulesScreen() {
 
         {pendingChanges.length > 0 && (
           <>
-            <SectionHeader title="Pending 24h Delayed Changes" />
+            <SectionHeader title="Scheduled Changes (24h)" />
             {pendingChanges.map((c) => (
               <Card key={c.id} style={{ marginBottom: 8 }}>
                 <View style={styles.rowBetween}>

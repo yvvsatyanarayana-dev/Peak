@@ -5,6 +5,7 @@ import { usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel } from '@/components/ui/HudPrimitives';
 import { GridCrosshair, MicroRuler } from '@/components/ui/TelemetryCrosshair';
+import { formatClockTime } from '@/utils/time';
 
 const SEGMENTS = 40;
 
@@ -42,8 +43,9 @@ export const BlackBoxCard: React.FC = React.memo(function BlackBoxCard() {
 
     const cleanBins = bins.filter((b) => b === 'flow').length;
     const flowPct = Math.round((cleanBins / SEGMENTS) * 100);
-    const startLabel = new Date(startMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    const endLabel = new Date(endMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const timeFormat = db.settings.timeFormat === '24h' ? '24h' : '12h';
+    const startLabel = formatClockTime(startMs, timeFormat);
+    const endLabel = formatClockTime(endMs, timeFormat);
 
     return {
       label: latest.label,
@@ -55,7 +57,7 @@ export const BlackBoxCard: React.FC = React.memo(function BlackBoxCard() {
       startLabel,
       endLabel,
     };
-  }, [db.sessions, db.blockEvents]);
+  }, [db.sessions, db.blockEvents, db.settings.timeFormat]);
 
   return (
     <Card style={{ gap: 10 }}>

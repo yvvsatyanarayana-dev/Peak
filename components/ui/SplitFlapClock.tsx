@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, PanResponder, Platform, StyleSheet, Text, View } from 'react-native';
-import { usePeak } from '@/context/PeakContext';
+import { usePeakTheme } from '@/context/PeakContext';
 
 interface FlapDigitProps {
   char: string;
@@ -8,7 +8,7 @@ interface FlapDigitProps {
 }
 
 const FlapDigit: React.FC<FlapDigitProps> = React.memo(function FlapDigit({ char, compact = false }) {
-  const { theme } = usePeak();
+  const { theme } = usePeakTheme();
   const anim = useRef(new Animated.Value(0)).current;
   const prevRef = useRef(char);
 
@@ -100,7 +100,7 @@ export const SplitFlapClock: React.FC<SplitFlapClockProps> = React.memo(function
   onScrubMinutes,
   onScrubTick,
 }) {
-  const { theme } = usePeak();
+  const { theme } = usePeakTheme();
   const compact = formatted.length > 5;
   const startMinRef = useRef(scrubMinutes);
   const lastEmitRef = useRef(scrubMinutes);

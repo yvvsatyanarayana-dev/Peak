@@ -27,6 +27,7 @@ object PeakOverlayManager {
   private var countdownPill: TextView? = null
   private var countdownRunnable: Runnable? = null
   private var regretCountdownRunnable: Runnable? = null
+  private var blockCountdownRunnable: Runnable? = null
   private var studyPill: LinearLayout? = null
   private var studyPillDotView: View? = null
   private var studyPillLabelView: TextView? = null
@@ -689,7 +690,10 @@ object PeakOverlayManager {
       val blockedRule = PeakRuleEngine.getAppRule(context, pkg)
       val regretEnabled = rules.optBoolean("regretReplayEnabled", true)
       val regretsArr = blockedRule?.optJSONArray("recentRegrets")
-      val usedTodayMin = (blockedRule?.optInt("usedTodaySec", 0) ?: 0) / 60
+      val usedTodayMin = maxOf(
+        (blockedRule?.optInt("usedTodaySec", 0) ?: 0).toLong(),
+        PeakRuleEngine.getLiveUsageTodaySec(context, pkg)
+      ) / 60L
       val launchesToday = maxOf(
         blockedRule?.optInt("launchesToday", 0) ?: 0,
         PeakRuleEngine.getNativeLaunchesToday(context, pkg)
@@ -730,17 +734,38 @@ object PeakOverlayManager {
       }
 
       if (remainingSec > 0) {
-        val m = remainingSec / 60
-        val s = remainingSec % 60
+        val endAtMs = System.currentTimeMillis() + remainingSec * 1000L
+        fun formatCountdown(sec: Long): String {
+          val s = maxOf(0L, sec)
+          val h = s / 3600L
+          val m = (s % 3600L) / 60L
+          val r = s % 60L
+          return if (h > 0L) String.format("%d:%02d:%02d", h, m, r) else String.format("%02d:%02d", m, r)
+        }
         val timerView = TextView(context).apply {
-          text = String.format("%02d:%02d", m, s)
+          text = formatCountdown(remainingSec)
           setTextColor(textPrimary)
-          textSize = 42f
+          textSize = 40f
           typeface = Typeface.DEFAULT_BOLD
           gravity = Gravity.CENTER
           setPadding(0, dp(4), 0, dp(22))
         }
         card.addView(timerView)
+
+        val tickTask = object : Runnable {
+          override fun run() {
+            if (overlayView == null) return
+            val left = (endAtMs - System.currentTimeMillis() + 999L) / 1000L
+            if (left <= 0L) {
+              hideInternal(context)
+              return
+            }
+            timerView.text = formatCountdown(left)
+            handler.postDelayed(this, 1000L)
+          }
+        }
+        blockCountdownRunnable = tickTask
+        handler.postDelayed(tickTask, 1000L)
       }
 
       val backBtn = Button(context).apply {
@@ -970,6 +995,8 @@ object PeakOverlayManager {
   private fun hideInternal(context: Context) {
     regretCountdownRunnable?.let { handler.removeCallbacks(it) }
     regretCountdownRunnable = null
+    blockCountdownRunnable?.let { handler.removeCallbacks(it) }
+    blockCountdownRunnable = null
     val view = overlayView ?: return
     try {
       val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager

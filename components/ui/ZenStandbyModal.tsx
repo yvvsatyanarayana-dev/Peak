@@ -17,7 +17,7 @@ import Svg, { Circle, Line, Path } from 'react-native-svg';
 import { Headphones, Lock, Pause, Play, RotateCw, X } from 'lucide-react-native';
 import { useFocusStats, useNowMs, usePeak, usePeakTimer } from '@/context/PeakContext';
 import { PeakNative } from '@/modules/peak-blocker/src';
-import { formatClock, formatRemainingMs, isTimeWithinWindow } from '@/utils/time';
+import { formatClock, formatClockTime, formatRemainingMs, isTimeWithinWindow } from '@/utils/time';
 
 interface ZenStandbyModalProps {
   visible: boolean;
@@ -128,13 +128,14 @@ export const ZenStandbyModal: React.FC<ZenStandbyModalProps> = React.memo(
       };
     }, [visible]);
 
+    const timeFormat = db.settings.timeFormat === '24h' ? '24h' : '12h';
     const clockInfo = useMemo(() => {
       if (!visible) {
         return {
           hStr: '12',
           mStr: '00',
           hmStr: '12:00',
-          ampm: 'AM',
+          ampm: timeFormat === '24h' ? '24H' : 'AM',
           minutes: 0,
           hours12: 12,
           dateStr: '',
@@ -145,10 +146,11 @@ export const ZenStandbyModal: React.FC<ZenStandbyModalProps> = React.memo(
       const rawH = dt.getHours();
       const minutes = dt.getMinutes();
       const hours12 = rawH % 12 === 0 ? 12 : rawH % 12;
-      const hStr = String(hours12).padStart(2, '0');
+      const displayHour = timeFormat === '24h' ? rawH : hours12;
+      const hStr = String(displayHour).padStart(2, '0');
       const mStr = String(minutes).padStart(2, '0');
-      const hmStr = `${hours12}:${mStr}`;
-      const ampm = rawH >= 12 ? 'PM' : 'AM';
+      const hmStr = `${timeFormat === '24h' ? hStr : hours12}:${mStr}`;
+      const ampm = timeFormat === '24h' ? '24H' : rawH >= 12 ? 'PM' : 'AM';
       const dateStr = dt.toLocaleDateString([], {
         weekday: 'short',
         month: 'short',
@@ -159,7 +161,7 @@ export const ZenStandbyModal: React.FC<ZenStandbyModalProps> = React.memo(
         (b) => b.day === dow && isTimeWithinWindow(b.startTime, b.endTime, dt)
       );
       return { hStr, mStr, hmStr, ampm, minutes, hours12, dateStr, activeBlock };
-    }, [visible, nowMinBucket, db.timetableBlocks]);
+    }, [visible, nowMinBucket, db.timetableBlocks, timeFormat]);
 
     const isQuickBlockActive =
       !!db.settings.quickBlockActive &&
@@ -238,17 +240,9 @@ export const ZenStandbyModal: React.FC<ZenStandbyModalProps> = React.memo(
     const activeOrb = polar(cx, cy, midR, activeAngle);
 
     const endsAtLabel = timer.isRunning
-      ? new Date(nowMs + timer.remainingSec * 1000).toLocaleTimeString([], {
-          hour: 'numeric',
-          minute: '2-digit',
-          hour12: true,
-        })
+      ? formatClockTime(nowMs + timer.remainingSec * 1000, timeFormat)
       : isQuickBlockActive && db.settings.quickBlockUntil
-      ? new Date(db.settings.quickBlockUntil).toLocaleTimeString([], {
-          hour: 'numeric',
-          minute: '2-digit',
-          hour12: true,
-        })
+      ? formatClockTime(db.settings.quickBlockUntil, timeFormat)
       : null;
 
     const sessionTitle = timer.isRunning

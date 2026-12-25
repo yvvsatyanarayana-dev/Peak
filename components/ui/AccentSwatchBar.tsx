@@ -27,6 +27,13 @@ function hslToHex(h: number, s: number, l: number): string {
   return `#${toHex(f(0))}${toHex(f(8))}${toHex(f(4))}`;
 }
 
+function computeAccentHex(h: number, t: ToneMode): string {
+  const clampedH = Math.max(0, Math.min(359, Math.round(h)));
+  const sat = t === 'soft' ? 72 : 90;
+  const light = t === 'deep' ? 42 : t === 'soft' ? 66 : 56;
+  return hslToHex(clampedH, sat, light);
+}
+
 export const AccentSwatchBar: React.FC<AccentSwatchBarProps> = React.memo(function AccentSwatchBar({
   value,
   onChange,
@@ -35,21 +42,35 @@ export const AccentSwatchBar: React.FC<AccentSwatchBarProps> = React.memo(functi
   const [customOpen, setCustomOpen] = useState(value === 'custom');
   const [hue, setHue] = useState(210);
   const [tone, setTone] = useState<ToneMode>('vivid');
+  const [isDragging, setIsDragging] = useState(false);
   const [trackW, setTrackW] = useState(260);
   const trackWRef = useRef(260);
+  const hueRef = useRef(210);
   const toneRef = useRef<ToneMode>('vivid');
+  const updateSettingsRef = useRef(updateSettings);
+  const hapticTapRef = useRef(hapticTap);
   toneRef.current = tone;
+  updateSettingsRef.current = updateSettings;
+  hapticTapRef.current = hapticTap;
 
-  const customHex = db.settings.customAccentHex || hslToHex(hue, 88, 56);
+  const liveHex = computeAccentHex(hue, tone);
+  const customHex = isDragging ? liveHex : db.settings.customAccentHex || liveHex;
   const isCustomActive = value === 'custom';
 
-  const applyHueAndTone = (nextHue: number, nextTone: ToneMode) => {
+  const commitHueAndTone = (nextHue: number, nextTone: ToneMode) => {
     const clampedH = Math.max(0, Math.min(359, Math.round(nextHue)));
-    const sat = nextTone === 'soft' ? 72 : 90;
-    const light = nextTone === 'deep' ? 42 : nextTone === 'soft' ? 66 : 56;
-    const hex = hslToHex(clampedH, sat, light);
+    hueRef.current = clampedH;
     setHue(clampedH);
-    updateSettings({ accentPreset: 'custom', customAccentHex: hex });
+    updateSettingsRef.current({ accentPreset: 'custom', customAccentHex: computeAccentHex(clampedH, nextTone) });
+  };
+
+  const previewHueFromX = (locationX: number) => {
+    const ratio = Math.max(0, Math.min(1, locationX / Math.max(1, trackWRef.current)));
+    const nextH = Math.max(0, Math.min(359, Math.round(ratio * 359)));
+    if (nextH !== hueRef.current) {
+      hueRef.current = nextH;
+      setHue(nextH);
+    }
   };
 
   const panResponder = useMemo(
@@ -60,16 +81,22 @@ export const AccentSwatchBar: React.FC<AccentSwatchBarProps> = React.memo(functi
         onPanResponderTerminationRequest: () => false,
         onShouldBlockNativeResponder: () => true,
         onPanResponderGrant: (evt) => {
-          hapticTap('light');
-          const ratio = Math.max(0, Math.min(1, evt.nativeEvent.locationX / Math.max(1, trackWRef.current)));
-          applyHueAndTone(ratio * 359, toneRef.current);
+          hapticTapRef.current('light');
+          setIsDragging(true);
+          previewHueFromX(evt.nativeEvent.locationX);
         },
         onPanResponderMove: (evt) => {
-          const ratio = Math.max(0, Math.min(1, evt.nativeEvent.locationX / Math.max(1, trackWRef.current)));
-          applyHueAndTone(ratio * 359, toneRef.current);
+          previewHueFromX(evt.nativeEvent.locationX);
+        },
+        onPanResponderRelease: () => {
+          setIsDragging(false);
+          commitHueAndTone(hueRef.current, toneRef.current);
+        },
+        onPanResponderTerminate: () => {
+          setIsDragging(false);
+          commitHueAndTone(hueRef.current, toneRef.current);
         },
       }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     []
   );
 
@@ -158,7 +185,7 @@ export const AccentSwatchBar: React.FC<AccentSwatchBarProps> = React.memo(functi
             const nextOpen = !customOpen;
             setCustomOpen(nextOpen);
             if (nextOpen && !isCustomActive) {
-              applyHueAndTone(hue, tone);
+              commitHueAndTone(hue, tone);
             }
           }}
           style={[
@@ -224,7 +251,8 @@ export const AccentSwatchBar: React.FC<AccentSwatchBarProps> = React.memo(functi
               style={[
                 styles.thumb,
                 {
-                  left: thumbLeft,
+                  left: 0,
+                  transform: [{ translateX: thumbLeft }],
                   backgroundColor: customHex,
                   borderColor: '#FFFFFF',
                 },
@@ -241,7 +269,7 @@ export const AccentSwatchBar: React.FC<AccentSwatchBarProps> = React.memo(functi
                   onPress={() => {
                     hapticTap('light');
                     setTone(t);
-                    applyHueAndTone(hue, t);
+                    commitHueAndTone(hue, t);
                   }}
                   style={[
                     styles.toneChip,

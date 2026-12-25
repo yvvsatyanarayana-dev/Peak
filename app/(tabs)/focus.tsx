@@ -48,7 +48,7 @@ import { predictOptimalSession } from '@/utils/flowIntelligence';
 import { FOCUS_SOUND_OPTIONS, soundEngine } from '@/services/soundEngine';
 import { getDensityTokens, Radius, Spacing } from '@/constants/theme';
 import { PeakNative } from '@/modules/peak-blocker/src';
-import { doTimeRangesOverlap, formatClock, todayKey } from '@/utils/time';
+import { doTimeRangesOverlap, formatClock, formatClockTime, todayKey } from '@/utils/time';
 
 type FocusSubTab = 'timer' | 'tasks' | 'planner';
 
@@ -315,7 +315,7 @@ export default function FocusTabScreen() {
                     />
                     <Text style={[styles.clockSub, { color: theme.textMuted }]}>
                       {timer.isRunning
-                        ? `${timer.label} · Ends ${new Date(nowMs + timer.remainingSec * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+                        ? `${timer.label} · Ends ${formatClockTime(nowMs + timer.remainingSec * 1000)}`
                         : `${db.settings.earnRatioFocusMin}m → +${db.settings.earnRatioRewardMin}m wallet`}
                     </Text>
                   </ProgressRing>
@@ -954,7 +954,7 @@ export default function FocusTabScreen() {
                 <RotateCcw size={24} color={theme.textMuted} />
                 <Text style={[styles.emptyTitle, { color: theme.text }]}>No tasks yet</Text>
                 <Text style={[styles.emptySub, { color: theme.textSecondary }]}>
-                  Synced live with Study Hub. Attach tasks to focus sessions so completing a task unlocks your apps.
+                  Add a task to track during focus sessions.
                 </Text>
               </Card>
             ) : filteredTasks.length === 0 ? (

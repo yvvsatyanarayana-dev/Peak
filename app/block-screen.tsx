@@ -21,12 +21,9 @@ import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { DotGridBackdrop, IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import { INTENT_REASONS, TYPING_CHALLENGE_PARAGRAPHS } from '@/constants/catalog';
-import { verifyPin } from '@/utils/crypto';
-import { formatClock, formatRemainingMs, getRisingFrictionSeconds, hasMorningGateCleared, isTimeWithinWindow, todayKey } from '@/utils/time';
+import { verifyPinWithGuard } from '@/services/authGuard';
+import { formatClock, formatClockTime, formatRemainingMs, getRisingFrictionSeconds, hasMorningGateCleared, isTimeWithinWindow, todayKey } from '@/utils/time';
 import { Radius, Spacing } from '@/constants/theme';
-
-let persistedPinFailures = 0;
-let persistedPinLockUntil = 0;
 
 const BurnScrollCard = React.memo(function BurnScrollCard({
   hourlyRate,
@@ -173,8 +170,6 @@ export default function BlockInterventionScreen() {
   const [typedText, setTypedText] = useState('');
   const [pinInput, setPinInput] = useState('');
   const [intentionNote, setIntentionNote] = useState('');
-  const [pinFailures, setPinFailures] = useState(persistedPinFailures);
-  const [pinLockUntil, setPinLockUntil] = useState(persistedPinLockUntil);
 
   useEffect(() => {
     if (unlockMode !== 'friction') return;
@@ -348,35 +343,13 @@ export default function BlockInterventionScreen() {
   };
 
   const handleVerifyPin = async () => {
-    const now = Date.now();
-    if (pinLockUntil > now) {
-      const waitSec = Math.ceil((pinLockUntil - now) / 1000);
-      Alert.alert('PIN Locked', `Too many wrong attempts. Try again in ${waitSec}s.`);
-      return;
-    }
-    const ok = await verifyPin(pinInput, db.settings.pinHash);
-    if (!ok) {
-      const nextFails = pinFailures + 1;
-      persistedPinFailures = nextFails;
-      setPinFailures(nextFails);
+    const res = await verifyPinWithGuard(pinInput.trim(), db.settings.pinHash, 'pin');
+    if (!res.ok) {
       setPinInput('');
       hapticTap('error');
-      if (nextFails >= 5) {
-        const lockUntil = Date.now() + 60_000;
-        persistedPinLockUntil = lockUntil;
-        persistedPinFailures = 0;
-        setPinLockUntil(lockUntil);
-        setPinFailures(0);
-        Alert.alert('PIN Locked (60s)', '5 wrong attempts detected. Please wait 60 seconds.');
-      } else {
-        Alert.alert('Wrong Partner PIN', `${5 - nextFails} attempts left before temporary lockout.`);
-      }
+      Alert.alert(res.remainingSec ? 'PIN Locked' : 'Wrong Partner PIN', res.reason ?? 'Incorrect PIN.');
       return;
     }
-    persistedPinFailures = 0;
-    persistedPinLockUntil = 0;
-    setPinFailures(0);
-    setPinLockUntil(0);
     finishUnlock('pin');
   };
 
@@ -424,7 +397,7 @@ export default function BlockInterventionScreen() {
                 const durM = Math.max(1, Math.round((ev.durationSec || 300) / 60));
                 return (
                   <Text key={ev.id} style={{ fontSize: 11.5, color: theme.textSecondary, marginTop: 4 }}>
-                    • {new Date(ev.timestamp).toLocaleTimeString([], { hour12: true, hour: 'numeric', minute: '2-digit' })} · {durM}m · {ev.reason}
+                    • {formatClockTime(ev.timestamp)} · {durM}m · {ev.reason}
                   </Text>
                 );
               })}

@@ -2,7 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, G, Line, Path } from 'react-native-svg';
 import { Minus, Plus } from 'lucide-react-native';
-import { usePeak } from '@/context/PeakContext';
+import { usePeakTheme } from '@/context/PeakContext';
 
 interface PomodoroConsoleProps {
   focusMin: number;
@@ -63,7 +63,7 @@ export const PomodoroConsole: React.FC<PomodoroConsoleProps> = React.memo(functi
   onChangeBreak,
   onChangeCycles,
 }) {
-  const { theme, hapticTap } = usePeak();
+  const { theme, hapticTap } = usePeakTheme();
   const [activeTab, setActiveTab] = useState<ParamTab>('focus');
   const currentTab: ParamTab = singleTimer ? 'focus' : activeTab;
 

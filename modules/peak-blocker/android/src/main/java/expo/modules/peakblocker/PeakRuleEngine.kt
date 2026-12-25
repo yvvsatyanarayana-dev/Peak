@@ -1,10 +1,13 @@
 package expo.modules.peakblocker
 
 import android.app.AppOpsManager
+import android.app.NotificationManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
+import android.os.PowerManager
 import android.os.Process
 import org.json.JSONArray
 import org.json.JSONObject
@@ -73,6 +76,7 @@ object PeakRuleEngine {
   private val pendingScrollCounter = AtomicInteger(0)
   @Volatile private var lastAntiHopBlockMs: Long = 0L
   @Volatile private var lastAntiHopPkg: String = ""
+  @Volatile private var lastWidgetRefreshMs: Long = 0L
 
   fun recordAntiHopTrigger(pkg: String) {
     lastAntiHopBlockMs = System.currentTimeMillis()
@@ -236,11 +240,23 @@ object PeakRuleEngine {
               totalsMs[pkg] = (totalsMs[pkg] ?: 0L) + (ts - start)
             }
           }
+          UsageEvents.Event.SCREEN_NON_INTERACTIVE,
+          UsageEvents.Event.DEVICE_SHUTDOWN -> {
+            for ((activePkg, start) in activeStart) {
+              if (ts > start) {
+                totalsMs[activePkg] = (totalsMs[activePkg] ?: 0L) + (ts - start)
+              }
+            }
+            activeStart.clear()
+          }
         }
       }
-      for ((pkg, start) in activeStart) {
-        if (now > start) {
-          totalsMs[pkg] = (totalsMs[pkg] ?: 0L) + (now - start)
+      val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+      if (pm?.isInteractive != false) {
+        for ((pkg, start) in activeStart) {
+          if (now > start) {
+            totalsMs[pkg] = (totalsMs[pkg] ?: 0L) + (now - start)
+          }
         }
       }
       totalsMs
@@ -282,6 +298,8 @@ object PeakRuleEngine {
           }
           lastResumeAt[pkg] = ev.timeStamp
           lastFgPkg = pkg
+        } else if (ev.eventType == UsageEvents.Event.SCREEN_NON_INTERACTIVE) {
+          lastFgPkg = ""
         }
       }
       counts
@@ -302,7 +320,7 @@ object PeakRuleEngine {
     return cachedSystemLaunches[pkg.lowercase()] ?: 0
   }
 
-  private fun getLiveUsageTodaySec(context: Context, packageName: String): Long {
+  fun getLiveUsageTodaySec(context: Context, packageName: String): Long {
     val now = System.currentTimeMillis()
     val usageTtlMs = 4_000L
     if (now - cachedUsageAtMs > usageTtlMs) {
@@ -532,7 +550,46 @@ object PeakRuleEngine {
         activeScheduleOrTimetable(rules) != null
     return rules.optBoolean("settingsGuard", false) &&
       shieldArmed &&
-      (packageName == "com.android.settings" || packageName.contains("packageinstaller", ignoreCase = true))
+      (packageName == "com.android.settings" ||
+        packageName == "com.samsung.android.settings" ||
+        packageName.contains("packageinstaller", ignoreCase = true))
+  }
+
+  fun setDndEnabled(context: Context, enabled: Boolean): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false
+    return try {
+      val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+      if (!nm.isNotificationPolicyAccessGranted) return false
+      val p = prefs(context)
+      if (enabled) {
+        if (!p.contains("dnd_prev_filter")) {
+          p.edit().putInt("dnd_prev_filter", nm.currentInterruptionFilter).apply()
+        }
+        nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+      } else if (p.contains("dnd_prev_filter")) {
+        val prev = p.getInt("dnd_prev_filter", NotificationManager.INTERRUPTION_FILTER_ALL)
+        nm.setInterruptionFilter(prev)
+        p.edit().remove("dnd_prev_filter").apply()
+      }
+      true
+    } catch (_: Exception) {
+      false
+    }
+  }
+
+  fun syncAutoDndIfAllowed(context: Context) {
+    val rules = getRulesJson(context)
+    if (!rules.optBoolean("autoDndEnabled", false)) return
+    val now = System.currentTimeMillis()
+    val liveSession = rules.optBoolean("sessionActive", false) && rules.optLong("sessionEndMs", 0L) > now
+    val shouldDnd =
+      isLockdownActiveNow(context) ||
+        isQuickBlockActive(context) ||
+        liveSession ||
+        isNightCurfewActiveNow(context) ||
+        getChargerLockActive(context) ||
+        activeScheduleOrTimetable(rules) != null
+    setDndEnabled(context, shouldDnd)
   }
 
   fun isWindDownActiveNow(context: Context): Boolean {
@@ -1028,6 +1085,14 @@ object PeakRuleEngine {
     } else arr
     hasPendingBlockEvents = true
     prefs(context).edit().putString(KEY_EVENTS_QUEUE, capped.toString()).apply()
+    val nowMs = System.currentTimeMillis()
+    if (nowMs - lastWidgetRefreshMs >= 15_000L) {
+      lastWidgetRefreshMs = nowMs
+      try {
+        PeakWidgetProvider.refreshAll(context)
+      } catch (_: Exception) {
+      }
+    }
   }
 
   fun drainBlockEvents(context: Context): String {

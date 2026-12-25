@@ -1,9 +1,9 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Minus, Plus } from 'lucide-react-native';
-import { usePeak } from '@/context/PeakContext';
+import { usePeakTheme } from '@/context/PeakContext';
 import { BentoCell, BentoHousing } from '@/components/ui/Card';
-import { parseHHMM } from '@/utils/time';
+import { format12h as formatTimePref, parseHHMM } from '@/utils/time';
 
 interface StepperCellProps {
   label: string;
@@ -24,7 +24,7 @@ export const BentoStepperCell: React.FC<StepperCellProps> = React.memo(function 
   step,
   onChange,
 }) {
-  const { theme, hapticTap } = usePeak();
+  const { theme, hapticTap } = usePeakTheme();
 
   const adjust = (delta: number) => {
     const next = Math.max(min, Math.min(max, value + delta));
@@ -77,9 +77,7 @@ function format12h(hhmm: string, fallbackMin: number): string {
   const total = parseHHMMToMin(hhmm, fallbackMin);
   const h = Math.floor(total / 60);
   const m = total % 60;
-  const ampm = h >= 12 ? 'PM' : 'AM';
-  const h12 = h % 12 === 0 ? 12 : h % 12;
-  return `${h12}:${String(m).padStart(2, '0')} ${ampm}`;
+  return formatTimePref(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
 }
 
 interface TimeRangeProps {
@@ -97,7 +95,7 @@ export const BentoTimeRangePicker: React.FC<TimeRangeProps> = React.memo(functio
   onChangeEnd,
   stepMin = 15,
 }) {
-  const { theme, hapticTap } = usePeak();
+  const { theme, hapticTap } = usePeakTheme();
 
   const shiftStart = (delta: number) => {
     hapticTap('light');

@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import { FocusDatabaseSnapshot } from '@/services/database';
-import { todayKey } from '@/utils/time';
+import { formatClockTime, todayKey } from '@/utils/time';
 
 export type ReportPeriod = 'week' | 'month' | 'year';
 
@@ -390,7 +390,7 @@ export async function generateAdvancedStudyReportPdf({
         <td>${escapeHtml(ev.itemName)}</td>
         <td>${escapeHtml(ev.reason)}</td>
         <td>${escapeHtml(
-          new Date(ev.timestamp).toLocaleTimeString([], { hour12: true, hour: 'numeric', minute: '2-digit' })
+          formatClockTime(ev.timestamp, db.settings.timeFormat === '24h' ? '24h' : '12h')
         )}</td>
       </tr>`
     )

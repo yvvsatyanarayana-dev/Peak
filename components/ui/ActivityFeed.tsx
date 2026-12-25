@@ -4,7 +4,7 @@ import { usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { MotionView } from '@/components/ui/MotionView';
 import { IndexLabel, PulseDot } from '@/components/ui/HudPrimitives';
-import { formatMinutesCompact } from '@/utils/time';
+import { formatClockTime, formatMinutesCompact } from '@/utils/time';
 
 interface FeedRow {
   id: string;
@@ -84,11 +84,7 @@ export const ActivityFeed: React.FC<{ limit?: number }> = React.memo(function Ac
               }}
             />
             <Text style={[styles.time, { color: theme.textMuted }]}>
-              {new Date(r.timestamp).toLocaleTimeString([], {
-                hour12: true,
-                hour: 'numeric',
-                minute: '2-digit',
-              })}
+              {formatClockTime(r.timestamp)}
             </Text>
             <View
               style={[

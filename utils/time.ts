@@ -1,4 +1,20 @@
-export function todayKey(date: Date = new Date()): string {
+let _cachedTodayKey = '';
+let _cachedTodayMidnightMs = 0;
+
+export function todayKey(date?: Date): string {
+  if (!date) {
+    const nowMs = Date.now();
+    if (_cachedTodayKey && nowMs < _cachedTodayMidnightMs) {
+      return _cachedTodayKey;
+    }
+    const now = new Date(nowMs);
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    _cachedTodayKey = `${y}-${m}-${d}`;
+    _cachedTodayMidnightMs = new Date(y, now.getMonth(), now.getDate() + 1).getTime();
+    return _cachedTodayKey;
+  }
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
@@ -48,10 +64,37 @@ export function parseHHMM(hhmm: string): number {
   return h * 60 + m;
 }
 
-export function format12h(hhmm: string): string {
+export type TimeFormatPref = '12h' | '24h';
+
+let _timeFormatPref: TimeFormatPref = '12h';
+
+export function setTimeFormatPref(fmt: TimeFormatPref): void {
+  _timeFormatPref = fmt === '24h' ? '24h' : '12h';
+}
+
+export function getTimeFormatPref(): TimeFormatPref {
+  return _timeFormatPref;
+}
+
+export function format12h(hhmm: string, fmt: TimeFormatPref = _timeFormatPref): string {
   const total = parseHHMM(hhmm);
   const h = Math.floor(total / 60) % 24;
   const m = total % 60;
+  if (fmt === '24h') {
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  }
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${String(m).padStart(2, '0')} ${suffix}`;
+}
+
+export function formatClockTime(input: number | Date, fmt: TimeFormatPref = _timeFormatPref): string {
+  const dt = typeof input === 'number' ? new Date(input) : input;
+  const h = dt.getHours();
+  const m = dt.getMinutes();
+  if (fmt === '24h') {
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  }
   const suffix = h >= 12 ? 'PM' : 'AM';
   const h12 = h % 12 === 0 ? 12 : h % 12;
   return `${h12}:${String(m).padStart(2, '0')} ${suffix}`;

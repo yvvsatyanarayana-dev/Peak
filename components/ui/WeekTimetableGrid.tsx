@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Clock, Shield } from 'lucide-react-native';
-import { usePeak } from '@/context/PeakContext';
+import { usePeakTheme } from '@/context/PeakContext';
 import type { PlannerBlockCategory, TimetableBlock } from '@/types/models';
 import { parseHHMM } from '@/utils/time';
 
@@ -39,7 +39,7 @@ function formatDurationLabel(mins: number): string {
 
 export const WeekTimetableGrid: React.FC<WeekTimetableGridProps> = React.memo(
   function WeekTimetableGrid({ blocks, selectedDay, todayDay, nowMin, onSelectDay, onSelectBlock }) {
-    const { theme, hapticTap } = usePeak();
+    const { theme, hapticTap } = usePeakTheme();
     const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
     const [filter, setFilter] = useState<GridFilter>('all');
 

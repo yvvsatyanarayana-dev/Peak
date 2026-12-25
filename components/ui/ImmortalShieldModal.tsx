@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppState, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { RefreshCw, ShieldAlert, ShieldCheck, Wrench, X } from 'lucide-react-native';
-import { usePeak } from '@/context/PeakContext';
+import { usePeakTheme } from '@/context/PeakContext';
 import { DotGridBackdrop, IndexLabel, PulseDot, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import { PeakNative, type NativePermissionStatus } from '@/modules/peak-blocker/src';
 
@@ -34,7 +34,7 @@ const SUBSYSTEMS: {
 
 export const ImmortalShieldModal: React.FC<ImmortalShieldModalProps> = React.memo(
   function ImmortalShieldModal({ visible, onClose }) {
-    const { theme, hapticTap } = usePeak();
+    const { theme, hapticTap } = usePeakTheme();
     const [status, setStatus] = useState<NativePermissionStatus>(() =>
       PeakNative.getPermissionStatus()
     );

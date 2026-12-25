@@ -1,11 +1,11 @@
 import React, { useCallback } from 'react';
 import { Tabs } from 'expo-router';
-import { usePeak } from '@/context/PeakContext';
+import { usePeakTheme } from '@/context/PeakContext';
 import { BentoDock } from '@/components/ui/BentoDock';
 import { LiveMiniTimerBar } from '@/components/ui/LiveMiniTimerBar';
 
 export default function TabsLayout() {
-  const { theme } = usePeak();
+  const { theme } = usePeakTheme();
 
   const renderTabBar = useCallback(
     (props: { state: React.ComponentProps<typeof BentoDock>['state'] }) => {

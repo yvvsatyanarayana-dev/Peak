@@ -10,7 +10,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { PenTool, RotateCcw, X } from 'lucide-react-native';
-import { usePeak } from '@/context/PeakContext';
+import { usePeakTheme } from '@/context/PeakContext';
 import { Button } from '@/components/ui/Button';
 import { Radius } from '@/constants/theme';
 
@@ -26,7 +26,7 @@ interface SignaturePadModalProps {
  */
 export const SignaturePadModal: React.FC<SignaturePadModalProps> = React.memo(
   function SignaturePadModal({ visible, onClose, onSave }) {
-    const { theme, hapticTap } = usePeak();
+    const { theme, hapticTap } = usePeakTheme();
     const [pathData, setPathData] = useState('');
     const currentPathRef = useRef('');
 

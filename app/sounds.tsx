@@ -434,7 +434,7 @@ export default function SoundStudioScreen() {
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 16 }}>
           <Headphones size={11} color={theme.textMuted} />
           <Text style={[styles.note, { color: theme.textMuted }]}>
-            PURE LO-FI & RELAXED MUSIC · ZERO HZ TONES · OFFLINE
+            OFFLINE LO-FI & RELAXED MUSIC
           </Text>
         </View>
 

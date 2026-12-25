@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Check, Flame } from 'lucide-react-native';
-import { usePeak } from '@/context/PeakContext';
+import { usePeakTheme } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel } from '@/components/ui/HudPrimitives';
 import { TaskRecord } from '@/types/models';
@@ -22,7 +22,7 @@ interface WeeklyStreakStripProps {
 
 export const WeeklyStreakStrip: React.FC<WeeklyStreakStripProps> = React.memo(
   function WeeklyStreakStrip({ weeklyDays, goalMin, streakDays, tasks }) {
-    const { theme, hapticTap } = usePeak();
+    const { theme, hapticTap } = usePeakTheme();
     const today = todayKey();
     const [selectedDateKey, setSelectedDateKey] = useState<string | null>(today);
 

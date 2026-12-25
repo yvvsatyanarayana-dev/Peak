@@ -56,7 +56,7 @@ export const DistractionGraphCard: React.FC = React.memo(function DistractionGra
 
       {graph.nodes.length === 0 ? (
         <Text style={[styles.empty, { color: theme.textMuted }]}>
-          No distraction events yet. As Peak blocks apps or sites, your real habit loops will appear here 100% offline.
+          No blocked attempts yet.
         </Text>
       ) : (
         <>

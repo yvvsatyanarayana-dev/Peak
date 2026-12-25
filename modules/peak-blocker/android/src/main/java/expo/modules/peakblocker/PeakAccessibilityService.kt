@@ -25,6 +25,7 @@ class PeakAccessibilityService : AccessibilityService() {
   private var lastElapsedRtMs: Long = 0L
   private var lastSilentRedirectAtMs: Long = 0L
   private var lastSilentRedirectPkg: String = ""
+  private var lastDndSyncMs: Long = 0L
   private val limitWatchdogHandler = Handler(Looper.getMainLooper())
   private var limitWatchdogRunnable: Runnable? = null
   private var watchdogTargetPkg: String? = null
@@ -81,16 +82,32 @@ class PeakAccessibilityService : AccessibilityService() {
     "org.mozilla.firefox" to "org.mozilla.firefox:id/mozac_browser_toolbar_url_view",
     "com.brave.browser" to "com.brave.browser:id/url_bar",
     "com.microsoft.emmx" to "com.microsoft.emmx:id/url_bar",
+    "com.microsoft.emmx.canary" to "com.microsoft.emmx.canary:id/url_bar",
     "com.sec.android.app.sbrowser" to "com.sec.android.app.sbrowser:id/location_bar_edit_text",
     "com.opera.browser" to "com.opera.browser:id/url_field",
     "com.duckduckgo.mobile.android" to "com.duckduckgo.mobile.android:id/omnibarTextInput",
     "com.mi.globalbrowser" to "com.mi.globalbrowser:id/url",
-    "com.vivo.browser" to "com.vivo.browser:id/url_bar"
+    "com.vivo.browser" to "com.vivo.browser:id/url_bar",
+    "com.vivaldi.browser" to "com.vivaldi.browser:id/url_bar",
+    "com.kiwibrowser.browser" to "com.kiwibrowser.browser:id/url_bar",
+    "com.yandex.browser" to "com.yandex.browser:id/bro_omnibar_address_title_text"
   )
 
   private val browsers = browserUrlBarMap.keys
 
-  private val reelsKeywords = listOf("reels", "shorts", "clips_viewer", "reel_viewer", "short_video")
+  private val reelsKeywords = listOf(
+    "reels",
+    "shorts",
+    "clips_viewer",
+    "reel_viewer",
+    "short_video",
+    "reel_watch",
+    "shorts_pivot",
+    "shorts_container",
+    "clips_video",
+    "reel_player",
+    "spotlight"
+  )
   private val exploreKeywords = listOf("explore", "search_feed", "discover_feed", "for you")
   private val rabbitHoleKeywords = listOf("shorts", "reels", "prank", "meme", "gameplay", "gaming", "trailer", "gossip", "celebrity", "reaction")
 
@@ -169,6 +186,11 @@ class PeakAccessibilityService : AccessibilityService() {
     if (PeakRuleEngine.isSettingsGuardBlocked(this, pkg)) {
       performGlobalAction(GLOBAL_ACTION_HOME)
       return
+    }
+
+    if (isWindowChange && now - lastDndSyncMs >= 30_000L) {
+      lastDndSyncMs = now
+      PeakRuleEngine.syncAutoDndIfAllowed(this)
     }
 
     // 0b. Clock Guard: detect manual system clock rollback/jumps & lock Date & Time settings while shield active
@@ -490,7 +512,7 @@ class PeakAccessibilityService : AccessibilityService() {
 
     // 2. Website, keyword & Semantic Content Firewall (single targeted view-ID lookup per browser — 89% fewer IPC calls!)
     if (isBrowser || isInAppWebView || (semanticEnabled && isYouTube)) {
-      val urlText = extractBrowserUrl(root, pkg) ?: if (isInAppWebView) event.text?.joinToString(" ") else null
+      val urlText = extractBrowserUrl(root, pkg, isInAppWebView) ?: if (isInAppWebView) event.text?.joinToString(" ") else null
       val pageText = buildString {
         if (!urlText.isNullOrBlank()) append(urlText).append(' ')
         if (semanticEnabled) {
@@ -537,7 +559,7 @@ class PeakAccessibilityService : AccessibilityService() {
     // 3. Precision section blocking (Reels / Shorts / Explore) — throttled on content churn to save CPU/battery
     if ((shouldBlockReels || shouldBlockExplore) && (isWindowChange || now - lastSectionCheckMs >= 900L)) {
       lastSectionCheckMs = now
-      val budget = intArrayOf(60)
+      val budget = intArrayOf(95)
       if (containsSectionNode(root, shouldBlockReels, shouldBlockExplore, 0, budget)) {
         performGlobalAction(GLOBAL_ACTION_BACK)
         val sectionEval = RuleEvaluation(
@@ -553,12 +575,38 @@ class PeakAccessibilityService : AccessibilityService() {
     }
   }
 
-  private fun extractBrowserUrl(root: AccessibilityNodeInfo, pkg: String): String? {
+  private fun extractBrowserUrl(root: AccessibilityNodeInfo, pkg: String, isInAppWebView: Boolean): String? {
     val specificId = browserUrlBarMap[pkg]
     if (specificId != null) {
       val nodes = try { root.findAccessibilityNodeInfosByViewId(specificId) } catch (_: Exception) { null }
       val text = nodes?.firstOrNull()?.text?.toString()
-      return if (text.isNullOrBlank()) null else text
+      if (!text.isNullOrBlank()) return text
+    }
+    if (isInAppWebView) {
+      val customTabNodes = try { root.findAccessibilityNodeInfosByViewId("com.android.chrome:id/url_bar") } catch (_: Exception) { null }
+      val customTabUrl = customTabNodes?.firstOrNull()?.text?.toString()
+      if (!customTabUrl.isNullOrBlank()) return customTabUrl
+      return findUrlInNodes(root, 0, intArrayOf(25))
+    }
+    return null
+  }
+
+  private fun findUrlInNodes(node: AccessibilityNodeInfo?, depth: Int, budget: IntArray): String? {
+    if (node == null || depth > 4 || budget[0] <= 0) return null
+    budget[0] -= 1
+    val viewId = node.viewIdResourceName?.lowercase() ?: ""
+    val cls = node.className?.toString()?.lowercase() ?: ""
+    if (viewId.contains("url") || viewId.contains("address") || cls.contains("edittext")) {
+      val txt = node.text?.toString()?.trim()
+      if (!txt.isNullOrBlank() && (txt.contains(".") || txt.startsWith("http", ignoreCase = true))) {
+        return txt
+      }
+    }
+    for (i in 0 until node.childCount) {
+      if (budget[0] <= 0) return null
+      val child = try { node.getChild(i) } catch (_: Exception) { null }
+      val found = findUrlInNodes(child, depth + 1, budget)
+      if (found != null) return found
     }
     return null
   }
@@ -591,9 +639,9 @@ class PeakAccessibilityService : AccessibilityService() {
     checkReels: Boolean,
     checkExplore: Boolean,
     depth: Int = 0,
-    budget: IntArray = intArrayOf(60)
+    budget: IntArray = intArrayOf(95)
   ): Boolean {
-    if (node == null || depth > 5 || budget[0] <= 0) return false
+    if (node == null || depth > 8 || budget[0] <= 0) return false
     budget[0] -= 1
     val viewId = node.viewIdResourceName?.lowercase() ?: ""
     val desc = node.contentDescription?.toString()?.lowercase() ?: ""

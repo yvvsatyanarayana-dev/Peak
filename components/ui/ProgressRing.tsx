@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Animated, Easing, Platform, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Line } from 'react-native-svg';
-import { usePeak } from '@/context/PeakContext';
+import { usePeakTheme } from '@/context/PeakContext';
 
 interface ProgressRingProps {
   size: number;
@@ -25,7 +25,7 @@ export const ProgressRing: React.FC<ProgressRingProps> = React.memo(function Pro
   breathing = false,
   children,
 }) {
-  const { theme } = usePeak();
+  const { theme } = usePeakTheme();
   const [haloScale] = useState(() => new Animated.Value(1));
   const [haloOpacity] = useState(() => new Animated.Value(0));
 

@@ -56,7 +56,7 @@ import { Radius, Spacing } from '@/constants/theme';
 import { pickTimetableFile } from '@/services/exportService';
 import { computeRoutineAdherence } from '@/utils/timetableAnalytics';
 import { parseTimetableInput, TimetableParseResult } from '@/utils/timetableParser';
-import { addDaysKey, daysUntilDate, doTimeRangesOverlap, isTimeWithinWindow, parseHHMM, todayKey } from '@/utils/time';
+import { addDaysKey, daysUntilDate, doTimeRangesOverlap, format12h, isTimeWithinWindow, parseHHMM, todayKey } from '@/utils/time';
 
 type PlannerTab = 'today' | 'timetable' | 'tasks' | 'research' | 'progress';
 
@@ -71,12 +71,7 @@ const STATUS_LABELS: Record<PlannerTaskStatus, string> = {
 };
 
 function fmt12h(hhmm: string): string {
-  const total = parseHHMM(hhmm);
-  const h = Math.floor(total / 60) % 24;
-  const m = total % 60;
-  const suffix = h >= 12 ? 'PM' : 'AM';
-  const h12 = h % 12 === 0 ? 12 : h % 12;
-  return `${h12}:${String(m).padStart(2, '0')} ${suffix}`;
+  return format12h(hhmm);
 }
 
 function overlaps(a: TimetableBlock, b: TimetableBlock): boolean {

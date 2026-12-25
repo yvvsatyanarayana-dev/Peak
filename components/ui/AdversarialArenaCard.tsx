@@ -99,7 +99,7 @@ export const AdversarialArenaCard: React.FC = React.memo(function AdversarialAre
 
       {/* Peak AI Memory & Reflex Telemetry */}
       <Text style={[styles.memLine, { color: theme.textMuted }]}>
-        SMART TRAINER · {policy.memoryEvents} ROUNDS · {policy.resistCount}W/{policy.succumbCount}L
+        {policy.memoryEvents} ROUNDS · {policy.resistCount}W/{policy.succumbCount}L
         {policy.avgReactionMs > 0 ? ` · ${(policy.avgReactionMs / 1000).toFixed(1)}s AVG` : ''}
       </Text>
 

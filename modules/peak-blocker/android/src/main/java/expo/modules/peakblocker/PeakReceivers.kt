@@ -22,16 +22,21 @@ class PeakBootReceiver : BroadcastReceiver() {
         val rules = PeakRuleEngine.getRulesJson(context)
         if (rules.optBoolean("chargerLockEnabled", false)) {
           PeakRuleEngine.setChargerLockActive(context, true)
+          PeakRuleEngine.syncAutoDndIfAllowed(context)
+          PeakWidgetProvider.refreshAll(context)
         }
       }
       Intent.ACTION_POWER_DISCONNECTED -> {
         PeakRuleEngine.setChargerLockActive(context, false)
+        PeakRuleEngine.syncAutoDndIfAllowed(context)
+        PeakWidgetProvider.refreshAll(context)
       }
       Intent.ACTION_BOOT_COMPLETED -> {
         val rules = PeakRuleEngine.getRulesJson(context)
         if (!rules.optBoolean("rebootResume", true)) {
           PeakRuleEngine.setQuickBlockUntil(context, 0L)
         }
+        PeakRuleEngine.syncAutoDndIfAllowed(context)
         PeakWidgetProvider.refreshAll(context)
       }
     }
@@ -54,14 +59,59 @@ class PeakQuickTileService : TileService() {
   override fun onStartListening() {
     super.onStartListening()
     val tile = qsTile ?: return
-    val active = PeakRuleEngine.isQuickBlockActive(this)
-    val remMin = PeakRuleEngine.getQuickBlockRemainingMin(this)
     val rules = PeakRuleEngine.getRulesJson(this)
+    val now = System.currentTimeMillis()
+    val lockdown = PeakRuleEngine.isLockdownActiveNow(this)
+    val sessionEndMs = rules.optLong("sessionEndMs", 0L)
+    val liveSession = rules.optBoolean("sessionActive", false) && sessionEndMs > now
+    val quickActive = PeakRuleEngine.isQuickBlockActive(this)
+    val curfew = PeakRuleEngine.isNightCurfewActiveNow(this)
+    val morningGate = PeakRuleEngine.isMorningGateActiveNow(this)
     val focusMin = rules.optInt("todayFocusMin", 0)
-    tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-    tile.label = if (active) "Peak · ${remMin}m" else "Peak Focus"
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-      tile.subtitle = if (active) "Shield active · Tap to unlock" else "${focusMin}m today"
+
+    val anyActive = lockdown || liveSession || quickActive || curfew || morningGate
+    tile.state = if (anyActive) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+
+    when {
+      lockdown -> {
+        val lockRemMin = maxOf(1L, (rules.optLong("lockdownUntil", now) - now + 59_999L) / 60_000L)
+        tile.label = "Lockdown · ${lockRemMin}m"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          tile.subtitle = "Strict lock active"
+        }
+      }
+      liveSession -> {
+        val sessRemMin = maxOf(1L, (sessionEndMs - now + 59_999L) / 60_000L)
+        tile.label = "Focus · ${sessRemMin}m"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          tile.subtitle = rules.optString("sessionLabel", "Focus session")
+        }
+      }
+      quickActive -> {
+        val remMin = PeakRuleEngine.getQuickBlockRemainingMin(this)
+        tile.label = "Peak · ${remMin}m"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          tile.subtitle = if (curfew || morningGate) "Strict shield active" else "Shield active · Tap to unlock"
+        }
+      }
+      curfew -> {
+        tile.label = "Bedtime Lock"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          tile.subtitle = "Curfew active"
+        }
+      }
+      morningGate -> {
+        tile.label = "Morning Gate"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          tile.subtitle = "Focus to unlock"
+        }
+      }
+      else -> {
+        tile.label = "Peak Focus"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          tile.subtitle = "${focusMin}m today"
+        }
+      }
     }
     tile.updateTile()
   }
@@ -88,6 +138,7 @@ class PeakQuickTileService : TileService() {
       PeakRuleEngine.setQuickBlockUntil(this, System.currentTimeMillis() + 30L * 60L * 1000L)
     }
     onStartListening()
+    PeakRuleEngine.syncAutoDndIfAllowed(this)
     PeakWidgetProvider.refreshAll(this)
   }
 }
@@ -114,6 +165,7 @@ class PeakWidgetActionReceiver : BroadcastReceiver() {
         } else {
           PeakRuleEngine.setQuickBlockUntil(context, System.currentTimeMillis() + 30L * 60L * 1000L)
         }
+        PeakRuleEngine.syncAutoDndIfAllowed(context)
         PeakWidgetProvider.refreshAll(context)
       }
       PeakWidgetProvider.ACTION_LOCK_DURATION -> {
@@ -125,6 +177,7 @@ class PeakWidgetActionReceiver : BroadcastReceiver() {
             PeakRuleEngine.setQuickBlockUntil(context, until)
           }
         }
+        PeakRuleEngine.syncAutoDndIfAllowed(context)
         PeakWidgetProvider.refreshAll(context)
       }
     }

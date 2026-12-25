@@ -56,7 +56,7 @@ import {
 import { FocusReceiptCard } from '@/components/ui/FocusReceiptCard';
 import { PeakNative } from '@/modules/peak-blocker/src';
 import { getDensityTokens, Spacing } from '@/constants/theme';
-import { dayShortLabel, formatMinutesCompact, todayKey } from '@/utils/time';
+import { dayShortLabel, formatClockTime, formatMinutesCompact, todayKey } from '@/utils/time';
 
 export default function StatsScreen() {
   const nowMs = useNowMs();
@@ -378,161 +378,7 @@ export default function StatsScreen() {
 
         {belowFoldReady && (
           <>
-        {/* Focus Trend Area Chart */}
-        <CollapsibleSection title="7-Day Focus Trend">
-        <Card>
-          <View style={[styles.rowBetween, { marginBottom: 8 }]}>
-            <IndexLabel index="C1" label="TREND AREA" />
-            <Text style={{ fontSize: 10, fontWeight: '700', color: theme.textMuted }}>
-              GOAL {db.settings.dailyGoalMinutes}M
-            </Text>
-          </View>
-          <FocusTrendAreaChart data={stats.weeklyDays} goalMin={db.settings.dailyGoalMinutes} />
-        </Card>
-        </CollapsibleSection>
-
-        {/* Self-Control Ratio Donut */}
-        <CollapsibleSection title="Self-Control Ratio">
-        <Card>
-          <View style={[styles.rowBetween, { marginBottom: 8 }]}>
-            <IndexLabel index="C2" label="BLOCKED VS UNLOCKED" />
-            <Text style={{ fontSize: 10, fontWeight: '700', color: theme.textMuted }}>
-              {stats.totalDeflected} BLOCKED
-            </Text>
-          </View>
-          <DeflectionDonutChart
-            deflected={stats.totalDeflected}
-            unlocked={unlockedEventsCount}
-          />
-        </Card>
-        </CollapsibleSection>
-
-        {/* Weekly Comparison */}
-        <CollapsibleSection title="Weekly Report (Last 7 Days)">
-        <Card>
-          <View style={[styles.rowBetween, { marginBottom: 8 }]}>
-            <IndexLabel index="C3" label="DAILY VOLUME" />
-            <Text style={{ fontSize: 10, fontWeight: '700', color: theme.textMuted }}>
-              LAST 7 DAYS
-            </Text>
-          </View>
-          <WeeklyBarChart data={stats.weeklyDays} goalMin={db.settings.dailyGoalMinutes} />
-        </Card>
-        </CollapsibleSection>
-
-        {/* Project Time Breakdown */}
-        <CollapsibleSection title="Project Time Breakdown">
-        <Card>
-          <View style={[styles.rowBetween, { marginBottom: 8 }]}>
-            <IndexLabel index="C4" label="ALLOCATION" />
-            <Text style={{ fontSize: 10, fontWeight: '700', color: theme.textMuted }}>
-              {db.projects.length} PROJECTS
-            </Text>
-          </View>
-          <ProjectBreakdownChart projects={db.projects} />
-        </Card>
-        </CollapsibleSection>
-
-        {showAllCharts && (
-          <>
-        {/* Task Analytics (Live Synced: Focus Suite + Study Hub) */}
-        <CollapsibleSection title="Task Execution & Analytics">
-        <Card>
-          <View style={[styles.rowBetween, { marginBottom: 10 }]}>
-            <IndexLabel index="C5" label="TASKS · SYNCED" />
-            <Text style={{ fontSize: 10, fontWeight: '700', color: theme.textMuted, fontVariant: ['tabular-nums'] }}>
-              {db.plannerTasks.length} TASKS
-            </Text>
-          </View>
-          <TaskAnalyticsChart tasks={db.plannerTasks} today={todayKey()} />
-        </Card>
-        </CollapsibleSection>
-
-        {/* 365-Day Focus Heat-Map Calendar */}
-        <CollapsibleSection title="Focus Heat-Map (365 Days)">
-        <Card>
-          <View style={[styles.rowBetween, { marginBottom: 10 }]}>
-            <IndexLabel index="C6" label="YEAR GRID" />
-            <Text style={{ fontSize: 10, fontWeight: '700', color: theme.textMuted }}>
-              52 WEEKS · LIVE
-            </Text>
-          </View>
-          <YearHeatmapChart
-            sessions={db.sessions}
-            blockEvents={db.blockEvents}
-            tasks={db.plannerTasks}
-            goalMin={db.settings.dailyGoalMinutes}
-          />
-        </Card>
-        </CollapsibleSection>
-
-        {/* Urge Forecast, Streak Multiplier & Focus Debt Ledger */}
-        <CollapsibleSection title="Distraction Risk & Streak">
-          <UrgeForecastCard />
-        </CollapsibleSection>
-
-        {/* Biggest Time Drains Report */}
-        <CollapsibleSection title="Biggest Time Drains">
-          <TimeThiefCard />
-        </CollapsibleSection>
-
-        {/* 24-Hour Scroll Activity Graph */}
-        <CollapsibleSection title="Scroll Activity (24h)">
-          <SeismographCard />
-        </CollapsibleSection>
-
-        {/* Session Black Box Flight Recorder (#2) */}
-        <CollapsibleSection title="Session Recap">
-          <BlackBoxCard />
-        </CollapsibleSection>
-
-        {/* Ghost Streak Comeback Challenge (#9) */}
-        <CollapsibleSection title="Comeback Challenge">
-          <GhostStreakCard />
-        </CollapsibleSection>
-
-        {/* Cognitive Fatigue Detector (#3) */}
-        <CollapsibleSection title="Brain Fatigue Check">
-        {(() => {
-          const fatigue = computeFatigueReport(db.sessions);
-          const warn = fatigue.level === 'BURNOUT RISK' || fatigue.level === 'TIRED';
-          return (
-            <Card style={{ gap: 8 }}>
-              <View style={styles.rowBetween}>
-                <IndexLabel index="LOAD" label={fatigue.level} />
-                <Text
-                  style={{
-                    fontSize: 13,
-                    fontWeight: '900',
-                    fontVariant: ['tabular-nums'],
-                    color: fatigue.level === 'BURNOUT RISK' ? theme.danger : theme.text,
-                  }}
-                >
-                  {fatigue.score}%
-                </Text>
-              </View>
-              <SegmentedMeter value={fatigue.score / 100} segments={16} height={6} />
-              <Text style={{ fontSize: 11.5, color: warn ? theme.text : theme.textMuted, lineHeight: 16 }}>
-                {fatigue.recommendation}
-              </Text>
-            </Card>
-          );
-        })()}
-        </CollapsibleSection>
-
-        {/* Peak Wrapped 5-Card Story Deck (#9) */}
-        <Button
-          title="Open Peak Wrapped (5-Card Story)"
-          variant="primary"
-          fullWidth
-          style={{ marginTop: 12 }}
-          onPress={() => {
-            hapticTap('medium');
-            setWrappedOpen(true);
-          }}
-        />
-
-        {/* Seamless Ruled Completion Rate & Avg Session Bento Strip */}
+        {/* 1. TODAY & SUMMARY */}
         <BentoHousing style={{ marginTop: 8 }}>
           <View style={{ flexDirection: 'row', gap: 1, alignItems: 'stretch' }}>
             <BentoCell>
@@ -560,77 +406,6 @@ export default function StatsScreen() {
           </View>
         </BentoHousing>
 
-        {/* 24-Hour Peak Distraction Profile */}
-        <SectionHeader title="24-Hour Distraction Curve" />
-        <Card>
-          <HourlyProfileChart matrix={stats.heatmap} />
-          <Text style={[styles.chartFoot, { color: theme.textMuted }]}>
-            {stats.peakTriggerHour !== null
-              ? `Peak distraction hour: ${stats.peakTriggerHour % 12 || 12} ${stats.peakTriggerHour >= 12 ? 'PM' : 'AM'}`
-              : 'Highlights your peak distraction hour automatically'}
-          </Text>
-        </Card>
-
-        {/* Distracted Hours Heatmap */}
-        <SectionHeader title="Distracted Hours Heatmap" />
-        <Card>
-          <DistractionHeatmap matrix={stats.heatmap} maxValue={stats.heatmapMax} />
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 10 }}>
-            <Text style={{ fontSize: 9, fontWeight: '800', letterSpacing: 1, color: theme.textMuted }}>LOW</Text>
-            {(theme.isDark ? ['#171717', '#3F3F46', '#A1A1AA', '#FFFFFF'] : ['#F0F0F2', '#D4D4D8', '#52525B', '#09090B']).map((c) => (
-              <View key={c} style={{ width: 10, height: 10, borderRadius: 2, backgroundColor: c }} />
-            ))}
-            <Text style={{ fontSize: 9, fontWeight: '800', letterSpacing: 1, color: theme.textMuted }}>HIGH</Text>
-          </View>
-          <Text style={[styles.chartFoot, { color: theme.textMuted }]}>
-            {db.blockEvents.length === 0
-              ? 'No blocked attempts yet'
-              : `${db.blockEvents.length} blocked attempt${db.blockEvents.length === 1 ? '' : 's'}`}
-          </Text>
-        </Card>
-
-        {/* Unlock Reasons Breakdown */}
-        {stats.unlockReasons.length > 0 && (
-          <>
-            <SectionHeader title="Top Unlock Reasons" />
-            <Card>
-              {stats.unlockReasons.slice(0, 5).map((r) => (
-                <View key={r.reason} style={styles.reasonRow}>
-                  <Text style={{ color: theme.text, fontSize: 13, fontWeight: '600', flex: 1 }}>
-                    {r.reason}
-                  </Text>
-                  <Badge label={`${r.count}x`} tone="amber" />
-                </View>
-              ))}
-            </Card>
-          </>
-        )}
-
-        {/* Badges */}
-        <SectionHeader title="Badges & Achievements" />
-        <View style={styles.badgeGrid}>
-          {BADGE_DEFINITIONS.map((b) => {
-            const unlocked = checkBadge(b.metric, b.threshold);
-            return (
-              <Card
-                key={b.id}
-                inverted={unlocked}
-                borderColor={unlocked ? theme.primary : theme.border}
-                style={{ width: '48.8%', padding: 14, opacity: unlocked ? 1 : 0.6 }}
-              >
-                <IndexLabel index={unlocked ? 'DONE' : 'LOCK'} label="BADGE" inverted={unlocked} />
-                <Text style={{ color: unlocked ? theme.primaryText : theme.text, fontWeight: '800', fontSize: 14, marginTop: 10 }}>
-                  {b.title}
-                </Text>
-                <Text style={{ color: unlocked ? theme.primaryText : theme.textMuted, opacity: unlocked ? 0.68 : 1, fontSize: 11, marginTop: 2 }}>
-                  {b.description}
-                </Text>
-              </Card>
-            );
-          })}
-        </View>
-
-        {/* Daily Clean Phone Grade (S / A / B / C / F) — Ruled Bento Module */}
         <SectionHeader title="Daily Clean Phone Grade" />
         <Card inverted flush style={{ overflow: 'hidden' }}>
           <View style={{ flexDirection: 'row', alignItems: 'stretch' }}>
@@ -659,8 +434,65 @@ export default function StatsScreen() {
           </View>
         </Card>
 
-        {/* Precision Monochrome Arc Gauge & Cumulative Climb */}
-        <SectionHeader title="Week / Month / Year Analytics" />
+        <SectionHeader title="Top-Used Apps Today" />
+        <Card style={{ gap: 10 }}>
+          {topUsedToday.length === 0 ? (
+            <View style={{ gap: 8 }}>
+              <Text style={{ color: theme.textMuted, fontSize: 12 }}>
+                Enable Usage Access to see your most-used Android apps.
+              </Text>
+              <Button
+                title="Open Usage Access"
+                compact
+                variant="secondary"
+                onPress={() => PeakNative.openPermissionSettings('usageStats')}
+              />
+            </View>
+          ) : (
+            topUsedToday.map((app) => {
+              const alreadyBlocked = db.blockedItems.some((b) => b.identifier === app.packageName);
+              return (
+                <View key={app.packageName} style={styles.rowBetween}>
+                  <View style={{ flex: 1, paddingRight: 8 }}>
+                    <Text style={{ color: theme.text, fontWeight: '700', fontSize: 13 }}>{app.name}</Text>
+                    <Text style={{ color: theme.textMuted, fontSize: 10 }}>{app.minutes} min today</Text>
+                  </View>
+                  {alreadyBlocked ? (
+                    <Text style={{ color: theme.textMuted, fontSize: 10, fontWeight: '800' }}>BLOCKED</Text>
+                  ) : (
+                    <Button
+                      title="+ Block"
+                      compact
+                      onPress={() => {
+                        hapticTap('success');
+                        addBlockedItem({
+                          type: 'app',
+                          name: app.name,
+                          identifier: app.packageName,
+                          dailyLimitMin: 30,
+                        });
+                      }}
+                    />
+                  )}
+                </View>
+              );
+            })
+          )}
+        </Card>
+
+        <Button
+          title="Open Peak Wrapped (5-Card Story)"
+          variant="primary"
+          fullWidth
+          style={{ marginTop: 12 }}
+          onPress={() => {
+            hapticTap('medium');
+            setWrappedOpen(true);
+          }}
+        />
+
+        {/* 2. FOCUS & TIMEFRAME ANALYTICS */}
+        <SectionHeader title="Timeframe Summary" />
         <View
           style={{
             flexDirection: 'row',
@@ -730,6 +562,218 @@ export default function StatsScreen() {
           <MonthlyBarChart monthlyMinutes={periodStats.monthlyTotals} />
         </Card>
 
+        <CollapsibleSection title="7-Day Focus Trend">
+        <Card>
+          <View style={[styles.rowBetween, { marginBottom: 8 }]}>
+            <IndexLabel index="01" label="FOCUS TREND" />
+            <Text style={{ fontSize: 10, fontWeight: '700', color: theme.textMuted }}>
+              GOAL {db.settings.dailyGoalMinutes}M
+            </Text>
+          </View>
+          <FocusTrendAreaChart data={stats.weeklyDays} goalMin={db.settings.dailyGoalMinutes} />
+        </Card>
+        </CollapsibleSection>
+
+        <CollapsibleSection title="Weekly Report (Last 7 Days)">
+        <Card>
+          <View style={[styles.rowBetween, { marginBottom: 8 }]}>
+            <IndexLabel index="02" label="DAILY VOLUME" />
+            <Text style={{ fontSize: 10, fontWeight: '700', color: theme.textMuted }}>
+              LAST 7 DAYS
+            </Text>
+          </View>
+          <WeeklyBarChart data={stats.weeklyDays} goalMin={db.settings.dailyGoalMinutes} />
+        </Card>
+        </CollapsibleSection>
+
+        <CollapsibleSection title="Project Time Breakdown">
+        <Card>
+          <View style={[styles.rowBetween, { marginBottom: 8 }]}>
+            <IndexLabel index="03" label="PROJECTS" />
+            <Text style={{ fontSize: 10, fontWeight: '700', color: theme.textMuted }}>
+              {db.projects.length} PROJECTS
+            </Text>
+          </View>
+          <ProjectBreakdownChart projects={db.projects} />
+        </Card>
+        </CollapsibleSection>
+
+        {/* 3. SELF-CONTROL & DISTRACTION OVERVIEW */}
+        <CollapsibleSection title="Self-Control Ratio">
+        <Card>
+          <View style={[styles.rowBetween, { marginBottom: 8 }]}>
+            <IndexLabel index="04" label="BLOCKED VS UNLOCKED" />
+            <Text style={{ fontSize: 10, fontWeight: '700', color: theme.textMuted }}>
+              {stats.totalDeflected} BLOCKED
+            </Text>
+          </View>
+          <DeflectionDonutChart
+            deflected={stats.totalDeflected}
+            unlocked={unlockedEventsCount}
+          />
+        </Card>
+        </CollapsibleSection>
+
+        {showAllCharts && (
+          <>
+        {/* 4. DEEP FOCUS & YEAR ANALYTICS */}
+        <CollapsibleSection title="Task Progress">
+        <Card>
+          <View style={[styles.rowBetween, { marginBottom: 10 }]}>
+            <IndexLabel index="05" label="TASKS" />
+            <Text style={{ fontSize: 10, fontWeight: '700', color: theme.textMuted, fontVariant: ['tabular-nums'] }}>
+              {db.plannerTasks.length} TASKS
+            </Text>
+          </View>
+          <TaskAnalyticsChart tasks={db.plannerTasks} today={todayKey()} />
+        </Card>
+        </CollapsibleSection>
+
+        <CollapsibleSection title="Focus Heat-Map (365 Days)">
+        <Card>
+          <View style={[styles.rowBetween, { marginBottom: 10 }]}>
+            <IndexLabel index="06" label="YEAR GRID" />
+            <Text style={{ fontSize: 10, fontWeight: '700', color: theme.textMuted }}>
+              52 WEEKS · LIVE
+            </Text>
+          </View>
+          <YearHeatmapChart
+            sessions={db.sessions}
+            blockEvents={db.blockEvents}
+            tasks={db.plannerTasks}
+            goalMin={db.settings.dailyGoalMinutes}
+          />
+        </Card>
+        </CollapsibleSection>
+
+        <SectionHeader title="24-Hour Distraction Curve" />
+        <Card>
+          <HourlyProfileChart matrix={stats.heatmap} />
+          <Text style={[styles.chartFoot, { color: theme.textMuted }]}>
+            {stats.peakTriggerHour !== null
+              ? `Peak distraction hour: ${stats.peakTriggerHour % 12 || 12} ${stats.peakTriggerHour >= 12 ? 'PM' : 'AM'}`
+              : 'Highlights your peak distraction hour automatically'}
+          </Text>
+        </Card>
+
+        <SectionHeader title="Distracted Hours Heatmap" />
+        <Card>
+          <DistractionHeatmap matrix={stats.heatmap} maxValue={stats.heatmapMax} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 10 }}>
+            <Text style={{ fontSize: 9, fontWeight: '800', letterSpacing: 1, color: theme.textMuted }}>LOW</Text>
+            {(theme.isDark ? ['#171717', '#3F3F46', '#A1A1AA', '#FFFFFF'] : ['#F0F0F2', '#D4D4D8', '#52525B', '#09090B']).map((c) => (
+              <View key={c} style={{ width: 10, height: 10, borderRadius: 2, backgroundColor: c }} />
+            ))}
+            <Text style={{ fontSize: 9, fontWeight: '800', letterSpacing: 1, color: theme.textMuted }}>HIGH</Text>
+          </View>
+          <Text style={[styles.chartFoot, { color: theme.textMuted }]}>
+            {db.blockEvents.length === 0
+              ? 'No blocked attempts yet'
+              : `${db.blockEvents.length} blocked attempt${db.blockEvents.length === 1 ? '' : 's'}`}
+          </Text>
+        </Card>
+
+        <CollapsibleSection title="Biggest Time Drains">
+          <TimeThiefCard />
+        </CollapsibleSection>
+
+        <CollapsibleSection title="Scroll Activity (24h)">
+          <SeismographCard />
+        </CollapsibleSection>
+
+        <CollapsibleSection title="Distraction Risk & Streak">
+          <UrgeForecastCard />
+        </CollapsibleSection>
+
+        <SectionHeader title="Distraction Forecast" />
+        <Card style={{ gap: 8 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <IndexLabel index="AI" label="14-DAY OUTLOOK" />
+            <Text
+              style={{
+                fontSize: 11,
+                fontWeight: '900',
+                color: forecast.riskPct >= 65 ? theme.danger : theme.emerald,
+              }}
+            >
+              {forecast.riskPct}% RISK
+            </Text>
+          </View>
+          <Text style={{ fontSize: 12, color: theme.textSecondary, lineHeight: 17 }}>
+            Peak distraction window: <Text style={{ fontWeight: '900', color: theme.text }}>{forecast.dangerHourLabel}</Text> · Top trigger: <Text style={{ fontWeight: '900', color: theme.text }}>{forecast.topTriggerApp}</Text>
+          </Text>
+        </Card>
+
+        {stats.unlockReasons.length > 0 && (
+          <>
+            <SectionHeader title="Top Unlock Reasons" />
+            <Card>
+              {stats.unlockReasons.slice(0, 5).map((r) => (
+                <View key={r.reason} style={styles.reasonRow}>
+                  <Text style={{ color: theme.text, fontSize: 13, fontWeight: '600', flex: 1 }}>
+                    {r.reason}
+                  </Text>
+                  <Badge label={`${r.count}x`} tone="amber" />
+                </View>
+              ))}
+            </Card>
+          </>
+        )}
+
+        <SectionHeader title="Why You Unlocked" />
+        <Card>
+          {recentIntentions.length === 0 ? (
+            <Text style={{ color: theme.textMuted, fontSize: 12 }}>
+              Unlock reasons will appear here.
+            </Text>
+          ) : (
+            recentIntentions.map((ev) => (
+              <View key={ev.id} style={styles.reasonRow}>
+                <View style={{ flex: 1, paddingRight: 8 }}>
+                  <Text style={{ color: theme.text, fontWeight: '700', fontSize: 13 }}>{ev.itemName}</Text>
+                  <Text style={{ color: theme.textSecondary, fontSize: 11, marginTop: 2 }}>{ev.reason}</Text>
+                </View>
+                <Text style={{ color: theme.textMuted, fontSize: 10, fontWeight: '700' }}>
+                  {formatClockTime(ev.timestamp)}
+                </Text>
+              </View>
+            ))
+          )}
+        </Card>
+
+        {/* 5. DISCIPLINE, RECOVERY & ACHIEVEMENTS */}
+        <CollapsibleSection title="Brain Fatigue Check">
+        {(() => {
+          const fatigue = computeFatigueReport(db.sessions);
+          const warn = fatigue.level === 'BURNOUT RISK' || fatigue.level === 'TIRED';
+          return (
+            <Card style={{ gap: 8 }}>
+              <View style={styles.rowBetween}>
+                <IndexLabel index="LOAD" label={fatigue.level} />
+                <Text
+                  style={{
+                    fontSize: 13,
+                    fontWeight: '900',
+                    fontVariant: ['tabular-nums'],
+                    color: fatigue.level === 'BURNOUT RISK' ? theme.danger : theme.text,
+                  }}
+                >
+                  {fatigue.score}%
+                </Text>
+              </View>
+              <SegmentedMeter value={fatigue.score / 100} segments={16} height={6} />
+              <Text style={{ fontSize: 11.5, color: warn ? theme.text : theme.textMuted, lineHeight: 16 }}>
+                {fatigue.recommendation}
+              </Text>
+            </Card>
+          );
+        })()}
+        </CollapsibleSection>
+
+        <CollapsibleSection title="Session Recap">
+          <BlackBoxCard />
+        </CollapsibleSection>
+
         <SectionHeader title="Discipline Gauge & 7-Day Climb" />
         <View style={{ gap: 10 }}>
           <Card>
@@ -744,11 +788,6 @@ export default function StatsScreen() {
           </Card>
         </View>
 
-        {/* On-Device Distraction Graph */}
-        <SectionHeader title="Distraction Graph" />
-        <DistractionGraphCard />
-
-        {/* 5-Axis Discipline Radar & 28-Day Focus Velocity Matrix */}
         <SectionHeader title="Discipline Radar & 28-Day Trend" />
         <View style={{ gap: 10 }}>
           <Card>
@@ -759,7 +798,9 @@ export default function StatsScreen() {
           </Card>
         </View>
 
-        {/* Weekly Brutal Truth Insights (#10) */}
+        <SectionHeader title="Distraction Graph" />
+        <DistractionGraphCard />
+
         <SectionHeader title="Weekly Brutal Truth" />
         <Card flush style={{ overflow: 'hidden' }}>
           {brutalTruths.map((row, idx) => (
@@ -790,7 +831,10 @@ export default function StatsScreen() {
           ))}
         </Card>
 
-        {/* Streak Recovery Quest (#8) */}
+        <CollapsibleSection title="Comeback Challenge">
+          <GhostStreakCard />
+        </CollapsibleSection>
+
         <SectionHeader title="Streak Recovery Quest" />
         <Card style={{ gap: 10 }}>
           {(() => {
@@ -841,76 +885,29 @@ export default function StatsScreen() {
           })()}
         </Card>
 
-        {/* Intention Log Audit */}
-        <SectionHeader title="Why You Unlocked" />
-        <Card>
-          {recentIntentions.length === 0 ? (
-            <Text style={{ color: theme.textMuted, fontSize: 12 }}>
-              Your stated reasons for temporary unlocks will appear here so you can spot patterns.
-            </Text>
-          ) : (
-            recentIntentions.map((ev) => (
-              <View key={ev.id} style={styles.reasonRow}>
-                <View style={{ flex: 1, paddingRight: 8 }}>
-                  <Text style={{ color: theme.text, fontWeight: '700', fontSize: 13 }}>{ev.itemName}</Text>
-                  <Text style={{ color: theme.textSecondary, fontSize: 11, marginTop: 2 }}>{ev.reason}</Text>
-                </View>
-                <Text style={{ color: theme.textMuted, fontSize: 10, fontWeight: '700' }}>
-                  {new Date(ev.timestamp).toLocaleTimeString([], { hour12: true, hour: 'numeric', minute: '2-digit' })}
+        <SectionHeader title="Badges & Achievements" />
+        <View style={styles.badgeGrid}>
+          {BADGE_DEFINITIONS.map((b) => {
+            const unlocked = checkBadge(b.metric, b.threshold);
+            return (
+              <Card
+                key={b.id}
+                inverted={unlocked}
+                borderColor={unlocked ? theme.primary : theme.border}
+                style={{ width: '48.8%', padding: 14, opacity: unlocked ? 1 : 0.6 }}
+              >
+                <IndexLabel index={unlocked ? 'DONE' : 'LOCK'} label="BADGE" inverted={unlocked} />
+                <Text style={{ color: unlocked ? theme.primaryText : theme.text, fontWeight: '800', fontSize: 14, marginTop: 10 }}>
+                  {b.title}
                 </Text>
-              </View>
-            ))
-          )}
-        </Card>
+                <Text style={{ color: unlocked ? theme.primaryText : theme.textMuted, opacity: unlocked ? 0.68 : 1, fontSize: 11, marginTop: 2 }}>
+                  {b.description}
+                </Text>
+              </Card>
+            );
+          })}
+        </View>
 
-        {/* Top-Used Apps Leaderboard (Real Android UsageStatsManager) */}
-        <SectionHeader title="Top-Used Apps Today" />
-        <Card style={{ gap: 10 }}>
-          {topUsedToday.length === 0 ? (
-            <View style={{ gap: 8 }}>
-              <Text style={{ color: theme.textMuted, fontSize: 12 }}>
-                Enable Usage Access to see your real most-used Android apps with 1-tap blocking.
-              </Text>
-              <Button
-                title="Open Usage Access"
-                compact
-                variant="secondary"
-                onPress={() => PeakNative.openPermissionSettings('usageStats')}
-              />
-            </View>
-          ) : (
-            topUsedToday.map((app) => {
-              const alreadyBlocked = db.blockedItems.some((b) => b.identifier === app.packageName);
-              return (
-                <View key={app.packageName} style={styles.rowBetween}>
-                  <View style={{ flex: 1, paddingRight: 8 }}>
-                    <Text style={{ color: theme.text, fontWeight: '700', fontSize: 13 }}>{app.name}</Text>
-                    <Text style={{ color: theme.textMuted, fontSize: 10 }}>{app.minutes} min today</Text>
-                  </View>
-                  {alreadyBlocked ? (
-                    <Text style={{ color: theme.textMuted, fontSize: 10, fontWeight: '800' }}>BLOCKED</Text>
-                  ) : (
-                    <Button
-                      title="+ Block"
-                      compact
-                      onPress={() => {
-                        hapticTap('success');
-                        addBlockedItem({
-                          type: 'app',
-                          name: app.name,
-                          identifier: app.packageName,
-                          dailyLimitMin: 30,
-                        });
-                      }}
-                    />
-                  )}
-                </View>
-              );
-            })
-          )}
-        </Card>
-
-        {/* Shareable Focus Receipt Poster */}
         <SectionHeader title="Focus Receipt" />
         <FocusReceiptCard
           todayFocusMin={stats.todayFocusMin}
@@ -935,29 +932,7 @@ export default function StatsScreen() {
         <SectionHeader title="Sleep & Focus Journal" />
         <OneiricJournalCard />
 
-        {/* Distraction Forecast Telemetry Card */}
-        <>
-          <SectionHeader title="Distraction Forecast" />
-              <Card style={{ gap: 8 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <IndexLabel index="AI" label="14-DAY OUTLOOK" />
-                  <Text
-                    style={{
-                      fontSize: 11,
-                      fontWeight: '900',
-                      color: forecast.riskPct >= 65 ? theme.danger : theme.emerald,
-                    }}
-                  >
-                    {forecast.riskPct}% RISK
-                  </Text>
-                </View>
-                <Text style={{ fontSize: 12, color: theme.textSecondary, lineHeight: 17 }}>
-                  Peak distraction window: <Text style={{ fontWeight: '900', color: theme.text }}>{forecast.dangerHourLabel}</Text> · Top trigger: <Text style={{ fontWeight: '900', color: theme.text }}>{forecast.topTriggerApp}</Text>
-                </Text>
-              </Card>
-            </>
-
-        {/* Export PDF / CSV inside Recessed Instrument Well */}
+        {/* 6. EXPORT REPORTS */}
         <SectionHeader title="Export Reports" />
         <View
           style={{

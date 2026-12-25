@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Animated, Platform, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { Cpu, RotateCw } from 'lucide-react-native';
-import { usePeak } from '@/context/PeakContext';
+import { usePeakTheme } from '@/context/PeakContext';
 import { DotGridBackdrop, IndexLabel, PulseDot } from '@/components/ui/HudPrimitives';
 
 export interface TelemetryMetricRow {
@@ -27,7 +27,7 @@ export const FlipTelemetryCard: React.FC<FlipTelemetryCardProps> = React.memo(
     footerNote,
     style,
   }) {
-    const { theme, hapticTap } = usePeak();
+    const { theme, hapticTap } = usePeakTheme();
     const [flipped, setFlipped] = useState(false);
     const anim = useRef(new Animated.Value(0)).current;
 

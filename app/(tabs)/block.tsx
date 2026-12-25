@@ -44,7 +44,7 @@ import { ANDROID_APP_CATALOG } from '@/constants/catalog';
 import { PeakNative, InstalledAppInfo } from '@/modules/peak-blocker/src';
 import { APP_CATEGORIES, AppCategoryId, detectAppCategory } from '@/constants/appCategories';
 import { getDensityTokens, Radius, Spacing } from '@/constants/theme';
-import { format12h, formatRemainingMs, hasMorningGateCleared, isTimeWithinWindow, isValidDomainOrKeyword } from '@/utils/time';
+import { format12h, formatClockTime, formatRemainingMs, hasMorningGateCleared, isTimeWithinWindow, isValidDomainOrKeyword } from '@/utils/time';
 import { evaluateUrlAgainstRules, isValidRegexPattern } from '@/utils/urlMatcher';
 
 type BlockTab = 'apps' | 'web' | 'vault';
@@ -700,7 +700,7 @@ export default function BlockScreen() {
             {/* Auto-Block by App Category */}
             <View style={{ marginTop: 10, gap: 6 }}>
               <Text style={{ fontSize: 9.5, fontWeight: '800', letterSpacing: 1, color: theme.textMuted }}>
-                AUTO-BLOCK CATEGORIES (CATCHES NEW INSTALLS)
+                AUTO-BLOCK CATEGORIES
               </Text>
               <View style={{ flexDirection: 'row', gap: 5 }}>
                 {APP_CATEGORIES.map((cat) => {
@@ -731,7 +731,7 @@ export default function BlockScreen() {
             {/* Shared Daily App Pool (Combined Limit Across All Blocked Apps) */}
             <Card style={{ marginTop: 10, gap: 10 }}>
               <View style={styles.rowBetween}>
-                <IndexLabel index="POOL" label="SHARED DAILY APP BUDGET" />
+                <IndexLabel index="LIMIT" label="DAILY APP BUDGET" />
                 <Text
                   style={{
                     fontSize: 11,
@@ -931,7 +931,7 @@ export default function BlockScreen() {
 
             {db.settings.nightCurfewEnabled && <NightCurfewCard />}
 
-            <CollapsibleSection title="Configured Apps" actionLabel="+ Add App" onAction={() => setAddModalOpen(true)}>
+            <CollapsibleSection title="Your Apps" actionLabel="+ Add App" onAction={() => setAddModalOpen(true)}>
 
             {hasAnyApp && (
               <View
@@ -1025,7 +1025,7 @@ export default function BlockScreen() {
                 <Smartphone size={28} color={theme.textMuted} />
                 <Text style={[styles.emptyTitle, { color: theme.text }]}>No apps added yet</Text>
                 <Text style={[styles.emptySub, { color: theme.textSecondary }]}>
-                  Add distracting apps to set daily limits, Reels/Shorts blocking, launch caps, or always-allowed apps.
+                  Add apps to set daily limits or block them.
                 </Text>
                 <Button title="Add First App" compact onPress={() => setAddModalOpen(true)} />
               </Card>
@@ -1689,7 +1689,7 @@ export default function BlockScreen() {
                   <View style={styles.rowBetween}>
                     <Badge label={n.appName} tone="amber" />
                     <Text style={{ fontSize: 11, color: theme.textMuted }}>
-                      {new Date(n.timestamp).toLocaleTimeString([], { hour12: true, hour: 'numeric', minute: '2-digit' })}
+                      {formatClockTime(n.timestamp)}
                     </Text>
                   </View>
                   <Text style={[styles.appName, { color: theme.text, marginTop: 6 }]}>{n.title || 'Notification'}</Text>

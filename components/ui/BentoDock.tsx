@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Animated, LayoutChangeEvent, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { LayoutChangeEvent, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
@@ -77,7 +78,7 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
   const [arcOpen, setArcOpen] = useState(false);
   const [proofOpen, setProofOpen] = useState(false);
   const [navWidth, setNavWidth] = useState(0);
-  const [pillX] = useState(() => new Animated.Value(0));
+  const pillX = useSharedValue(0);
 
   const routes = state?.routes ?? DEFAULT_ROUTES;
   const activeIndex = state?.index ?? -1;
@@ -86,19 +87,26 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
 
   useEffect(() => {
     if (slotWidth <= 0 || activeIndex < 0) return;
-    Animated.spring(pillX, {
-      toValue: activeIndex * slotWidth,
-      stiffness: 440,
-      damping: 32,
-      mass: 0.55,
-      useNativeDriver: Platform.OS !== 'web',
-    }).start();
+    pillX.set(
+      withSpring(activeIndex * slotWidth, {
+        stiffness: 440,
+        damping: 32,
+        mass: 0.55,
+      })
+    );
   }, [activeIndex, slotWidth, pillX]);
 
-  const handleNavLayout = (e: LayoutChangeEvent) => {
-    const w = e.nativeEvent.layout.width;
-    if (w !== navWidth) setNavWidth(w);
-  };
+  const pillAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: pillX.value }],
+  }));
+
+  const handleNavLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      const w = e.nativeEvent.layout.width;
+      if (w !== navWidth) setNavWidth(w);
+    },
+    [navWidth]
+  );
 
   const pendingVaultCount = useMemo(
     () => db.vaultNotifications.reduce((acc, v) => (v.released ? acc : acc + 1), 0),
@@ -366,8 +374,8 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
                 {
                   width: slotWidth,
                   backgroundColor: theme.primary,
-                  transform: [{ translateX: pillX }],
                 },
+                pillAnimStyle,
               ]}
             />
           )}

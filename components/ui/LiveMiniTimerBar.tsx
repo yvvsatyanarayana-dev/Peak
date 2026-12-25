@@ -48,6 +48,14 @@ const SOUND_LABELS: Record<string, string> = {
 
 export const LiveMiniTimerBar: React.FC<LiveMiniTimerBarProps> = React.memo(
   function LiveMiniTimerBar({ visible }) {
+    const { isTimerLocked } = usePeak();
+    if (!visible || !isTimerLocked) return null;
+    return <LiveMiniTimerBarContent />;
+  }
+);
+
+const LiveMiniTimerBarContent: React.FC = React.memo(
+  function LiveMiniTimerBarContent() {
     const router = useRouter();
     const insets = useSafeAreaInsets();
     const timer = usePeakTimer();
@@ -84,11 +92,11 @@ export const LiveMiniTimerBar: React.FC<LiveMiniTimerBarProps> = React.memo(
     ).current;
 
     const enabledRulesCount = useMemo(
-      () => db.blockedItems.filter((item) => item.isEnabled).length,
+      () => db.blockedItems.reduce((acc, item) => (item.isEnabled ? acc + 1 : acc), 0),
       [db.blockedItems]
     );
 
-    if (!visible || !timer.isRunning) return null;
+    if (!timer.isRunning) return null;
 
     const dockBottom = Math.max(insets.bottom, Platform.OS === 'ios' ? 14 : 12);
     const bottomPos = dockBottom + 62;

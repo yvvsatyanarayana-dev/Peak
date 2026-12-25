@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { usePeak } from '@/context/PeakContext';
+import { usePeakTheme } from '@/context/PeakContext';
 import { dayShortLabel } from '@/utils/time';
 
 interface MicroSparklineProps {
@@ -12,7 +12,7 @@ interface MicroSparklineProps {
  * Compact 7-day discrete monochrome hardware bar strip for Home Bento.
  */
 export const MicroSparkline: React.FC<MicroSparklineProps> = React.memo(function MicroSparkline({ data, goalMin }) {
-  const { theme } = usePeak();
+  const { theme } = usePeakTheme();
   const maxVal = Math.max(goalMin, ...data.map((d) => d.focusMin), 30);
   const goalPct = Math.min(96, Math.max(12, Math.round((goalMin / maxVal) * 100)));
 

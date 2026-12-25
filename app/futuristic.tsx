@@ -386,7 +386,7 @@ export default function FuturisticLabScreen() {
                 <View style={{ flex: 1 }}>
                   <IndexLabel
                     index="11"
-                    label={stats.dangerHourWarning ? 'DANGER HOUR ACTIVE' : 'DANGER HOUR SHIELD'}
+                    label={stats.dangerHourWarning ? 'HIGH RISK HOUR' : 'PEAK RISK HOUR'}
                     inverted={!!stats.dangerHourWarning}
                   />
                   <Text
@@ -401,7 +401,7 @@ export default function FuturisticLabScreen() {
                       ? `Slip risk around ${stats.dangerHourWarning.hour % 12 || 12} ${stats.dangerHourWarning.hour >= 12 ? 'PM' : 'AM'} (${stats.dangerHourWarning.count}x)`
                       : stats.peakTriggerHour !== null
                       ? `Peak slip hour: ${stats.peakTriggerHour % 12 || 12} ${stats.peakTriggerHour >= 12 ? 'PM' : 'AM'}`
-                      : 'Monitoring history automatically'}
+                      : 'Learning your schedule'}
                   </Text>
                 </View>
                 <ShieldAlert
@@ -412,7 +412,7 @@ export default function FuturisticLabScreen() {
             </Card>
 
             {/* 2×2 Ruled Sensor Guards Housing */}
-            <SectionHeader title="Sensor Guards (On / Off)" />
+            <SectionHeader title="Phone Sensors" />
             <Card flush style={{ marginBottom: 8, flexDirection: 'row', alignItems: 'stretch' }}>
               <View style={{ flex: 1, paddingVertical: 10, paddingHorizontal: 14 }}>
                 <IndexLabel index="01" label="MOTION" />

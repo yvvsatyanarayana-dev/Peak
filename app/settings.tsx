@@ -471,25 +471,60 @@ export default function SettingsScreen() {
               })}
             </View>
           </BentoHousing>
+
+          <View style={[styles.rowBetween, { marginTop: 12, marginBottom: 6 }]}>
+            <Text style={[styles.lbl, { color: theme.textMuted }]}>Clock Format</Text>
+            <Text style={{ fontSize: 9.5, fontWeight: '800', color: theme.accent }}>
+              {(db.settings.timeFormat ?? '12h') === '24h' ? '24-HOUR' : '12-HOUR'}
+            </Text>
+          </View>
+          <View style={styles.themeRow}>
+            {([
+              { id: '12h', label: '12-Hour (AM/PM)' },
+              { id: '24h', label: '24-Hour (00:00)' },
+            ] as const).map((opt) => {
+              const active = (db.settings.timeFormat ?? '12h') === opt.id;
+              return (
+                <Pressable
+                  key={opt.id}
+                  onPress={() => {
+                    hapticTap('light');
+                    updateSettings({ timeFormat: opt.id });
+                  }}
+                  style={[
+                    styles.themeChip,
+                    {
+                      backgroundColor: active ? theme.primary : theme.surfaceAlt,
+                      borderColor: active ? theme.primary : theme.border,
+                    },
+                  ]}
+                >
+                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: active ? theme.primaryText : theme.textSecondary }}>
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
         </Card>
         <Card style={{ marginTop: 8 }}>
           <ToggleRow
             title="Haptic Feedback"
-            subtitle="Subtle tactile vibration on taps and timers"
+            subtitle="Vibration on taps & timers"
             value={db.settings.hapticsEnabled}
             onToggle={(v) => updateSettings({ hapticsEnabled: v })}
             icon={<Smartphone size={16} color={theme.accent} />}
           />
           <ToggleRow
             title="UI Sounds"
-            subtitle="Soft chimes when focus sessions finish"
+            subtitle="Chimes on session end"
             value={db.settings.soundsEnabled}
             onToggle={(v) => updateSettings({ soundsEnabled: v })}
             icon={<Volume2 size={16} color={theme.accent} />}
           />
           <ToggleRow
             title="Ask Unlock Reason"
-            subtitle="Prompt why you want to open a blocked app"
+            subtitle="Ask why before unlocking"
             value={db.settings.intentPromptEnabled}
             onToggle={(v) => updateSettings({ intentPromptEnabled: v })}
             icon={<ShieldCheck size={16} color={theme.accent} />}
@@ -984,14 +1019,14 @@ export default function SettingsScreen() {
                 label: string;
                 ok?: boolean;
               }[] = [
-                { key: 'accessibility', label: 'Accessibility (App Blocker)', ok: perms.accessibility },
-                { key: 'usageStats', label: 'Usage Access (Daily Limits)', ok: perms.usageStats },
-                { key: 'overlay', label: 'Display Over Apps (Block Screen)', ok: perms.overlay },
-                { key: 'notificationListener', label: 'Notification Access (Vault)', ok: perms.notificationListener },
-                { key: 'battery', label: 'Battery Unrestricted (Keep Alive)', ok: perms.batteryUnrestricted },
-                { key: 'dnd', label: 'Do Not Disturb Access (Auto-Silence)', ok: perms.dndAccess },
-                { key: 'deviceAdmin', label: 'Device Admin (Uninstall Guard)', ok: perms.deviceAdmin },
-                { key: 'appInfo', label: 'App Info (Samsung Restricted Settings)' },
+                { key: 'accessibility', label: 'Accessibility · App Blocker', ok: perms.accessibility },
+                { key: 'usageStats', label: 'Usage Access · Daily Limits', ok: perms.usageStats },
+                { key: 'overlay', label: 'Display Over Apps · Block Screen', ok: perms.overlay },
+                { key: 'notificationListener', label: 'Notifications · Quiet Vault', ok: perms.notificationListener },
+                { key: 'battery', label: 'Battery · Keep Alive', ok: perms.batteryUnrestricted },
+                { key: 'dnd', label: 'Do Not Disturb · Auto-Silence', ok: perms.dndAccess },
+                { key: 'deviceAdmin', label: 'Device Admin · Uninstall Guard', ok: perms.deviceAdmin },
+                { key: 'appInfo', label: 'App Info · Restricted Settings' },
               ];
               return rows.map((row) => (
                 <Pressable
@@ -1069,7 +1104,7 @@ export default function SettingsScreen() {
                     opacity: db.settings.autoDndEnabled ? 0.75 : 1,
                   }}
                 >
-                  Silences alerts &amp; restores sound mode when focus ends
+                  Silences alerts during focus
                 </Text>
               </View>
               <Text
@@ -1092,7 +1127,7 @@ export default function SettingsScreen() {
             style={{ marginTop: 10 }}
           />
           <Button
-            title="Open Pro Suite · Locks & Controls"
+            title="Open Pro Suite"
             variant="primary"
             fullWidth
             style={{ marginTop: 8 }}

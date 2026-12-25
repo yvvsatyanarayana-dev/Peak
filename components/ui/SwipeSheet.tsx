@@ -14,7 +14,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { usePeak } from '@/context/PeakContext';
+import { usePeakTheme } from '@/context/PeakContext';
 
 interface SwipeSheetProps {
   onClose: () => void;
@@ -71,7 +71,7 @@ export const SwipeSheet: React.FC<SwipeSheetProps> = React.memo(function SwipeSh
   showHandle = true,
   isScrolledToTopRef,
 }) {
-  const { theme } = usePeak();
+  const { theme } = usePeakTheme();
   const translateY = useSharedValue(0);
   const onCloseRef = useRef(onClose);
   const defaultTopRef = useRef(true);

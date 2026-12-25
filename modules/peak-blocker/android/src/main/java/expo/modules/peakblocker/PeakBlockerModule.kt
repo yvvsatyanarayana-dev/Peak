@@ -41,6 +41,10 @@ class PeakBlockerModule : Module() {
       true
     }
 
+    Function("getQuickBlockUntil") {
+      PeakRuleEngine.getQuickBlockUntil(ctx).toDouble()
+    }
+
     Function("getPermissionStatus") {
       val accessibility = isAccessibilityEnabled()
       val usageStats = hasUsageStatsPermission()
@@ -115,26 +119,7 @@ class PeakBlockerModule : Module() {
     }
 
     Function("setDndEnabled") { enabled: Boolean ->
-      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return@Function false
-      try {
-        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (!nm.isNotificationPolicyAccessGranted) return@Function false
-        val prefs = ctx.getSharedPreferences("peak_engine_prefs", Context.MODE_PRIVATE)
-        if (enabled) {
-          if (!prefs.contains("dnd_prev_filter")) {
-            prefs.edit().putInt("dnd_prev_filter", nm.currentInterruptionFilter).apply()
-          }
-          // PRIORITY keeps alarms and emergency/starred callers ringing safely
-          nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
-        } else {
-          val prev = prefs.getInt("dnd_prev_filter", NotificationManager.INTERRUPTION_FILTER_ALL)
-          nm.setInterruptionFilter(prev)
-          prefs.edit().remove("dnd_prev_filter").apply()
-        }
-        true
-      } catch (_: Exception) {
-        false
-      }
+      PeakRuleEngine.setDndEnabled(ctx, enabled)
     }
 
     Function("isDndActive") {

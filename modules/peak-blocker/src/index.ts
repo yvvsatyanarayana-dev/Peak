@@ -40,6 +40,7 @@ export interface NativeVaultNotification {
 interface PeakBlockerNative {
   syncRules(rulesJson: string): boolean;
   setQuickBlock(untilMs: number): boolean;
+  getQuickBlockUntil(): number;
   setDndEnabled(enabled: boolean): boolean;
   isDndActive(): boolean;
   getForegroundPackage(): string;
@@ -98,6 +99,15 @@ export const PeakNative = {
       return nativeModule.setQuickBlock(untilMs);
     } catch {
       return false;
+    }
+  },
+
+  getQuickBlockUntil(): number {
+    if (!nativeModule) return 0;
+    try {
+      return nativeModule.getQuickBlockUntil();
+    } catch {
+      return 0;
     }
   },
 

@@ -40,7 +40,7 @@ import { BoxBreathingModal } from '@/components/ui/BoxBreathingModal';
 import { computeCleanPhoneGrade, printHtmlOnWeb } from '@/services/pdfReportService';
 import { PeakNative } from '@/modules/peak-blocker/src';
 import { shareTextFile } from '@/services/exportService';
-import { promptBiometricAuth } from '@/services/authGuard';
+import { promptBiometricAuth, verifyPinWithGuard } from '@/services/authGuard';
 import { FocusTemplate } from '@/types/models';
 import { Radius, Spacing } from '@/constants/theme';
 import { formatMinutesCompact, todayKey } from '@/utils/time';
@@ -72,6 +72,42 @@ export default function ProHubScreen() {
   const stats = useFocusStats();
 
   const [tab, setTab] = useState<ProTab>('work');
+  const needsGate =
+    Boolean(db.settings.biometricLockEnabled) ||
+    Boolean(db.settings.parentModeEnabled && db.settings.pinHash);
+  const [proUnlocked, setProUnlocked] = useState(!needsGate);
+  const [proGatePin, setProGatePin] = useState('');
+
+  useEffect(() => {
+    if (!needsGate || proUnlocked) return;
+    if (db.settings.biometricLockEnabled) {
+      promptBiometricAuth('Unlock Peak Pro Suite').then((res) => {
+        if (res.ok) setProUnlocked(true);
+      });
+    }
+  }, [needsGate, proUnlocked, db.settings.biometricLockEnabled]);
+
+  const handleUnlockProBiometric = async () => {
+    const res = await promptBiometricAuth('Unlock Peak Pro Suite');
+    if (res.ok) {
+      hapticTap('success');
+      setProUnlocked(true);
+    } else if (res.reason) {
+      Alert.alert('Biometric Failed', res.reason);
+    }
+  };
+
+  const handleUnlockProPin = async () => {
+    const res = await verifyPinWithGuard(proGatePin.trim(), db.settings.pinHash, 'pin');
+    if (res.ok) {
+      hapticTap('success');
+      setProGatePin('');
+      setProUnlocked(true);
+    } else {
+      hapticTap('error');
+      Alert.alert(res.remainingSec ? 'PIN Locked' : 'Incorrect PIN', res.reason ?? 'Partner PIN did not match.');
+    }
+  };
   const [projName, setProjName] = useState('');
   const [noteText, setNoteText] = useState('');
   const [tplName, setTplName] = useState('');
@@ -300,6 +336,47 @@ export default function ProHubScreen() {
       Alert.alert('Export Error', 'Unable to export timesheet right now.');
     }
   };
+
+  if (needsGate && !proUnlocked) {
+    return (
+      <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg, justifyContent: 'center', padding: 20 }]}>
+        <Card style={{ gap: 12, padding: 20 }}>
+          <IndexLabel index="LOCK" label="PRO SUITE PROTECTED" />
+          <Text style={{ color: theme.text, fontSize: 22, fontWeight: '900' }}>
+            Verify to Continue
+          </Text>
+          <Text style={{ color: theme.textSecondary, fontSize: 13 }}>
+            {db.settings.biometricLockEnabled
+              ? 'Biometric lock is enabled for Pro Suite.'
+              : 'Parent Mode requires your Partner PIN.'}
+          </Text>
+          {db.settings.biometricLockEnabled && (
+            <Button title="Unlock with Fingerprint" fullWidth onPress={handleUnlockProBiometric} />
+          )}
+          {db.settings.pinHash && (
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+              <TextInput
+                value={proGatePin}
+                onChangeText={setProGatePin}
+                placeholder="Enter Partner PIN"
+                placeholderTextColor={theme.textMuted}
+                secureTextEntry
+                keyboardType="number-pad"
+                style={[styles.input, { flex: 1, backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border }]}
+              />
+              <Button title="Unlock" compact onPress={handleUnlockProPin} />
+            </View>
+          )}
+          <Button
+            title="Go Back"
+            variant="secondary"
+            fullWidth
+            onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))}
+          />
+        </Card>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
@@ -1152,7 +1229,7 @@ export default function ProHubScreen() {
               })()}
             </Card>
 
-            <SectionHeader title="Emergency Break Glass & Breathing" />
+            <SectionHeader title="Emergency Unlock & Breathing" />
             <Card style={{ gap: 10 }}>
               {(() => {
                 const waitMin = db.settings.breakGlassWaitMin ?? 10;
@@ -1195,7 +1272,7 @@ export default function ProHubScreen() {
                     </View>
                     {!unlockAt ? (
                       <Button
-                        title={`Request Break Glass (${waitMin}m Wait)`}
+                        title={`Request Emergency Unlock (${waitMin}m Wait)`}
                         variant="secondary"
                         compact
                         fullWidth
@@ -1247,7 +1324,7 @@ export default function ProHubScreen() {
                     )}
                     <View style={{ borderTopWidth: 1, borderTopColor: theme.border, paddingTop: 10 }}>
                       <Button
-                        title="Start 4-4-4-4 Box Breathing Pacer"
+                        title="Start Breathing Exercise"
                         compact
                         fullWidth
                         variant="secondary"
@@ -1268,7 +1345,7 @@ export default function ProHubScreen() {
                 const stage = hr >= night || hr < 5 ? 'NIGHT · STRICT LOCK' : hr >= aft ? 'AFTERNOON · INTENT PROMPT' : 'MORNING · NORMAL';
                 return (
                   <ToggleRow
-                    title="Auto-Escalate Through the Day"
+                    title="Auto-Tighten Rules Daily"
                     subtitle={
                       db.settings.strictnessScheduleEnabled
                         ? `Current: ${stage} (Afternoon ${aft}:00 · Night ${night}:00)`
@@ -1287,10 +1364,10 @@ export default function ProHubScreen() {
             <SectionHeader title="Minimal Launcher Apps" />
             <Card>
               <Text style={{ color: theme.textSecondary, fontSize: 12, lineHeight: 17 }}>
-                Whitelisted essential apps shown in distraction-free mode: {whitelistedCount} configured.
+                {whitelistedCount} allowed apps configured
               </Text>
               <Button
-                title="Manage Whitelisted Apps"
+                title="Manage Allowed Apps"
                 variant="secondary"
                 compact
                 fullWidth
@@ -1483,13 +1560,10 @@ export default function ProHubScreen() {
               </View>
             </Modal>
 
-            <SectionHeader title="Achievement Wallpaper (9:16)" />
+            <SectionHeader title="Shareable Progress Wallpaper" />
             <Card style={{ gap: 10 }}>
-              <Text style={{ color: theme.textSecondary, fontSize: 12, lineHeight: 17 }}>
-                Export a minimalist 9:16 monochrome phone wallpaper / story poster with your live streak, hours reclaimed, Clean Phone Grade, and scannable QR code.
-              </Text>
               <Button
-                title="Export 9:16 Achievement Poster"
+                title="Export Progress Wallpaper"
                 compact
                 fullWidth
                 onPress={async () => {
@@ -1572,7 +1646,7 @@ export default function ProHubScreen() {
               />
             </Card>
 
-            <SectionHeader title="Time Bought Back Goal" />
+            <SectionHeader title="Reclaimed Time Goal" />
             <Card>
               <View style={styles.rowBetween}>
                 <IndexLabel index="GOAL" label="RECLAIMED TIME" />

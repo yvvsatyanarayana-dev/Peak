@@ -140,6 +140,7 @@ export interface SettingsRecord {
   hiddenHomeTiles?: string[];          // UI feature #1: Hidden Bento sections
   homeTileSizes?: Record<string, '1x1' | '2x1'>; // UI feature #5: 1x1 vs 2x1 Bento tile sizes
   cardDensity?: 'compact' | 'standard' | 'spacious'; // UI density switcher
+  timeFormat?: '12h' | '24h'; // Global 12-hour vs 24-hour clock preference
   appSwitchLoopBreakerEnabled?: boolean; // Trigger 30s Pattern-Interrupt on rapid app-switching
   semanticFirewallEnabled?: boolean;     // Allow study-matching YouTube/Web content, block off-topic
   semanticSubjectKeywords?: string[];    // Custom study keywords for Semantic Content Firewall

@@ -2,7 +2,7 @@ import React, { useMemo, useRef } from 'react';
 import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, G, Line, Path } from 'react-native-svg';
 import { Lock, Minus, Plus } from 'lucide-react-native';
-import { usePeak } from '@/context/PeakContext';
+import { usePeakTheme } from '@/context/PeakContext';
 import { Button } from '@/components/ui/Button';
 import { IndexLabel } from '@/components/ui/HudPrimitives';
 
@@ -77,7 +77,7 @@ function formatUnlockAt(mins: number): string {
 
 export const LockdownClockPicker: React.FC<LockdownClockPickerProps> = React.memo(
   function LockdownClockPicker({ minutes, onChangeMinutes, onConfirmLock }) {
-    const { theme, hapticTap } = usePeak();
+    const { theme, hapticTap } = usePeakTheme();
     const lastSnappedRef = useRef(minutes);
 
     const angle = minutesToAngle(minutes);

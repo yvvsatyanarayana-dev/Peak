@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Animated, Easing, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { X } from 'lucide-react-native';
-import { usePeak } from '@/context/PeakContext';
+import { usePeakTheme } from '@/context/PeakContext';
 import { Button } from '@/components/ui/Button';
 
 interface BoxBreathingModalProps {
@@ -21,7 +21,7 @@ const PHASES: { label: string; cue: string; targetScale: number }[] = [
  * Resets dopamine urges in 16 seconds per cycle — 100% offline.
  */
 export const BoxBreathingModal: React.FC<BoxBreathingModalProps> = React.memo(function BoxBreathingModal({ visible, onClose }) {
-  const { theme, hapticTap } = usePeak();
+  const { theme, hapticTap } = usePeakTheme();
   const [phaseIdx, setPhaseIdx] = useState(0);
   const [secLeft, setSecLeft] = useState(4);
   const [cyclesDone, setCyclesDone] = useState(0);

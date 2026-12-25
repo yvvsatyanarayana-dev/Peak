@@ -42,7 +42,7 @@ import { TimeLeftCard } from '@/components/ui/TimeLeftCard';
 import { BentoSwimlaneRibbon } from '@/components/ui/BentoSwimlaneRibbon';
 import { ChameleonEmblem } from '@/components/ui/ChameleonEmblem';
 import { getDensityTokens, Radius, Spacing } from '@/constants/theme';
-import { daysUntilDate, format12h, formatClock, formatMinutesCompact, formatRemainingMs, parseHHMM, todayKey } from '@/utils/time';
+import { daysUntilDate, format12h, formatClock, formatClockTime, formatMinutesCompact, formatRemainingMs, parseHHMM, todayKey } from '@/utils/time';
 
 const DEFAULT_HOME_SECTIONS = [
   'summary',
@@ -113,8 +113,8 @@ export default function HomeScreen() {
   );
   const nowMinBucket = Math.floor(nowMs / 60_000);
   const headerClockLabel = useMemo(
-    () => new Date(nowMinBucket * 60_000).toLocaleTimeString([], { hour12: true, hour: 'numeric', minute: '2-digit' }),
-    [nowMinBucket]
+    () => formatClockTime(nowMinBucket * 60_000, db.settings.timeFormat === '24h' ? '24h' : '12h'),
+    [nowMinBucket, db.settings.timeFormat]
   );
   const activeTimetableInfo = useMemo(() => {
     const now = new Date(nowMinBucket * 60_000);
@@ -1093,7 +1093,7 @@ export default function HomeScreen() {
 
                 <Card style={{ flex: 1, justifyContent: 'space-between', minHeight: 108, width: '100%' }}>
                   <View style={styles.rowBetween}>
-                    <IndexLabel index="06" label="POWER" />
+                    <IndexLabel index="06" label="WILLPOWER" />
                   </View>
                   <Text
                     style={{
@@ -1503,7 +1503,7 @@ export default function HomeScreen() {
             <SwipeSheet onClose={() => setLayoutModalOpen(false)} style={{ maxHeight: '78%' }} isScrolledToTopRef={layoutScrollTopRef}>
             <Card>
               <View style={[styles.rowBetween, { marginBottom: 10 }]}>
-                <IndexLabel index="BENTO" label="HOME LAYOUT STUDIO" />
+                <IndexLabel index="LAYOUT" label="HOME CUSTOMIZER" />
                 <Pressable onPress={() => setLayoutModalOpen(false)} hitSlop={8}>
                   <X size={18} color={theme.textMuted} />
                 </Pressable>

@@ -52,6 +52,8 @@ import {
   isTimeWithinWindow,
   normalizeDomain,
   parseHHMM,
+  setTimeFormatPref,
+  TimeFormatPref,
   todayKey,
 } from '@/utils/time';
 import { PeakNative } from '@/modules/peak-blocker/src';
@@ -310,6 +312,7 @@ interface PeakContextValue {
 export interface PeakThemeContextValue {
   theme: FocusTheme;
   cardDensity: CardDensity | undefined;
+  timeFormat: TimeFormatPref;
   hapticTap: (kind?: 'light' | 'medium' | 'success' | 'warning' | 'error') => void;
 }
 
@@ -498,6 +501,21 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
           tasks: backfilledTasks,
           plannerTasks: backfilledPlannerTasks,
         };
+      }
+      if (PeakNative.isAvailable()) {
+        const nativeQuickUntil = PeakNative.getQuickBlockUntil();
+        const nowHydrate = Date.now();
+        if (nativeQuickUntil > nowHydrate) {
+          patched = {
+            ...patched,
+            settings: { ...patched.settings, quickBlockActive: true, quickBlockUntil: nativeQuickUntil },
+          };
+        } else if (patched.settings.quickBlockActive) {
+          patched = {
+            ...patched,
+            settings: { ...patched.settings, quickBlockActive: false, quickBlockUntil: null },
+          };
+        }
       }
       setActiveNotificationSound(patched.settings.notificationSound ?? 'default');
       // Restore active focus timer & today's timetable auto-start guard across app restarts
@@ -760,7 +778,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
     saveTimerRef.current = setTimeout(() => {
       saveDatabaseSnapshot(db).catch(() => {});
       const nativePayload = buildNativeRulesPayload(db, timerRef.current, systemScheme);
-      lastSyncedDayRef.current = nativePayload.morningGateClearedDate;
+      lastSyncedDayRef.current = todayKey();
       // Skip expensive native bridge IPC + Kotlin rule re-indexing when blocking state is unchanged
       const syncFingerprint = JSON.stringify({
         ...nativePayload,
@@ -2835,6 +2853,22 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }));
           PeakNative.syncRules(buildNativeRulesPayload(dbRef.current, timerRef.current, systemScheme));
         }
+        const nativeQuickUntil = PeakNative.isAvailable() ? PeakNative.getQuickBlockUntil() : null;
+        if (nativeQuickUntil !== null) {
+          const curQActive = !!dbRef.current.settings.quickBlockActive;
+          const curQUntil = dbRef.current.settings.quickBlockUntil ?? 0;
+          const shouldBeActive = nativeQuickUntil > now;
+          if (shouldBeActive !== curQActive || (shouldBeActive && nativeQuickUntil !== curQUntil)) {
+            setDb((prev) => ({
+              ...prev,
+              settings: {
+                ...prev.settings,
+                quickBlockActive: shouldBeActive,
+                quickBlockUntil: shouldBeActive ? nativeQuickUntil : null,
+              },
+            }));
+          }
+        }
         setNowMs(now);
 
         // Fast-forward active focus timer by exact wall-clock elapsed time
@@ -4150,13 +4184,17 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
     ]
   );
 
+  const timeFormat: TimeFormatPref = db.settings.timeFormat === '24h' ? '24h' : '12h';
+  setTimeFormatPref(timeFormat);
+
   const themeValue = useMemo<PeakThemeContextValue>(
     () => ({
       theme,
       cardDensity: db.settings.cardDensity,
+      timeFormat,
       hapticTap,
     }),
-    [theme, db.settings.cardDensity, hapticTap]
+    [theme, db.settings.cardDensity, timeFormat, hapticTap]
   );
 
   return (
