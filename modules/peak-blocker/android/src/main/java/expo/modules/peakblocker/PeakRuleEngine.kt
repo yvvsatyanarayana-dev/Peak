@@ -240,8 +240,7 @@ object PeakRuleEngine {
               totalsMs[pkg] = (totalsMs[pkg] ?: 0L) + (ts - start)
             }
           }
-          UsageEvents.Event.SCREEN_NON_INTERACTIVE,
-          UsageEvents.Event.DEVICE_SHUTDOWN -> {
+          UsageEvents.Event.SCREEN_NON_INTERACTIVE -> {
             for ((activePkg, start) in activeStart) {
               if (ts > start) {
                 totalsMs[activePkg] = (totalsMs[activePkg] ?: 0L) + (ts - start)
