@@ -437,7 +437,7 @@ object PeakRuleEngine {
     PeakWidgetProvider.refreshAll(context)
   }
 
-  private fun getQuickBlockUntil(context: Context): Long {
+  fun getQuickBlockUntil(context: Context): Long {
     val c = cachedQuickBlockUntil
     if (c >= 0L) return c
     val v = prefs(context).getLong(KEY_QUICK_BLOCK_UNTIL, 0L)
