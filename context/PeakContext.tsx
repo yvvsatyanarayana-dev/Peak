@@ -620,8 +620,13 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const nowDt = new Date(nowMs);
       const curDay = nowDt.getDay();
       const nowHHMM = `${String(nowDt.getHours()).padStart(2, '0')}:${String(nowDt.getMinutes()).padStart(2, '0')}`;
+      const todayKeyStr = todayKey(nowDt);
       const activeTimetableBlock = curDb.timetableBlocks.find(
-        (b) => b.autoBlock && b.day === curDay && isTimeWithinWindow(b.startTime, b.endTime, nowDt)
+        (b) =>
+          b.autoBlock &&
+          b.day === curDay &&
+          !b.completedDates?.includes(todayKeyStr) &&
+          isTimeWithinWindow(b.startTime, b.endTime, nowDt)
       );
       const timetableSessionEndMs = (() => {
         if (!activeTimetableBlock) return 0;
@@ -630,7 +635,6 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return nowMs + Math.max(1, remMin) * 60_000;
       })();
       const timerActive = curTimer.isRunning && !curTimer.isPaused && curTimer.phase === 'focus';
-      const todayKeyStr = todayKey(nowDt);
       const todayFocusMinLive = Math.round(
         curDb.sessions
           .filter((s) => todayKey(new Date(s.startTime)) === todayKeyStr)
@@ -757,7 +761,11 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
             endTime: s.endTime,
           })),
         timetableBlocks: curDb.timetableBlocks
-          .filter((b) => b.autoBlock || b.autoPomodoro)
+          .filter(
+            (b) =>
+              (b.autoBlock || b.autoPomodoro) &&
+              !(b.day === curDay && b.completedDates?.includes(todayKeyStr))
+          )
           .map((b) => ({
             title: b.title,
             day: b.day,
@@ -1124,7 +1132,11 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
           (b) => b.day === dow && isTimeWithinWindow(b.startTime, b.endTime, dt)
         );
         const curAutoBlock = dbRef.current.timetableBlocks.find(
-          (b) => b.autoBlock && b.day === dow && isTimeWithinWindow(b.startTime, b.endTime, dt)
+          (b) =>
+            b.autoBlock &&
+            b.day === dow &&
+            !b.completedDates?.includes(todayStr) &&
+            isTimeWithinWindow(b.startTime, b.endTime, dt)
         );
         cachedTtAutoActiveRef.current = !!curAutoBlock;
         const curAnyId = curAnyBlock?.id ?? null;
@@ -1164,6 +1176,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (
           curAnyBlock &&
           curAnyBlock.autoPomodoro &&
+          !curAnyBlock.completedDates?.includes(todayStr) &&
           curAnyId !== lastAutoPomodoroTtIdRef.current &&
           !timerRef.current.isRunning
         ) {

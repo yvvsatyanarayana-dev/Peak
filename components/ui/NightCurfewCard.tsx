@@ -6,7 +6,7 @@ import { useNowMinBucket, usePeak } from '@/context/PeakContext';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { IndexLabel } from '@/components/ui/HudPrimitives';
-import { format12h, isTimeWithinWindow, parseHHMM } from '@/utils/time';
+import { format12h, isTimeWithinWindow, parseHHMM, todayKey } from '@/utils/time';
 
 interface NightCurfewCardProps {
   showToggle?: boolean;
@@ -67,10 +67,17 @@ export const NightCurfewCard: React.FC<NightCurfewCardProps> = React.memo(functi
     setEndMin(parseHHMM(savedEnd));
   }, [savedEnd]);
 
+  const todayStr = todayKey(new Date(nowMs));
+  const isLockedForToday =
+    !!db.settings.nightCurfewEnabled && db.settings.nightCurfewLastSetDate === todayStr;
+
   const activeHandleRef = useRef(activeHandle);
   activeHandleRef.current = activeHandle;
+  const lockedForTodayRef = useRef(isLockedForToday);
+  lockedForTodayRef.current = isLockedForToday;
 
   const updateFromTouch = (x: number, y: number) => {
+    if (lockedForTodayRef.current) return;
     const dx = x - CX;
     const dy = y - CY;
     let deg = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
@@ -114,6 +121,14 @@ export const NightCurfewCard: React.FC<NightCurfewCardProps> = React.memo(functi
   })();
 
   const applyRange = (s: string, e: string) => {
+    if (isLockedForToday) {
+      hapticTap('warning');
+      Alert.alert(
+        'Locked Until Tomorrow',
+        'Bedtime Lock can only be set once per day. You can change it again tomorrow.'
+      );
+      return;
+    }
     if (activeShieldReason) {
       Alert.alert('Rule Protected', `${activeShieldReason}. Bedtime schedule cannot be changed right now.`);
       return;
@@ -122,7 +137,9 @@ export const NightCurfewCard: React.FC<NightCurfewCardProps> = React.memo(functi
       queueDelayedChange({
         description: `Change Bedtime Lock to ${format12h(s)}–${format12h(e)}`,
         actionType: 'update_settings',
-        payloadJson: JSON.stringify({ patch: { nightCurfewStart: s, nightCurfewEnd: e } }),
+        payloadJson: JSON.stringify({
+          patch: { nightCurfewStart: s, nightCurfewEnd: e, nightCurfewLastSetDate: todayStr },
+        }),
         delayHours: 24,
       });
       Alert.alert(
@@ -132,8 +149,16 @@ export const NightCurfewCard: React.FC<NightCurfewCardProps> = React.memo(functi
       return;
     }
     hapticTap('success');
-    updateSettings({ nightCurfewEnabled: true, nightCurfewStart: s, nightCurfewEnd: e });
-    Alert.alert('Bedtime Saved', `Bedtime Lock set to ${format12h(s)} – ${format12h(e)}.`);
+    updateSettings({
+      nightCurfewEnabled: true,
+      nightCurfewStart: s,
+      nightCurfewEnd: e,
+      nightCurfewLastSetDate: todayStr,
+    });
+    Alert.alert(
+      'Bedtime Saved',
+      `Bedtime Lock set to ${format12h(s)} – ${format12h(e)} and locked until tomorrow.`
+    );
   };
 
   const startHHMM = minToHHMM(startMin);
@@ -150,6 +175,14 @@ export const NightCurfewCard: React.FC<NightCurfewCardProps> = React.memo(functi
   const endPt = polar(CX, CY, RING_R, endAngle);
 
   const adjustActive = (deltaMin: number) => {
+    if (isLockedForToday) {
+      hapticTap('warning');
+      Alert.alert(
+        'Locked Until Tomorrow',
+        'Bedtime Lock was already set today. You can adjust it again tomorrow.'
+      );
+      return;
+    }
     hapticTap('light');
     if (activeHandle === 'start') {
       setStartMin((v) => ((v + deltaMin) % 1440 + 1440) % 1440);
@@ -165,7 +198,9 @@ export const NightCurfewCard: React.FC<NightCurfewCardProps> = React.memo(functi
         <View style={{ flex: 1 }}>
           <IndexLabel index={index} label="BEDTIME LOCK" />
           <Text style={{ fontSize: 11, color: theme.textMuted, marginTop: 3 }}>
-            {db.settings.nightCurfewEnabled
+            {isLockedForToday
+              ? `Locked until tomorrow · ${format12h(savedStart)} – ${format12h(savedEnd)}`
+              : db.settings.nightCurfewEnabled
               ? `Active ${format12h(savedStart)} – ${format12h(savedEnd)} daily`
               : `Off · Default ${format12h(savedStart)} – ${format12h(savedEnd)}`}
           </Text>
@@ -173,6 +208,14 @@ export const NightCurfewCard: React.FC<NightCurfewCardProps> = React.memo(functi
         {showToggle && (
           <Pressable
             onPress={() => {
+              if (isLockedForToday) {
+                hapticTap('warning');
+                Alert.alert(
+                  'Locked Until Tomorrow',
+                  'Bedtime Lock was already set today. You can change it again tomorrow.'
+                );
+                return;
+              }
               if (db.settings.nightCurfewEnabled && activeShieldReason) {
                 Alert.alert('Rule Protected', `${activeShieldReason}. Bedtime Lock cannot be turned off until morning.`);
                 return;
@@ -188,7 +231,11 @@ export const NightCurfewCard: React.FC<NightCurfewCardProps> = React.memo(functi
                 return;
               }
               hapticTap('light');
-              updateSettings({ nightCurfewEnabled: !db.settings.nightCurfewEnabled });
+              const nextOn = !db.settings.nightCurfewEnabled;
+              updateSettings({
+                nightCurfewEnabled: nextOn,
+                ...(nextOn ? { nightCurfewLastSetDate: todayStr } : {}),
+              });
             }}
             style={[
               styles.togglePill,
@@ -387,9 +434,10 @@ export const NightCurfewCard: React.FC<NightCurfewCardProps> = React.memo(functi
           <Text style={[styles.stepTxt, { color: theme.text }]}>15m</Text>
         </Pressable>
         <Button
-          title={isDirty ? 'Save Hours' : 'Apply'}
+          title={isLockedForToday ? 'Locked Today' : isDirty ? 'Save Hours' : 'Apply'}
           compact
-          style={{ flex: 1 }}
+          variant={isLockedForToday ? 'secondary' : 'primary'}
+          style={{ flex: 1, opacity: isLockedForToday ? 0.6 : 1 }}
           onPress={() => {
             if (startHHMM === endHHMM) {
               Alert.alert('Invalid Range', 'Bedtime and wake time must be different.');

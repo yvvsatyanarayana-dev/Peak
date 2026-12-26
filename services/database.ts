@@ -171,6 +171,7 @@ export function createDefaultSettings(): SettingsRecord {
     nightCurfewEnabled: false,
     nightCurfewStart: '23:00',
     nightCurfewEnd: '07:00',
+    nightCurfewLastSetDate: null,
     earnedOnlyAccessEnabled: false,
     relapseLockdownEnabled: false,
     regretReplayEnabled: true,

@@ -61,6 +61,8 @@ object PeakRuleEngine {
   @Volatile private var cachedRulesObj: JSONObject = JSONObject()
   @Volatile private var cachedItemsByPkg: Map<String, JSONObject> = emptyMap()
   @Volatile private var cachedWebRules: List<CompiledWebRule> = emptyList()
+  @Volatile private var cachedAutoBlockCategories: Set<String> = emptySet()
+  private val appCategoryCache = java.util.concurrent.ConcurrentHashMap<String, String>()
   @Volatile private var cachedRulesLoaded: Boolean = false
   @Volatile private var hasPendingBlockEvents: Boolean = true
   @Volatile private var hasPendingVaultNotifications: Boolean = true
@@ -188,6 +190,15 @@ object PeakRuleEngine {
         }
       }
     }
+    val cats = HashSet<String>()
+    val catArr = obj.optJSONArray("autoBlockCategories")
+    if (catArr != null) {
+      for (i in 0 until catArr.length()) {
+        val c = catArr.optString(i, "").trim()
+        if (c.isNotEmpty()) cats.add(c)
+      }
+    }
+    cachedAutoBlockCategories = cats
     cachedItemsByPkg = map
     cachedWebRules = web
   }
@@ -962,7 +973,8 @@ object PeakRuleEngine {
         val syncedMirrorSec = if (sameDay) item.optInt("usedTodaySec", 0).toLong() else 0L
         val mirrorSec = maxOf(syncedMirrorSec, getLiveUsageTodaySec(context, packageName))
         val mirrorMin = mirrorSec / 60L
-        val launches = maxOf(item.optInt("launchesToday", 0), getNativeLaunchesToday(context, packageName))
+        val syncedLaunches = if (sameDay) item.optInt("launchesToday", 0) else 0
+        val launches = maxOf(syncedLaunches, getNativeLaunchesToday(context, packageName))
         val mirrorMsg = if (mirrorMin > 0L || launches > 0) {
           "Blocked by your Peak rule · ${launches}× opened · ${mirrorMin}m today"
         } else {
@@ -977,6 +989,26 @@ object PeakRuleEngine {
           0L
         )
       }
+      }
+    }
+
+    if (item == null && cachedAutoBlockCategories.isNotEmpty()) {
+      val detectedCat = detectAppCategory(context, packageName)
+      if (detectedCat != null && cachedAutoBlockCategories.contains(detectedCat)) {
+        val appLabel = try {
+          val pm = context.packageManager
+          pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
+        } catch (_: Exception) {
+          packageName.substringAfterLast('.')
+        }
+        return RuleEvaluation(
+          true,
+          "$detectedCat category auto-blocked",
+          null,
+          appLabel,
+          "app",
+          0L
+        )
       }
     }
 
@@ -1217,7 +1249,9 @@ object PeakRuleEngine {
     }.toString()
   }
 
-  private fun detectAppCategory(pkg: String): String? {
+  private fun detectAppCategory(context: Context, pkg: String): String? {
+    val cached = appCategoryCache[pkg]
+    if (cached != null) return cached.ifEmpty { null }
     val low = pkg.lowercase()
     val map = listOf(
       "Social" to listOf("instagram", "facebook", "katana", "twitter", "reddit", "snapchat", "threads", "pinterest", "tumblr", "linkedin", "discord", "telegram", "bumble", "tinder"),
@@ -1227,8 +1261,29 @@ object PeakRuleEngine {
       "News" to listOf("news", "flipboard", "feedly", "inshorts", "dailyhunt", "nytimes", "bbc", "cnn", "reuters", "theguardian", "timesofindia", "ndtv", "substack", "medium")
     )
     for ((cat, words) in map) {
-      if (words.any { low.contains(it) }) return cat
+      if (words.any { low.contains(it) }) {
+        appCategoryCache[pkg] = cat
+        return cat
+      }
     }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      try {
+        val info = context.packageManager.getApplicationInfo(pkg, 0)
+        val osCat = when (info.category) {
+          android.content.pm.ApplicationInfo.CATEGORY_GAME -> "Games"
+          android.content.pm.ApplicationInfo.CATEGORY_SOCIAL -> "Social"
+          android.content.pm.ApplicationInfo.CATEGORY_VIDEO -> "Video"
+          android.content.pm.ApplicationInfo.CATEGORY_NEWS -> "News"
+          else -> null
+        }
+        if (osCat != null) {
+          appCategoryCache[pkg] = osCat
+          return osCat
+        }
+      } catch (_: Exception) {
+      }
+    }
+    appCategoryCache[pkg] = ""
     return null
   }
 
@@ -1237,7 +1292,7 @@ object PeakRuleEngine {
     val rules = getRulesJson(context)
     val autoAll = rules.optBoolean("newAppAutoBlock", false)
     val catArr = rules.optJSONArray("autoBlockCategories") ?: JSONArray()
-    val detectedCat = detectAppCategory(packageName)
+    val detectedCat = detectAppCategory(context, packageName)
     var categoryMatched = false
     if (detectedCat != null) {
       for (i in 0 until catArr.length()) {

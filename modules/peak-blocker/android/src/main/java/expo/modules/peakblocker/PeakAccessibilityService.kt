@@ -109,7 +109,14 @@ class PeakAccessibilityService : AccessibilityService() {
     "spotlight"
   )
   private val exploreKeywords = listOf("explore", "search_feed", "discover_feed", "for you")
-  private val rabbitHoleKeywords = listOf("shorts", "reels", "prank", "meme", "gameplay", "gaming", "trailer", "gossip", "celebrity", "reaction")
+  private val rabbitHoleKeywords = listOf("prank", "meme", "gameplay", "gaming", "trailer", "gossip", "celebrity", "reaction")
+  private val fullscreenReelsViewerIds = listOf(
+    "clips_viewer_view_pager",
+    "clips_viewpager",
+    "reel_viewer_root",
+    "shorts_reel_recycler_view",
+    "reel_watch_fragment"
+  )
 
   override fun onAccessibilityEvent(event: AccessibilityEvent?) {
     if (event == null) return
@@ -133,7 +140,7 @@ class PeakAccessibilityService : AccessibilityService() {
 
     val prevForegroundPkg = PeakRuleEngine.lastForegroundPkg
     val isInputMethod = pkg.lowercase().let {
-      it.contains("inputmethod") || it.contains("honeyboard") || it.contains("gboard") || it.contains("swiftkey")
+      it.contains("inputmethod") || it.contains("honeyboard") || it.contains("gboard") || it.contains("swiftkey") || it.contains("touchtype")
     }
     if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
         pkg != "com.android.systemui" &&
@@ -174,8 +181,7 @@ class PeakAccessibilityService : AccessibilityService() {
         val userLeftApp =
           cls.contains("recents") ||
             cls.contains("shade") ||
-            cls.contains("quicksettings") ||
-            cls.contains("volume")
+            cls.contains("quicksettings")
         if (userLeftApp && !PeakOverlayManager.isJustShown()) {
           PeakRuleEngine.lastForegroundPkg = ""
           PeakRuleEngine.clearActiveSessionIfDifferent("")
@@ -246,7 +252,7 @@ class PeakAccessibilityService : AccessibilityService() {
           !PeakOverlayManager.isJustShown()) {
         // Don't let an overlaid keyboard event hide the blocker on top of Instagram
         val isKeyboard = pkg.lowercase().let {
-          it.contains("inputmethod") || it.contains("honeyboard") || it.contains("gboard")
+          it.contains("inputmethod") || it.contains("honeyboard") || it.contains("gboard") || it.contains("swiftkey") || it.contains("touchtype")
         }
         if (!isKeyboard) {
           cancelLimitWatchdog()
@@ -422,6 +428,7 @@ class PeakAccessibilityService : AccessibilityService() {
       val allWindows = try { windows } catch (_: Exception) { null }
       if (!allWindows.isNullOrEmpty() && allWindows.size > 1) {
         for (win in allWindows) {
+          if (win.type != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) continue
           val wPkg = try { win.root?.packageName?.toString() } catch (_: Exception) { null } ?: continue
           if (PeakRuleEngine.isSettingsGuardBlocked(this, wPkg)) {
             performGlobalAction(GLOBAL_ACTION_HOME)
@@ -653,7 +660,7 @@ class PeakAccessibilityService : AccessibilityService() {
     val combined = "$viewId $desc"
 
     if (checkReels && node.isSelected && reelsKeywords.any { combined.contains(it) }) return true
-    if (checkReels && reelsKeywords.any { viewId.contains(it) }) return true
+    if (checkReels && fullscreenReelsViewerIds.any { viewId.contains(it) }) return true
     if (checkExplore && node.isSelected && exploreKeywords.any { combined.contains(it) }) return true
 
     for (i in 0 until node.childCount) {

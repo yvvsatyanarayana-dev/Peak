@@ -130,6 +130,7 @@ export interface SettingsRecord {
   nightCurfewEnabled?: boolean;        // Hard blackout window (e.g. 23:00 - 07:00)
   nightCurfewStart?: string;           // HH:MM
   nightCurfewEnd?: string;             // HH:MM
+  nightCurfewLastSetDate?: string | null; // YYYY-MM-DD — once set today, locked until tomorrow
   earnedOnlyAccessEnabled?: boolean;   // Blocked apps locked unless unlocked via Focus Wallet
   relapseLockdownEnabled?: boolean;    // Auto 30m lockdown + wallet penalty on session cancel / emergency unlock
   regretReplayEnabled?: boolean;       // Show last 3 sessions + 5s reflection gate before unlock

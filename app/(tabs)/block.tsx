@@ -44,7 +44,7 @@ import { ANDROID_APP_CATALOG } from '@/constants/catalog';
 import { PeakNative, InstalledAppInfo } from '@/modules/peak-blocker/src';
 import { APP_CATEGORIES, AppCategoryId, detectAppCategory } from '@/constants/appCategories';
 import { getDensityTokens, Radius, Spacing } from '@/constants/theme';
-import { format12h, formatClockTime, formatRemainingMs, hasMorningGateCleared, isTimeWithinWindow, isValidDomainOrKeyword } from '@/utils/time';
+import { format12h, formatClockTime, formatRemainingMs, hasMorningGateCleared, isTimeWithinWindow, isValidDomainOrKeyword, todayKey } from '@/utils/time';
 import { evaluateUrlAgainstRules, isValidRegexPattern } from '@/utils/urlMatcher';
 
 type BlockTab = 'apps' | 'web' | 'vault';
@@ -838,7 +838,22 @@ export default function BlockScreen() {
                     sub: `${format12h(db.settings.nightCurfewStart ?? '23:00')}–${format12h(db.settings.nightCurfewEnd ?? '07:00')} lock`,
                     key: 'nightCurfewEnabled' as const,
                     active: !!db.settings.nightCurfewEnabled,
-                    onToggle: () => updateSettings({ nightCurfewEnabled: !db.settings.nightCurfewEnabled }),
+                    onToggle: () => {
+                      const today = todayKey();
+                      if (db.settings.nightCurfewEnabled && db.settings.nightCurfewLastSetDate === today) {
+                        hapticTap('warning');
+                        Alert.alert(
+                          'Locked Until Tomorrow',
+                          'Bedtime Lock was already set today. You can change it again tomorrow.'
+                        );
+                        return;
+                      }
+                      const nextOn = !db.settings.nightCurfewEnabled;
+                      updateSettings({
+                        nightCurfewEnabled: nextOn,
+                        ...(nextOn ? { nightCurfewLastSetDate: today } : {}),
+                      });
+                    },
                   },
                 ],
                 [
