@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   BackHandler,
@@ -14,10 +14,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
-import { Headphones, Lock, Pause, Play, RotateCw, X } from 'lucide-react-native';
+import { Check, Headphones, Lock, Pause, Play, RotateCw, X } from 'lucide-react-native';
 import { useFocusStats, useNowMs, usePeak, usePeakTimer } from '@/context/PeakContext';
 import { PeakNative } from '@/modules/peak-blocker/src';
-import { formatClock, formatClockTime, formatRemainingMs, isTimeWithinWindow } from '@/utils/time';
+import { formatClock, formatClockTime, formatRemainingMs, isTimeWithinWindow, parseHHMM, todayKey } from '@/utils/time';
 
 interface ZenStandbyModalProps {
   visible: boolean;
@@ -45,6 +45,13 @@ function describeArc(cx: number, cy: number, r: number, startAngle: number, endA
 
 export const ZenStandbyModal: React.FC<ZenStandbyModalProps> = React.memo(
   function ZenStandbyModal({ visible, onClose }) {
+    if (!visible) return null;
+    return <ZenStandbyModalContent visible={visible} onClose={onClose} />;
+  }
+);
+
+const ZenStandbyModalContent: React.FC<ZenStandbyModalProps> = React.memo(
+  function ZenStandbyModalContent({ visible, onClose }) {
     const nowMs = useNowMs();
     const timer = usePeakTimer();
     const {
@@ -53,6 +60,9 @@ export const ZenStandbyModal: React.FC<ZenStandbyModalProps> = React.memo(
       isTimerLocked,
       pauseFocusSession,
       resumeFocusSession,
+      extendFocusSession,
+      toggleTask,
+      toggleTimetableBlockDone,
       soundPreset,
       setSoundPreset,
       hapticTap,
@@ -65,6 +75,8 @@ export const ZenStandbyModal: React.FC<ZenStandbyModalProps> = React.memo(
     const [lockNotice, setLockNotice] = useState(false);
     const [dialFace, setDialFace] = useState<'orbital' | 'flip'>('orbital');
     const [manualLandscape, setManualLandscape] = useState(false);
+    const [dismissedCheckInKey, setDismissedCheckInKey] = useState<string | null>(null);
+    const lastChimedCheckInRef = useRef<string | null>(null);
     const [liveSec, setLiveSec] = useState(() => new Date().getSeconds());
     const [secSnap] = useState(() => new Animated.Value(1));
 
@@ -177,8 +189,57 @@ export const ZenStandbyModal: React.FC<ZenStandbyModalProps> = React.memo(
     const isTimetableTimerLock = timer.isRunning && timerSource === 'timetable';
     const isTimetableBlockLock =
       !!clockInfo.activeBlock &&
+      !clockInfo.activeBlock.completedDates?.includes(todayKey()) &&
       (isQuickBlockActive || !!clockInfo.activeBlock.autoBlock || !!clockInfo.activeBlock.autoPomodoro);
     const isZenLocked = isTaskTimerLock || isTimetableTimerLock || isTimetableBlockLock;
+
+    const checkInTarget = useMemo(() => {
+      if (!visible) return null;
+      if (timer.isRunning && timer.phase === 'focus' && timer.remainingSec > 0 && timer.remainingSec <= 60) {
+        const key = timer.sessionId ?? (timer.taskId ? `task:${timer.taskId}` : `session:${timer.label}`);
+        const kind: 'task' | 'timetable' | 'session' = timer.taskId
+          ? 'task'
+          : timer.timetableEndMs
+          ? 'timetable'
+          : 'session';
+        return {
+          key,
+          title: timer.label,
+          kind,
+          remainingSec: timer.remainingSec,
+        };
+      }
+      if (clockInfo.activeBlock && !clockInfo.activeBlock.completedDates?.includes(todayKey())) {
+        const startMin = parseHHMM(clockInfo.activeBlock.startTime);
+        const endMin = parseHHMM(clockInfo.activeBlock.endTime);
+        const dtNow = new Date(nowMinBucket * 60_000 + liveSec * 1000);
+        const nowSecOfDay = dtNow.getHours() * 3600 + dtNow.getMinutes() * 60 + dtNow.getSeconds();
+        let endSecOfDay = endMin * 60;
+        if (endMin <= startMin && nowSecOfDay >= startMin * 60) {
+          endSecOfDay += 86_400;
+        }
+        const remSec = endSecOfDay - nowSecOfDay;
+        if (remSec > 0 && remSec <= 60) {
+          return {
+            key: `tt:${clockInfo.activeBlock.id}:${clockInfo.activeBlock.endTime}`,
+            title: clockInfo.activeBlock.title,
+            kind: 'timetable' as const,
+            remainingSec: remSec,
+          };
+        }
+      }
+      return null;
+    }, [visible, timer.isRunning, timer.phase, timer.remainingSec, timer.sessionId, timer.taskId, timer.label, timer.timetableEndMs, clockInfo.activeBlock, nowMinBucket, liveSec]);
+
+    const showCheckIn = !!checkInTarget && dismissedCheckInKey !== checkInTarget.key;
+
+    useEffect(() => {
+      if (!showCheckIn || !checkInTarget) return;
+      if (lastChimedCheckInRef.current !== checkInTarget.key) {
+        lastChimedCheckInRef.current = checkInTarget.key;
+        hapticTap('warning');
+      }
+    }, [showCheckIn, checkInTarget, hapticTap]);
 
     useEffect(() => {
       if (!visible || !isZenLocked) return;
@@ -259,8 +320,17 @@ export const ZenStandbyModal: React.FC<ZenStandbyModalProps> = React.memo(
       ? formatRemainingMs(db.settings.quickBlockUntil, nowMs)
       : '';
 
-    const flipLeft = timerClockStr ? timerClockStr.slice(0, 2) : clockInfo.hStr;
-    const flipRight = timerClockStr ? timerClockStr.slice(-2) : clockInfo.mStr;
+    const timerParts = timerClockStr ? timerClockStr.split(':') : [];
+    const hasTimerHours = timerParts.length === 3;
+    const flipLeft =
+      timerParts.length >= 2 ? timerParts[0] : clockInfo.hStr;
+    const flipRight =
+      timerParts.length >= 2 ? timerParts[1] : clockInfo.mStr;
+    const flipMiniSec = hasTimerHours
+      ? timerParts[2]
+      : !timer.isRunning && !isQuickBlockActive
+      ? String(liveSec).padStart(2, '0')
+      : null;
 
     const handleBlockedAttempt = () => {
       hapticTap('warning');
@@ -280,6 +350,63 @@ export const ZenStandbyModal: React.FC<ZenStandbyModalProps> = React.memo(
       setManualLandscape(next);
       PeakNative.setZenOrientation(next ? 'landscape' : 'portrait');
     };
+
+    const handleConfirmComplete = () => {
+      if (!checkInTarget) return;
+      if (timer.taskId) {
+        const linkedTask = db.tasks.find((t) => t.id === timer.taskId);
+        if (linkedTask && !linkedTask.done) {
+          toggleTask(timer.taskId);
+        }
+      }
+      const today = todayKey();
+      if (clockInfo.activeBlock && !clockInfo.activeBlock.completedDates?.includes(today)) {
+        toggleTimetableBlockDone(clockInfo.activeBlock.id, today);
+      }
+      hapticTap('success');
+      setDismissedCheckInKey(checkInTarget.key);
+    };
+
+    const checkInCard = showCheckIn && checkInTarget ? (
+      <View style={[styles.checkInCard, { backgroundColor: theme.surface, borderColor: theme.accent }]}>
+        <Text style={[styles.checkInEyebrow, { color: theme.accent }]}>
+          {checkInTarget.remainingSec}S LEFT · {checkInTarget.title.toUpperCase()}
+        </Text>
+        <Text style={[styles.checkInQ, { color: theme.text }]}>
+          Did you complete this {checkInTarget.kind === 'timetable' ? 'block' : 'task'}?
+        </Text>
+        <View style={styles.checkInActions}>
+          <Pressable
+            onPress={handleConfirmComplete}
+            style={[styles.checkInBtn, { backgroundColor: theme.primary, borderColor: theme.primary }]}
+          >
+            <Check size={12} color={theme.primaryText} />
+            <Text style={[styles.checkInBtnTxt, { color: theme.primaryText }]}>Yes, Done</Text>
+          </Pressable>
+          {timer.isRunning && !timer.timetableEndMs && (
+            <Pressable
+              onPress={() => {
+                hapticTap('light');
+                extendFocusSession(5);
+                setDismissedCheckInKey(checkInTarget.key);
+              }}
+              style={[styles.checkInBtn, { backgroundColor: theme.surfaceAlt, borderColor: theme.borderStrong }]}
+            >
+              <Text style={[styles.checkInBtnTxt, { color: theme.text }]}>+5m</Text>
+            </Pressable>
+          )}
+          <Pressable
+            onPress={() => {
+              hapticTap('light');
+              setDismissedCheckInKey(checkInTarget.key);
+            }}
+            style={[styles.checkInBtn, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}
+          >
+            <Text style={[styles.checkInBtnTxt, { color: theme.textSecondary }]}>Not Yet</Text>
+          </Pressable>
+        </View>
+      </View>
+    ) : null;
 
     const clockElement =
       dialFace === 'orbital' ? (
@@ -430,7 +557,7 @@ export const ZenStandbyModal: React.FC<ZenStandbyModalProps> = React.memo(
               <View style={[styles.flapPin, styles.flapPinR, { backgroundColor: theme.borderStrong }]} />
             </View>
 
-            {!timer.isRunning && !isQuickBlockActive && (
+            {flipMiniSec !== null && (
               <Animated.View
                 style={[
                   styles.flapMiniTile,
@@ -443,7 +570,7 @@ export const ZenStandbyModal: React.FC<ZenStandbyModalProps> = React.memo(
                 ]}
               >
                 <Text style={[styles.flapMiniDigits, { color: theme.accent }]}>
-                  {String(liveSec).padStart(2, '0')}
+                  {flipMiniSec}
                 </Text>
                 <View style={[styles.flapHinge, { backgroundColor: theme.bg }]} />
               </Animated.View>
@@ -594,6 +721,7 @@ export const ZenStandbyModal: React.FC<ZenStandbyModalProps> = React.memo(
                     Locked until {isTaskTimerLock ? 'task' : 'timetable'} finishes
                   </Text>
                 )}
+                {checkInCard}
                 {controlsRow}
               </View>
             </View>
@@ -620,6 +748,7 @@ export const ZenStandbyModal: React.FC<ZenStandbyModalProps> = React.memo(
                     Locked until {isTaskTimerLock ? 'task' : 'timetable'} finishes
                   </Text>
                 )}
+                {checkInCard}
               </View>
               {controlsRow}
             </>
@@ -831,5 +960,44 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.9,
+  },
+  checkInCard: {
+    width: '100%',
+    maxWidth: 320,
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 12,
+    gap: 6,
+    alignItems: 'center',
+  },
+  checkInEyebrow: {
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 1.1,
+    fontVariant: ['tabular-nums'],
+  },
+  checkInQ: {
+    fontSize: 13,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  checkInActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+  },
+  checkInBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 11,
+    height: 32,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  checkInBtnTxt: {
+    fontSize: 10.5,
+    fontWeight: '800',
   },
 });

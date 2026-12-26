@@ -157,6 +157,11 @@ class PeakAccessibilityService : AccessibilityService() {
         PeakOverlayManager.hideTempCountdown(this)
         PeakOverlayManager.hideStudyPill(this)
         PeakOverlayManager.setDimVeil(this, 0f)
+      } else if (
+        PeakOverlayManager.isStudyPillShowing() &&
+        (isScroll || event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED || event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
+      ) {
+        PeakOverlayManager.hideStudyPill(this)
       }
       return
     }

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Modal, Pressable, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Moon, Sun } from 'lucide-react-native';
+import { usePeakTheme } from '@/context/PeakContext';
 
 interface SleepLockModalProps {
   visible: boolean;
@@ -18,11 +19,11 @@ export const SleepLockModal: React.FC<SleepLockModalProps> = React.memo(function
   streakDays,
   onClose,
 }) {
+  const { timeFormat } = usePeakTheme();
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
     if (!visible) return;
-    setNow(new Date());
     const id = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(id);
   }, [visible]);
@@ -30,8 +31,9 @@ export const SleepLockModal: React.FC<SleepLockModalProps> = React.memo(function
   if (!visible) return null;
 
   const rawH = now.getHours();
-  const ampm = rawH >= 12 ? 'PM' : 'AM';
-  const hh = String(rawH % 12 === 0 ? 12 : rawH % 12);
+  const is24h = timeFormat === '24h';
+  const ampm = is24h ? '24H' : rawH >= 12 ? 'PM' : 'AM';
+  const hh = is24h ? String(rawH).padStart(2, '0') : String(rawH % 12 === 0 ? 12 : rawH % 12);
   const mm = String(now.getMinutes()).padStart(2, '0');
   const ss = String(now.getSeconds()).padStart(2, '0');
   const dateStr = now.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }).toUpperCase();

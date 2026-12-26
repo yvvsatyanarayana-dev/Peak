@@ -3,7 +3,7 @@ import { AppState, PanResponder, Platform, Pressable, StyleSheet, Text, View } f
 import Svg, { Circle, Defs, Line, LinearGradient, Path, Polygon, Stop } from 'react-native-svg';
 import { ArrowUp, Compass, Mountain, Sparkles, ZoomIn, ZoomOut } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
-import { useNowMs, usePeak, usePeakTimer, useFocusStats } from '@/context/PeakContext';
+import { useFocusStats, useNowMinBucket, usePeak, usePeakTimer } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel, PulseDot } from '@/components/ui/HudPrimitives';
 import { PeakNative } from '@/modules/peak-blocker/src';
@@ -11,7 +11,8 @@ import { formatClock, isTimeWithinWindow, parseHHMM, todayKey } from '@/utils/ti
 
 export const SpatialMountainCard: React.FC = React.memo(function SpatialMountainCard() {
   const router = useRouter();
-  const nowMs = useNowMs();
+  const nowMinBucket = useNowMinBucket();
+  const nowMs = nowMinBucket * 60_000;
   const timer = usePeakTimer();
   const { theme, db, startFocusSession, hapticTap } = usePeak();
   const stats = useFocusStats();

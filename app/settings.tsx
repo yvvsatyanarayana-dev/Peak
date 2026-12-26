@@ -32,7 +32,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react-native';
-import { useNowMs, usePeak } from '@/context/PeakContext';
+import { useNowMinBucket, usePeak } from '@/context/PeakContext';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -60,7 +60,8 @@ import { ACCENT_PRESETS, Radius, Spacing, ThemeMode } from '@/constants/theme';
 
 export default function SettingsScreen() {
   const router = useRouter();
-  const nowMs = useNowMs();
+  const nowMinBucket = useNowMinBucket();
+  const nowMs = nowMinBucket * 60_000;
   const {
     theme,
     db,
@@ -178,6 +179,11 @@ export default function SettingsScreen() {
       if (!raw) return;
       const parsed = await parseBackupJson(raw, backupPass.trim() || undefined);
       await restoreSnapshot(parsed);
+      setGoalInput(String(parsed.settings.dailyGoalMinutes));
+      setRatioFocus(String(parsed.settings.earnRatioFocusMin));
+      setRatioReward(String(parsed.settings.earnRatioRewardMin));
+      setBankCapInput(String(parsed.settings.focusBankCapMin ?? 120));
+      setPersonalMsg(parsed.settings.personalMessage ?? '');
       Alert.alert('Restore Complete', 'Your Peak database has been restored offline.');
     } catch (e) {
       Alert.alert('Restore Failed', e instanceof Error ? e.message : 'Invalid backup file.');
@@ -197,7 +203,14 @@ export default function SettingsScreen() {
         {
           text: 'Reset Everything',
           style: 'destructive',
-          onPress: () => resetAllData(),
+          onPress: () => {
+            resetAllData();
+            setGoalInput('120');
+            setRatioFocus('30');
+            setRatioReward('5');
+            setBankCapInput('120');
+            setPersonalMsg('');
+          },
         },
       ]
     );

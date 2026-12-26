@@ -27,7 +27,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react-native';
-import { useNowMs, usePeak, useFocusStats } from '@/context/PeakContext';
+import { useFocusStats, useNowMinBucket, useNowMs, usePeak } from '@/context/PeakContext';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { BentoStepperCell } from '@/components/ui/BentoStepper';
 import { Badge } from '@/components/ui/Badge';
@@ -118,10 +118,21 @@ function getAppCapabilities(identifier: string): {
   };
 }
 
+const TempUnlockBadge = React.memo(function TempUnlockBadge({
+  untilMs,
+}: {
+  untilMs: number | null | undefined;
+}) {
+  const nowMs = useNowMs();
+  if (!untilMs || untilMs <= nowMs) return null;
+  return <Badge label={formatRemainingMs(untilMs, nowMs)} tone="amber" />;
+});
+
 export default function BlockScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ tab?: string }>();
-  const nowMs = useNowMs();
+  const nowMinBucket = useNowMinBucket();
+  const nowMs = nowMinBucket * 60_000;
   const {
     theme,
     db,
@@ -275,7 +286,6 @@ export default function BlockScreen() {
   const isLocked =
     db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
 
-  const nowMinBucket = Math.floor(nowMs / 60_000);
   const activeTtTitle = useMemo(() => {
     const dt = new Date(nowMinBucket * 60_000);
     const curDay = dt.getDay();
@@ -1112,7 +1122,7 @@ export default function BlockScreen() {
                           <Text style={[styles.appName, { color: theme.text }]}>{item.name}</Text>
                           <Badge label={appCat.toUpperCase()} tone={catTone} />
                           {item.isWhitelisted && <Badge label="ALLOWED" tone="emerald" />}
-                          {tempActive && <Badge label={formatRemainingMs(item.tempUnlockUntil, nowMs)} tone="amber" />}
+                          {tempActive && <TempUnlockBadge untilMs={item.tempUnlockUntil} />}
                         </View>
                         <Text style={[styles.appPkg, { color: theme.textMuted }]}>{item.identifier}</Text>
                         {item.launchLimit > 0 && !item.isWhitelisted && (

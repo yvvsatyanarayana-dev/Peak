@@ -27,7 +27,7 @@ import {
   Trash2,
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
-import { useNowMs, usePeak, usePeakTimer } from '@/context/PeakContext';
+import { useNowMinBucket, usePeak, usePeakTimer } from '@/context/PeakContext';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { BentoTimeRangePicker } from '@/components/ui/BentoStepper';
 import { PomodoroConsole } from '@/components/ui/PomodoroConsole';
@@ -54,7 +54,7 @@ type FocusSubTab = 'timer' | 'tasks' | 'planner';
 
 export default function FocusTabScreen() {
   const router = useRouter();
-  const nowMs = useNowMs();
+  const nowMinBucket = useNowMinBucket();
   const timer = usePeakTimer();
   const {
     theme,
@@ -141,20 +141,23 @@ export default function FocusTabScreen() {
     if (!db.settings.faceDownFocusEnabled || Platform.OS === 'web') {
       return;
     }
+    let cancelled = false;
     let sub: { remove: () => void } | null = null;
     (async () => {
       try {
         const Sensors = await import('expo-sensors');
+        if (cancelled) return;
         Sensors.Accelerometer.setUpdateInterval(600);
         sub = Sensors.Accelerometer.addListener(({ z }) => {
           // Phone lying face down on flat surface has z near +1.0 (Android) / varies by axis sign
           setFaceDownDetected(z > 0.78);
         });
       } catch {
-        setFaceDownDetected(false);
+        if (!cancelled) setFaceDownDetected(false);
       }
     })();
     return () => {
+      cancelled = true;
       sub?.remove();
     };
   }, [db.settings.faceDownFocusEnabled]);
@@ -203,7 +206,7 @@ export default function FocusTabScreen() {
     () => db.habits.reduce((acc, h) => (h.completedDates.includes(today) ? acc + 1 : acc), 0),
     [db.habits, today]
   );
-  const nowHourBucket = Math.floor(nowMs / 3_600_000);
+  const nowHourBucket = Math.floor(nowMinBucket / 60);
   const flowPrediction = React.useMemo(
     () => predictOptimalSession(db.sessions, nowHourBucket * 3_600_000),
     [db.sessions, nowHourBucket]
@@ -315,7 +318,7 @@ export default function FocusTabScreen() {
                     />
                     <Text style={[styles.clockSub, { color: theme.textMuted }]}>
                       {timer.isRunning
-                        ? `${timer.label} · Ends ${formatClockTime(nowMs + timer.remainingSec * 1000)}`
+                        ? `${timer.label} · Ends ${formatClockTime(timer.endAtMs ?? nowMinBucket * 60_000 + timer.remainingSec * 1000)}`
                         : `${db.settings.earnRatioFocusMin}m → +${db.settings.earnRatioRewardMin}m wallet`}
                     </Text>
                   </ProgressRing>

@@ -31,7 +31,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react-native';
-import { useNowMs, usePeak, useFocusStats } from '@/context/PeakContext';
+import { useFocusStats, useNowMinBucket, usePeak } from '@/context/PeakContext';
 import { BentoPageHero } from '@/components/ui/BentoPageHero';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -85,7 +85,8 @@ function overlaps(a: TimetableBlock, b: TimetableBlock): boolean {
 
 export default function PlannerScreen() {
   const router = useRouter();
-  const nowMs = useNowMs();
+  const nowMinBucket = useNowMinBucket();
+  const nowMs = nowMinBucket * 60_000;
   const {
     theme,
     db,
@@ -129,7 +130,6 @@ export default function PlannerScreen() {
   const [tab, setTab] = useState<PlannerTab>('today');
   const [captureOpen, setCaptureOpen] = useState(false);
   const today = todayKey();
-  const nowMinBucket = Math.floor(nowMs / 60_000);
   const { todayDay, nowMin } = useMemo(() => {
     const dt = new Date(nowMinBucket * 60_000);
     return { todayDay: dt.getDay(), nowMin: dt.getHours() * 60 + dt.getMinutes() };

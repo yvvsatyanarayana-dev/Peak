@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
 import { Minus, Moon, Plus, Sun } from 'lucide-react-native';
-import { useNowMs, usePeak } from '@/context/PeakContext';
+import { useNowMinBucket, usePeak } from '@/context/PeakContext';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { IndexLabel } from '@/components/ui/HudPrimitives';
@@ -49,7 +49,8 @@ export const NightCurfewCard: React.FC<NightCurfewCardProps> = React.memo(functi
   showToggle = false,
   index = 'SLEEP',
 }) {
-  const nowMs = useNowMs();
+  const nowMinBucket = useNowMinBucket();
+  const nowMs = nowMinBucket * 60_000;
   const { theme, db, updateSettings, queueDelayedChange, hapticTap } = usePeak();
   const savedStart = db.settings.nightCurfewStart ?? '23:00';
   const savedEnd = db.settings.nightCurfewEnd ?? '07:00';

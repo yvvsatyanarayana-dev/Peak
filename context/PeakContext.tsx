@@ -319,6 +319,7 @@ export interface PeakThemeContextValue {
 const PeakContext = createContext<PeakContextValue | null>(null);
 const PeakThemeContext = createContext<PeakThemeContextValue | null>(null);
 const PeakNowContext = createContext<number>(Date.now());
+const PeakNowMinContext = createContext<number>(Math.floor(Date.now() / 60_000));
 const PeakTimerContext = createContext<ActiveTimerState>(IDLE_TIMER);
 
 export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -849,6 +850,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // 3. Real-time battery & charging listeners (expo-battery)
   useEffect(() => {
+    let cancelled = false;
     let subState: { remove: () => void } | null = null;
     let subLevel: { remove: () => void } | null = null;
     (async () => {
@@ -859,6 +861,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
           Battery.getBatteryLevelAsync(),
           Battery.getBatteryStateAsync(),
         ]);
+        if (cancelled) return;
         const charging =
           state === Battery.BatteryState.CHARGING || state === Battery.BatteryState.FULL;
         setEnv((prev) => ({
@@ -881,6 +884,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     })();
     return () => {
+      cancelled = true;
       subState?.remove();
       subLevel?.remove();
     };
@@ -1421,25 +1425,28 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Auto-DND: engage Android Do Not Disturb when Focus / Quick Block / Auto-Block is active
       // and restore the exact previous interruption filter when it ends.
       // Reuses cachedTtAutoActiveRef (computed once per minute above) to avoid scanning blocks every second.
+      const shouldPoll4s = envRef.current.nativeBridgeAvailable && now - lastNativeDrainRef.current >= 4000;
       const timerFocusActive = timerRef.current.isRunning && timerRef.current.phase === 'focus';
       const quickActive =
         currentDb.settings.quickBlockActive &&
         !!currentDb.settings.quickBlockUntil &&
         currentDb.settings.quickBlockUntil > now;
-      const btTriggerActive =
-        currentDb.settings.bluetoothTriggerEnabled &&
-        envRef.current.nativeBridgeAvailable &&
-        PeakNative.isBluetoothAudioConnected(currentDb.settings.bluetoothDeviceName ?? '');
-      const shouldEnableDnd =
-        currentDb.settings.autoDndEnabled &&
-        (timerFocusActive ||
-          quickActive ||
-          cachedTtAutoActiveRef.current ||
-          calendarBusyActiveRef.current ||
-          btTriggerActive);
-      if (shouldEnableDnd !== lastAutoDndRef.current) {
-        lastAutoDndRef.current = shouldEnableDnd;
-        PeakNative.setDndEnabled(shouldEnableDnd);
+      if (shouldPoll4s || !currentDb.settings.bluetoothTriggerEnabled) {
+        const btTriggerActive =
+          currentDb.settings.bluetoothTriggerEnabled &&
+          envRef.current.nativeBridgeAvailable &&
+          PeakNative.isBluetoothAudioConnected(currentDb.settings.bluetoothDeviceName ?? '');
+        const shouldEnableDnd =
+          currentDb.settings.autoDndEnabled &&
+          (timerFocusActive ||
+            quickActive ||
+            cachedTtAutoActiveRef.current ||
+            calendarBusyActiveRef.current ||
+            btTriggerActive);
+        if (shouldEnableDnd !== lastAutoDndRef.current) {
+          lastAutoDndRef.current = shouldEnableDnd;
+          PeakNative.setDndEnabled(shouldEnableDnd);
+        }
       }
 
       // Quick Block & Lockdown auto-expiry + Delayed Changes execution + Native event drain
@@ -1470,7 +1477,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
       let nativeEvents: ReturnType<typeof PeakNative.drainPendingBlockEvents> = [];
       let nativeVault: ReturnType<typeof PeakNative.drainPendingVaultNotifications> = [];
       let nativeScrolls = 0;
-      if (envRef.current.nativeBridgeAvailable && now - lastNativeDrainRef.current >= 4000) {
+      if (shouldPoll4s) {
         lastNativeDrainRef.current = now;
         nativeEvents = PeakNative.drainPendingBlockEvents();
         nativeVault = PeakNative.drainPendingVaultNotifications();
@@ -1600,81 +1607,94 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
       }
 
-      // Check active schedule window
-      const nowDate = new Date(now);
-      const dayOfWeek = nowDate.getDay();
-      const matched = currentDb.schedules.find(
-        (s) => s.enabled && s.days.includes(dayOfWeek) && isTimeWithinWindow(s.startTime, s.endTime, nowDate)
-      );
-      setEnv((prev) => {
-        const nextId = matched?.id ?? null;
-        const nextName = matched?.name ?? null;
-        if (prev.activeScheduleId === nextId && prev.activeScheduleName === nextName) return prev;
-        return { ...prev, activeScheduleId: nextId, activeScheduleName: nextName };
-      });
+      // Check active schedule window on minute boundaries (or first tick)
+      if (minuteChanged || lastUiNowRef.current === now) {
+        const nowDate = new Date(now);
+        const dayOfWeek = nowDate.getDay();
+        const matched = currentDb.schedules.find(
+          (s) => s.enabled && s.days.includes(dayOfWeek) && isTimeWithinWindow(s.startTime, s.endTime, nowDate)
+        );
+        setEnv((prev) => {
+          const nextId = matched?.id ?? null;
+          const nextName = matched?.name ?? null;
+          if (prev.activeScheduleId === nextId && prev.activeScheduleName === nextName) return prev;
+          return { ...prev, activeScheduleId: nextId, activeScheduleName: nextName };
+        });
+      }
 
-      // Real-time Multi-Condition Automation Rule Evaluation (IF -> AND -> THEN, priority-sorted)
+      // Real-time Multi-Condition Automation Rule Evaluation (every 4s when enabled rules exist, 0 work when idle)
       const curEnv = envRef.current;
-      const wifiSsid = curEnv.nativeBridgeAvailable ? PeakNative.getCurrentWifiSsid() : null;
-      const evalCtx = {
-        nowDate,
-        isCharging: curEnv.isCharging,
-        batteryLevel: curEnv.batteryLevel,
-        wifiSsid: wifiSsid || null,
-      };
-      const sortedRules = sortRulesByPriority(currentDb.automationRules);
-      const triggeredRule = sortedRules.find((r) => {
-        if (!r.enabled) return false;
-        if (r.lastTriggeredAt && now - r.lastTriggeredAt < 5 * 60 * 1000) return false;
-        // Rules with GPS conditions are evaluated in the GPS watcher below.
-        if (ruleRequiresLocation(r)) return false;
-        return evaluateRuleConditions(r, evalCtx);
-      });
-      if (triggeredRule) {
-        const actions = getRuleActions(triggeredRule);
-        const alreadyActive =
-          currentDb.settings.activeProfileId === actions.profileId &&
-          (!actions.startLockdownMinutes ||
-            (currentDb.settings.lockdownActive &&
-              (currentDb.settings.lockdownUntil ?? 0) > now + 60_000)) &&
-          (!actions.enableDnd || currentDb.settings.autoDndEnabled) &&
-          (!actions.soundPreset || soundEngine.getPreset() === actions.soundPreset);
-        if (!alreadyActive) {
-          if (actions.enableDnd && curEnv.nativeBridgeAvailable) {
-            lastAutoDndRef.current = true;
-            PeakNative.setDndEnabled(true);
+      const hasEnabledRules = currentDb.automationRules.some((r) => r.enabled);
+      if (hasEnabledRules && (shouldPoll4s || minuteChanged)) {
+        const nowDate = new Date(now);
+        const needsWifiSsid = currentDb.automationRules.some(
+          (r) =>
+            r.enabled &&
+            !ruleRequiresLocation(r) &&
+            (r.triggerType === 'wifi' || r.conditions?.some((c) => c.type === 'wifi'))
+        );
+        const wifiSsid =
+          needsWifiSsid && curEnv.nativeBridgeAvailable ? PeakNative.getCurrentWifiSsid() : null;
+        const evalCtx = {
+          nowDate,
+          isCharging: curEnv.isCharging,
+          batteryLevel: curEnv.batteryLevel,
+          wifiSsid: wifiSsid || null,
+        };
+        const sortedRules = sortRulesByPriority(currentDb.automationRules);
+        const triggeredRule = sortedRules.find((r) => {
+          if (!r.enabled) return false;
+          if (r.lastTriggeredAt && now - r.lastTriggeredAt < 5 * 60 * 1000) return false;
+          // Rules with GPS conditions are evaluated in the GPS watcher below.
+          if (ruleRequiresLocation(r)) return false;
+          return evaluateRuleConditions(r, evalCtx);
+        });
+        if (triggeredRule) {
+          const actions = getRuleActions(triggeredRule);
+          const alreadyActive =
+            currentDb.settings.activeProfileId === actions.profileId &&
+            (!actions.startLockdownMinutes ||
+              (currentDb.settings.lockdownActive &&
+                (currentDb.settings.lockdownUntil ?? 0) > now + 60_000)) &&
+            (!actions.enableDnd || currentDb.settings.autoDndEnabled) &&
+            (!actions.soundPreset || soundEngine.getPreset() === actions.soundPreset);
+          if (!alreadyActive) {
+            if (actions.enableDnd && curEnv.nativeBridgeAvailable) {
+              lastAutoDndRef.current = true;
+              PeakNative.setDndEnabled(true);
+            }
+            if (actions.soundPreset) {
+              soundEngine.play(actions.soundPreset);
+            }
+            setDb((prev) => {
+              const nextLockdownUntil =
+                actions.startLockdownMinutes && actions.startLockdownMinutes > 0
+                  ? Math.max(
+                      prev.settings.lockdownUntil ?? 0,
+                      now + actions.startLockdownMinutes * 60_000
+                    )
+                  : prev.settings.lockdownUntil;
+              return {
+                ...prev,
+                settings: {
+                  ...prev.settings,
+                  activeProfileId: actions.profileId,
+                  ...(actions.enableDnd ? { autoDndEnabled: true } : {}),
+                  ...(actions.startLockdownMinutes && actions.startLockdownMinutes > 0
+                    ? { lockdownActive: true, lockdownUntil: nextLockdownUntil }
+                    : {}),
+                },
+                automationRules: prev.automationRules.map((r) =>
+                  r.id === triggeredRule.id ? { ...r, lastTriggeredAt: now } : r
+                ),
+              };
+            });
           }
-          if (actions.soundPreset) {
-            soundEngine.play(actions.soundPreset);
-          }
-          setDb((prev) => {
-            const nextLockdownUntil =
-              actions.startLockdownMinutes && actions.startLockdownMinutes > 0
-                ? Math.max(
-                    prev.settings.lockdownUntil ?? 0,
-                    now + actions.startLockdownMinutes * 60_000
-                  )
-                : prev.settings.lockdownUntil;
-            return {
-              ...prev,
-              settings: {
-                ...prev.settings,
-                activeProfileId: actions.profileId,
-                ...(actions.enableDnd ? { autoDndEnabled: true } : {}),
-                ...(actions.startLockdownMinutes && actions.startLockdownMinutes > 0
-                  ? { lockdownActive: true, lockdownUntil: nextLockdownUntil }
-                  : {}),
-              },
-              automationRules: prev.automationRules.map((r) =>
-                r.id === triggeredRule.id ? { ...r, lastTriggeredAt: now } : r
-              ),
-            };
-          });
         }
       }
 
-      // Real-time Exam Countdown Auto-Tightening
-      if (currentDb.settings.examStrictnessAuto && currentDb.settings.examDate) {
+      // Real-time Exam Countdown Auto-Tightening (once per minute)
+      if (minuteChanged && currentDb.settings.examStrictnessAuto && currentDb.settings.examDate) {
         const dLeft = daysUntilDate(currentDb.settings.examDate);
         if (dLeft !== null && dLeft >= 0 && dLeft <= 14) {
           const desiredMinFriction = dLeft <= 3 ? 3 : dLeft <= 7 ? 2 : 1;
@@ -1706,10 +1726,11 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         geoBattPct <= (dbRef.current.settings.batterySaverThresholdPct ?? 20)
           ? 300_000
           : 180_000;
-      const locRules = sortedRules.filter(
-        (r) => r.enabled && ruleRequiresLocation(r)
-      );
-      if (locRules.length > 0 && Platform.OS !== 'web' && now - lastGeoPollRef.current >= geoIntervalMs) {
+      const hasLocRules = hasEnabledRules && currentDb.automationRules.some((r) => r.enabled && ruleRequiresLocation(r));
+      if (hasLocRules && Platform.OS !== 'web' && now - lastGeoPollRef.current >= geoIntervalMs) {
+        const locRules = sortRulesByPriority(currentDb.automationRules).filter(
+          (r) => r.enabled && ruleRequiresLocation(r)
+        );
         lastGeoPollRef.current = now;
         (async () => {
           try {
@@ -1791,7 +1812,8 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         usagePollBattPct <= (dbRef.current.settings.batterySaverThresholdPct ?? 20)
           ? 90_000
           : 30_000;
-      if (curEnv.nativeBridgeAvailable && now - lastUsagePollRef.current >= usagePollIntervalMs) {
+      const hasAppRules = currentDb.blockedItems.some((b) => b.type === 'app');
+      if (hasAppRules && curEnv.nativeBridgeAvailable && now - lastUsagePollRef.current >= usagePollIntervalMs) {
         lastUsagePollRef.current = now;
         const usageRows = PeakNative.getUsageStatsToday();
         if (usageRows.length > 0) {
@@ -3026,6 +3048,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }).catch(() => {});
         const curDb = dbRef.current;
         if (
+          next === 'background' &&
           curTimer.isRunning &&
           !curTimer.isPaused &&
           curTimer.remainingSec > 1 &&
@@ -3434,13 +3457,14 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return;
     }
+    let cancelled = false;
     let sub: { remove: () => void } | null = null;
     let resetTimer: ReturnType<typeof setTimeout> | null = null;
     (async () => {
       try {
         const Sensors = await import('expo-sensors');
         const avail = await Sensors.Pedometer.isAvailableAsync();
-        if (!avail) return;
+        if (cancelled || !avail) return;
         sub = Sensors.Pedometer.watchStepCount(() => {
           setEnv((prev) => (prev.isWalking ? prev : { ...prev, isWalking: true }));
           if (resetTimer) clearTimeout(resetTimer);
@@ -3453,6 +3477,7 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     })();
     return () => {
+      cancelled = true;
       sub?.remove();
       if (resetTimer) clearTimeout(resetTimer);
     };
@@ -3467,12 +3492,13 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return;
     }
+    let cancelled = false;
     let sub: { remove: () => void } | null = null;
     (async () => {
       try {
         const Sensors = await import('expo-sensors');
         const avail = await Sensors.LightSensor.isAvailableAsync();
-        if (!avail) return;
+        if (cancelled || !avail) return;
         Sensors.LightSensor.setUpdateInterval(5000);
         sub = Sensors.LightSensor.addListener(({ illuminance }) => {
           const rounded = Math.round(illuminance);
@@ -3482,18 +3508,23 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // light sensor unavailable on this device
       }
     })();
-    return () => sub?.remove();
+    return () => {
+      cancelled = true;
+      sub?.remove();
+    };
   }, [db.settings.bedGuardEnabled, db.settings.sunriseGateEnabled, appActive]);
 
   // Real-time Gesture Start (double-flip accelerometer trigger, paused in background)
   const flipTimestampsRef = useRef<number[]>([]);
   useEffect(() => {
     if (!db.settings.gestureStartEnabled || !appActive || Platform.OS === 'web' || timer.isRunning) return;
+    let cancelled = false;
     let sub: { remove: () => void } | null = null;
     let lastDown = false;
     (async () => {
       try {
         const Sensors = await import('expo-sensors');
+        if (cancelled) return;
         Sensors.Accelerometer.setUpdateInterval(600);
         sub = Sensors.Accelerometer.addListener(({ z }) => {
           const isDown = z > 0.78;
@@ -3511,7 +3542,10 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // sensors unavailable
       }
     })();
-    return () => sub?.remove();
+    return () => {
+      cancelled = true;
+      sub?.remove();
+    };
   }, [db.settings.gestureStartEnabled, appActive, timer.isRunning, startFocusSession]);
 
   // ---------- Section 7: Graduate Student Planner Actions ----------
@@ -4197,11 +4231,15 @@ export const PeakProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [theme, db.settings.cardDensity, timeFormat, hapticTap]
   );
 
+  const nowMinBucket = Math.floor(nowMs / 60_000);
+
   return (
     <PeakThemeContext.Provider value={themeValue}>
       <PeakContext.Provider value={value}>
         <PeakTimerContext.Provider value={timer}>
-          <PeakNowContext.Provider value={nowMs}>{children}</PeakNowContext.Provider>
+          <PeakNowMinContext.Provider value={nowMinBucket}>
+            <PeakNowContext.Provider value={nowMs}>{children}</PeakNowContext.Provider>
+          </PeakNowMinContext.Provider>
         </PeakTimerContext.Provider>
       </PeakContext.Provider>
     </PeakThemeContext.Provider>
@@ -4226,6 +4264,10 @@ export function usePeakTimer(): ActiveTimerState {
 
 export function useNowMs(): number {
   return useContext(PeakNowContext);
+}
+
+export function useNowMinBucket(): number {
+  return useContext(PeakNowMinContext);
 }
 
 export function useFocusStats() {

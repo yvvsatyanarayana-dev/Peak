@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Animated, AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import Svg, { Circle, Defs, Line, Path, RadialGradient, Stop } from 'react-native-svg';
 import { Link2, Lock, Radio, ShieldCheck, Sparkles, Users } from 'lucide-react-native';
 import { useNowMs, usePeak, usePeakTimer } from '@/context/PeakContext';
@@ -19,6 +20,13 @@ interface BlePeer {
 }
 
 export const CoWorkingPresenceBar: React.FC = React.memo(function CoWorkingPresenceBar() {
+  const [isFocused, setIsFocused] = useState(true);
+  useFocusEffect(
+    useCallback(() => {
+      setIsFocused(true);
+      return () => setIsFocused(false);
+    }, [])
+  );
   const nowMs = useNowMs();
   const timer = usePeakTimer();
   const {
@@ -75,48 +83,26 @@ export const CoWorkingPresenceBar: React.FC = React.memo(function CoWorkingPrese
       remainingMin: remMin,
       strict: isStrictNow,
     });
-    let isActive = AppState.currentState === 'active';
+    let isActive = AppState.currentState === 'active' && isFocused;
     const poll = () => {
       if (!isActive) return;
       setPeers(PeakNative.getNearbyFocusPeers());
     };
     queueMicrotask(poll);
-    const id = setInterval(poll, 5000);
+    const id = isFocused ? setInterval(poll, 5000) : null;
     const sub = AppState.addEventListener('change', (next) => {
-      isActive = next === 'active';
+      isActive = next === 'active' && isFocused;
       if (isActive) poll();
     });
     return () => {
-      clearInterval(id);
+      if (id) clearInterval(id);
       sub.remove();
       PeakNative.stopBleFocusRoom();
     };
-  }, [joined, timer.isRunning, timer.phase, remMin, isStrictNow]);
+  }, [joined, isFocused, timer.isRunning, timer.phase, remMin, isStrictNow]);
 
   useEffect(() => {
-    if (!joined) {
-      setSelfCommitment('');
-      return;
-    }
-    let active = true;
-    import('expo-crypto')
-      .then((Crypto) =>
-        Crypto.digestStringAsync(
-          Crypto.CryptoDigestAlgorithm.SHA256,
-          `${roomCode}|${timer.isRunning ? 1 : 0}|${elapsedMin}|${isStrictNow ? 1 : 0}`
-        )
-      )
-      .then((hex) => {
-        if (active) setSelfCommitment(hex.slice(0, 8));
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [joined, timer.isRunning, elapsedMin, isStrictNow]);
-
-  useEffect(() => {
-    if (!joined) {
+    if (!joined || !isFocused) {
       auraPhase.setValue(0);
       return;
     }
@@ -136,7 +122,7 @@ export const CoWorkingPresenceBar: React.FC = React.memo(function CoWorkingPrese
     );
     loop.start();
     return () => loop.stop();
-  }, [joined, auraPhase]);
+  }, [joined, isFocused, auraPhase]);
 
   const handleToggleJoin = () => {
     hapticTap('medium');

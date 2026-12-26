@@ -38,6 +38,7 @@ object PeakOverlayManager {
   private var studyPillPctView: TextView? = null
   private var studyPillExpanded = false
   private var studyPillExpandedAtMs = 0L
+  private var studyPillThemeKey = ""
   private var studyPillRunnable: Runnable? = null
   @Volatile private var activeStudyPillEndMs = 0L
   @Volatile private var activeStudyPillLabel = ""
@@ -49,6 +50,7 @@ object PeakOverlayManager {
   private val handler = Handler(Looper.getMainLooper())
 
   fun isShowing(): Boolean = overlayView != null
+  fun isStudyPillShowing(): Boolean = studyPill != null
   fun isInCooldown(pkg: String? = null): Boolean =
     System.currentTimeMillis() < dismissCooldownUntil &&
       (pkg == null || dismissCooldownPkg == null || dismissCooldownPkg == pkg)
@@ -417,12 +419,14 @@ object PeakOverlayManager {
           studyPillProgressTrack = progTrack
           studyPillDrawer = drawer
           studyPillPctView = pctView
+          studyPillThemeKey = "$isDark:$accentPreset"
           pill = container
         } catch (_: Exception) {
           studyPill = null
           return@post
         }
-      } else {
+      } else if (studyPillThemeKey != "$isDark:$accentPreset") {
+        studyPillThemeKey = "$isDark:$accentPreset"
         pill.background = GradientDrawable().apply {
           setColor(bgCol)
           cornerRadius = dp(14).toFloat()
@@ -481,10 +485,13 @@ object PeakOverlayManager {
           studyPillPctView?.text = "${(progress * 100).toInt()}%"
           val trackW = studyPillProgressTrack?.width ?: 0
           if (trackW > 0) {
-            studyPillProgressFill?.layoutParams = LinearLayout.LayoutParams(
-              (trackW * progress).toInt().coerceAtLeast(dp(4)),
-              dp(2)
-            )
+            val nextW = (trackW * progress).toInt().coerceAtLeast(dp(4))
+            val fill = studyPillProgressFill
+            val lp = fill?.layoutParams
+            if (fill != null && lp != null && lp.width != nextW) {
+              lp.width = nextW
+              fill.layoutParams = lp
+            }
           }
           handler.postDelayed(this, 1000L)
         }

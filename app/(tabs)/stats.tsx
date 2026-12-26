@@ -8,7 +8,7 @@ import {
   ShieldCheck,
   Snowflake,
 } from 'lucide-react-native';
-import { useNowMs, usePeak, useFocusStats } from '@/context/PeakContext';
+import { useFocusStats, useNowMinBucket, usePeak } from '@/context/PeakContext';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -59,7 +59,7 @@ import { getDensityTokens, Spacing } from '@/constants/theme';
 import { dayShortLabel, formatClockTime, formatMinutesCompact, todayKey } from '@/utils/time';
 
 export default function StatsScreen() {
-  const nowMs = useNowMs();
+  const nowMinBucket = useNowMinBucket();
   const { theme, db, liveFocusMinBucket, addBlockedItem, updateSettings, hapticTap, useStreakFreeze: applyStreakFreeze } = usePeak();
   const stats = useFocusStats();
   const [reportPeriod, setReportPeriod] = useState<ReportPeriod>('week');
@@ -70,14 +70,17 @@ export default function StatsScreen() {
     { packageName: string; name: string; minutes: number }[]
   >([]);
 
-  // Let the dock tab switch paint Frame 1 immediately (<16ms), then mount below-the-fold
-  // charts and defer native UsageStats/PackageManager query until after entrance animations settle.
+  // Let the dock tab switch paint Frame 1 immediately (<16ms), then stagger heavy SVG
+  // charts (90ms) and native UsageStats/PackageManager query (180ms) so animations stay 60fps.
   useEffect(() => {
     let cancelled = false;
+    let chartsTimer: ReturnType<typeof setTimeout> | null = null;
     let usageTimer: ReturnType<typeof setTimeout> | null = null;
     const raf = requestAnimationFrame(() => {
       if (cancelled) return;
-      setShowAllCharts(true);
+      chartsTimer = setTimeout(() => {
+        if (!cancelled) setShowAllCharts(true);
+      }, 90);
       usageTimer = setTimeout(() => {
         if (cancelled) return;
         const raw = PeakNative.getUsageStatsToday();
@@ -101,6 +104,7 @@ export default function StatsScreen() {
     return () => {
       cancelled = true;
       cancelAnimationFrame(raf);
+      if (chartsTimer) clearTimeout(chartsTimer);
       if (usageTimer) clearTimeout(usageTimer);
     };
   }, []);
@@ -235,7 +239,7 @@ export default function StatsScreen() {
     return () => cancelAnimationFrame(raf);
   }, []);
 
-  const nowMinBucket = Math.floor(nowMs / 60_000);
+  // Keep nowMinBucket referenced for minute-level analytics updates
   const forecast = useMemo(
     () => computeRelapseForecast(db.blockEvents, db.sessions, nowMinBucket * 60_000),
     [db.blockEvents, db.sessions, nowMinBucket]

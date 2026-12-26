@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import { BrainCircuit, ShieldAlert, Zap } from 'lucide-react-native';
 import { usePeak, usePeakTimer } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
@@ -7,14 +8,29 @@ import { IndexLabel, PulseDot, SegmentedMeter } from '@/components/ui/HudPrimiti
 import { PeakNative } from '@/modules/peak-blocker/src';
 
 export const CognitiveTwinCard: React.FC = React.memo(function CognitiveTwinCard() {
+  const [isFocused, setIsFocused] = useState(true);
+  useFocusEffect(
+    useCallback(() => {
+      setIsFocused(true);
+      return () => setIsFocused(false);
+    }, [])
+  );
   const timer = usePeakTimer();
   const { theme, db, updateSettings, hapticTap } = usePeak();
   const [twin, setTwin] = useState(() => PeakNative.getCognitiveTwinState());
+  const timerSnapRef = useRef({
+    isRunning: timer.isRunning,
+    accumulatedFocusSec: timer.accumulatedFocusSec,
+  });
+  timerSnapRef.current = {
+    isRunning: timer.isRunning,
+    accumulatedFocusSec: timer.accumulatedFocusSec,
+  };
 
   const enabled = db.settings.cognitiveTwinEnabled !== false;
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !isFocused) return;
     let isActive = AppState.currentState === 'active';
     const poll = () => {
       if (!isActive) return;
@@ -22,13 +38,14 @@ export const CognitiveTwinCard: React.FC = React.memo(function CognitiveTwinCard
       if (PeakNative.isAvailable()) {
         setTwin(native);
       } else {
+        const snap = timerSnapRef.current;
         setTwin({
-          cognitiveLoad: timer.isRunning ? 48 : 22,
-          distractionRisk: timer.isRunning ? 14 : 28,
-          flowProbability: timer.isRunning ? 84 : 52,
-          flowActive: timer.isRunning && timer.accumulatedFocusSec >= 180,
+          cognitiveLoad: snap.isRunning ? 48 : 22,
+          distractionRisk: snap.isRunning ? 14 : 28,
+          flowProbability: snap.isRunning ? 84 : 52,
+          flowActive: snap.isRunning && snap.accumulatedFocusSec >= 180,
           switchEntropy: 0,
-          sessionDepthSec: timer.isRunning ? timer.accumulatedFocusSec : 0,
+          sessionDepthSec: snap.isRunning ? snap.accumulatedFocusSec : 0,
           preemptionsToday: 0,
         });
       }
@@ -43,7 +60,7 @@ export const CognitiveTwinCard: React.FC = React.memo(function CognitiveTwinCard
       clearInterval(id);
       sub.remove();
     };
-  }, [enabled, timer.isRunning, timer.accumulatedFocusSec]);
+  }, [enabled, isFocused, timer.isRunning]);
 
   return (
     <Card flush style={{ padding: 14, gap: 10 }}>

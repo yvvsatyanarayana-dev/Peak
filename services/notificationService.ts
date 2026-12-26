@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
+import { format12h } from '@/utils/time';
 
 export type NotificationSoundId = 'default' | 'tuturu' | 'pulse' | 'alert';
 
@@ -65,13 +66,7 @@ export function setActiveNotificationSound(id: NotificationSoundId): void {
 }
 
 function fmtTime12h(hhmm: string): string {
-  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
-  if (!m) return hhmm;
-  const h24 = Math.max(0, Math.min(23, Number(m[1])));
-  const mm = m[2];
-  const h12 = h24 % 12 || 12;
-  const ampm = h24 >= 12 ? 'PM' : 'AM';
-  return `${h12}:${mm} ${ampm}`;
+  return format12h(hhmm);
 }
 
 // Peak is 100% offline (local notifications only).

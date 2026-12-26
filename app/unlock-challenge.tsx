@@ -40,19 +40,26 @@ export default function UnlockChallengeScreen() {
 
   useEffect(() => {
     if (!pedometerActive || Platform.OS === 'web') return;
+    let cancelled = false;
+    let completed = false;
     let sub: { remove: () => void } | null = null;
     (async () => {
       try {
         const Sensors = await import('expo-sensors');
         const avail = await Sensors.Pedometer.isAvailableAsync();
+        if (cancelled) return;
         setPedometerAvailable(avail);
         if (!avail) {
           setPedometerActive(false);
           return;
         }
         sub = Sensors.Pedometer.watchStepCount((res) => {
+          if (cancelled || completed) return;
           setStepsCount(res.steps);
           if (res.steps >= db.settings.stepTarget) {
+            completed = true;
+            sub?.remove();
+            sub = null;
             addWalletSeconds(db.settings.stepRewardMin * 60, `Step unlock (${res.steps} steps)`);
             hapticTap('success');
             setPedometerActive(false);
@@ -60,11 +67,16 @@ export default function UnlockChallengeScreen() {
           }
         });
       } catch {
-        setPedometerAvailable(false);
-        setPedometerActive(false);
+        if (!cancelled) {
+          setPedometerAvailable(false);
+          setPedometerActive(false);
+        }
       }
     })();
-    return () => sub?.remove();
+    return () => {
+      cancelled = true;
+      sub?.remove();
+    };
   }, [pedometerActive, db.settings.stepTarget, db.settings.stepRewardMin, addWalletSeconds, hapticTap]);
 
   const handleGenerateQr = async () => {

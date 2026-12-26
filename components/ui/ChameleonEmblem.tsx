@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import Svg, { Path, Polygon } from 'react-native-svg';
-import { useNowMs, usePeak } from '@/context/PeakContext';
+import { useNowMinBucket, usePeak } from '@/context/PeakContext';
 
 export type ChameleonState = 'idle' | 'locked' | 'broken';
 
@@ -18,7 +18,8 @@ interface ChameleonEmblemProps {
  */
 export const ChameleonEmblem: React.FC<ChameleonEmblemProps> = React.memo(
   function ChameleonEmblem({ size = 34 }) {
-    const nowMs = useNowMs();
+    const nowMinBucket = useNowMinBucket();
+    const nowMs = nowMinBucket * 60_000;
     const { theme, db } = usePeak();
     const isLocked =
       (db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs) ||

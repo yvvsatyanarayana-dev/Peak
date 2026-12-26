@@ -368,8 +368,22 @@ export async function loadDatabaseSnapshot(): Promise<FocusDatabaseSnapshot> {
 
 let lastSavedSnapshot: FocusDatabaseSnapshot | null = null;
 let lastSavedKvJson: string | null = null;
+let dbWriteQueue: Promise<void> = Promise.resolve();
 
-export async function saveDatabaseSnapshot(snapshot: FocusDatabaseSnapshot): Promise<void> {
+function enqueueDbWrite<T>(task: () => Promise<T>): Promise<T> {
+  const run = dbWriteQueue.then(task, task);
+  dbWriteQueue = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
+export function saveDatabaseSnapshot(snapshot: FocusDatabaseSnapshot): Promise<void> {
+  return enqueueDbWrite(() => saveDatabaseSnapshotInternal(snapshot));
+}
+
+async function saveDatabaseSnapshotInternal(snapshot: FocusDatabaseSnapshot): Promise<void> {
   if (Platform.OS === 'web') {
     try {
       if (typeof localStorage !== 'undefined') {
@@ -385,36 +399,69 @@ export async function saveDatabaseSnapshot(snapshot: FocusDatabaseSnapshot): Pro
   if (!db) return;
 
   const prev = lastSavedSnapshot;
-  const kvPayload = {
-    automationRules: snapshot.automationRules,
-    vaultNotifications: snapshot.vaultNotifications.slice(0, 200),
-    habits: snapshot.habits,
-    timeBlocks: snapshot.timeBlocks,
-    delayedChanges: snapshot.delayedChanges,
-    walletTransactions: snapshot.walletTransactions.slice(0, 300),
-    projects: snapshot.projects,
-    distractionNotes: snapshot.distractionNotes.slice(0, 200),
-    dailyReviews: snapshot.dailyReviews.slice(0, 120),
-    flashcards: snapshot.flashcards.slice(0, 500),
-    timeCapsules: snapshot.timeCapsules.slice(0, 100),
-    summitGoals: snapshot.summitGoals.slice(0, 50),
-    launchpads: snapshot.launchpads.slice(0, 50),
-    nfcStations: snapshot.nfcStations.slice(0, 50),
-    energyLogs: snapshot.energyLogs.slice(0, 500),
-    shutdownRecords: snapshot.shutdownRecords.slice(0, 120),
-    timetableBlocks: snapshot.timetableBlocks.slice(0, 200),
-    timetablePresets: (snapshot.timetablePresets ?? []).slice(0, 20),
-    semesterConfig: snapshot.semesterConfig,
-    plannerTasks: snapshot.plannerTasks.slice(0, 500),
-    thesisChapters: snapshot.thesisChapters.slice(0, 100),
-    meetingNotes: snapshot.meetingNotes.slice(0, 200),
-    readingList: snapshot.readingList.slice(0, 300),
-    applications: snapshot.applications.slice(0, 200),
-    skills: snapshot.skills.slice(0, 100),
-    vaultVerifierHash: snapshot.vaultVerifierHash ?? null,
-    encryptedVaultItems: (snapshot.encryptedVaultItems ?? []).slice(0, 300),
-  };
-  const kvJson = JSON.stringify(kvPayload);
+  const kvRefsChanged =
+    !prev ||
+    prev.automationRules !== snapshot.automationRules ||
+    prev.vaultNotifications !== snapshot.vaultNotifications ||
+    prev.habits !== snapshot.habits ||
+    prev.timeBlocks !== snapshot.timeBlocks ||
+    prev.delayedChanges !== snapshot.delayedChanges ||
+    prev.walletTransactions !== snapshot.walletTransactions ||
+    prev.projects !== snapshot.projects ||
+    prev.distractionNotes !== snapshot.distractionNotes ||
+    prev.dailyReviews !== snapshot.dailyReviews ||
+    prev.flashcards !== snapshot.flashcards ||
+    prev.timeCapsules !== snapshot.timeCapsules ||
+    prev.summitGoals !== snapshot.summitGoals ||
+    prev.launchpads !== snapshot.launchpads ||
+    prev.nfcStations !== snapshot.nfcStations ||
+    prev.energyLogs !== snapshot.energyLogs ||
+    prev.shutdownRecords !== snapshot.shutdownRecords ||
+    prev.timetableBlocks !== snapshot.timetableBlocks ||
+    prev.timetablePresets !== snapshot.timetablePresets ||
+    prev.semesterConfig !== snapshot.semesterConfig ||
+    prev.plannerTasks !== snapshot.plannerTasks ||
+    prev.thesisChapters !== snapshot.thesisChapters ||
+    prev.meetingNotes !== snapshot.meetingNotes ||
+    prev.readingList !== snapshot.readingList ||
+    prev.applications !== snapshot.applications ||
+    prev.skills !== snapshot.skills ||
+    prev.vaultVerifierHash !== snapshot.vaultVerifierHash ||
+    prev.encryptedVaultItems !== snapshot.encryptedVaultItems;
+
+  let kvJson: string | null = null;
+  if (kvRefsChanged) {
+    const kvPayload = {
+      automationRules: snapshot.automationRules,
+      vaultNotifications: snapshot.vaultNotifications.slice(0, 200),
+      habits: snapshot.habits,
+      timeBlocks: snapshot.timeBlocks,
+      delayedChanges: snapshot.delayedChanges,
+      walletTransactions: snapshot.walletTransactions.slice(0, 300),
+      projects: snapshot.projects,
+      distractionNotes: snapshot.distractionNotes.slice(0, 200),
+      dailyReviews: snapshot.dailyReviews.slice(0, 120),
+      flashcards: snapshot.flashcards.slice(0, 500),
+      timeCapsules: snapshot.timeCapsules.slice(0, 100),
+      summitGoals: snapshot.summitGoals.slice(0, 50),
+      launchpads: snapshot.launchpads.slice(0, 50),
+      nfcStations: snapshot.nfcStations.slice(0, 50),
+      energyLogs: snapshot.energyLogs.slice(0, 500),
+      shutdownRecords: snapshot.shutdownRecords.slice(0, 120),
+      timetableBlocks: snapshot.timetableBlocks.slice(0, 200),
+      timetablePresets: (snapshot.timetablePresets ?? []).slice(0, 20),
+      semesterConfig: snapshot.semesterConfig,
+      plannerTasks: snapshot.plannerTasks.slice(0, 500),
+      thesisChapters: snapshot.thesisChapters.slice(0, 100),
+      meetingNotes: snapshot.meetingNotes.slice(0, 200),
+      readingList: snapshot.readingList.slice(0, 300),
+      applications: snapshot.applications.slice(0, 200),
+      skills: snapshot.skills.slice(0, 100),
+      vaultVerifierHash: snapshot.vaultVerifierHash ?? null,
+      encryptedVaultItems: (snapshot.encryptedVaultItems ?? []).slice(0, 300),
+    };
+    kvJson = JSON.stringify(kvPayload);
+  }
 
   const settingsChanged = !prev || prev.settings !== snapshot.settings;
   const streakChanged = !prev || prev.streak !== snapshot.streak;
@@ -424,7 +471,7 @@ export async function saveDatabaseSnapshot(snapshot: FocusDatabaseSnapshot): Pro
   const tasksChanged = !prev || prev.tasks !== snapshot.tasks;
   const sessionsChanged = !prev || prev.sessions !== snapshot.sessions;
   const eventsChanged = !prev || prev.blockEvents !== snapshot.blockEvents;
-  const kvChanged = kvJson !== lastSavedKvJson;
+  const kvChanged = kvJson !== null && kvJson !== lastSavedKvJson;
 
   if (
     !settingsChanged &&
@@ -519,7 +566,7 @@ export async function saveDatabaseSnapshot(snapshot: FocusDatabaseSnapshot): Pro
           snapshot.blockEvents.slice(0, 500).map((ev) => [ev.id, ev.timestamp, ev.unlocked ? 1 : 0, JSON.stringify(ev)])
         );
       }
-      if (kvChanged) {
+      if (kvChanged && kvJson !== null) {
         await db.runAsync(
           'INSERT OR REPLACE INTO kv_store (key, value, updated_at) VALUES (?, ?, ?)',
           ['snapshot_collections', kvJson, Date.now()]
@@ -527,7 +574,7 @@ export async function saveDatabaseSnapshot(snapshot: FocusDatabaseSnapshot): Pro
       }
       await db.execAsync('COMMIT;');
       lastSavedSnapshot = snapshot;
-      lastSavedKvJson = kvJson;
+      if (kvJson !== null) lastSavedKvJson = kvJson;
     } catch (txErr) {
       await db.execAsync('ROLLBACK;').catch(() => {});
       throw txErr;
@@ -537,12 +584,14 @@ export async function saveDatabaseSnapshot(snapshot: FocusDatabaseSnapshot): Pro
   }
 }
 
-export async function clearDatabase(): Promise<FocusDatabaseSnapshot> {
-  lastSavedSnapshot = null;
-  lastSavedKvJson = null;
-  const fresh = createInitialSnapshot();
-  await saveDatabaseSnapshot(fresh);
-  return fresh;
+export function clearDatabase(): Promise<FocusDatabaseSnapshot> {
+  return enqueueDbWrite(async () => {
+    lastSavedSnapshot = null;
+    lastSavedKvJson = null;
+    const fresh = createInitialSnapshot();
+    await saveDatabaseSnapshotInternal(fresh);
+    return fresh;
+  });
 }
 
 export interface PersistedRuntimeTimerState<T = unknown> {

@@ -28,7 +28,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react-native';
-import { useNowMs, usePeak, useFocusStats } from '@/context/PeakContext';
+import { useFocusStats, useNowMinBucket, useNowMs, usePeak } from '@/context/PeakContext';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -47,9 +47,120 @@ import { formatMinutesCompact, todayKey } from '@/utils/time';
 
 type ProTab = 'work' | 'deep' | 'share';
 
+const BreakGlassControls = React.memo(function BreakGlassControls({
+  onStartBreathing,
+}: {
+  onStartBreathing: () => void;
+}) {
+  const nowTick = useNowMs();
+  const { theme, db, updateSettings, logBlockEvent, hapticTap } = usePeak();
+  const waitMin = db.settings.breakGlassWaitMin ?? 10;
+  const unlockAt = db.settings.breakGlassUnlockAt ?? null;
+  const remSec = unlockAt ? Math.max(0, Math.ceil((unlockAt - nowTick) / 1000)) : 0;
+  const ready = unlockAt !== null && remSec === 0;
+  return (
+    <>
+      <View style={styles.rowBetween}>
+        <IndexLabel index="PAUSE" label="EMERGENCY UNLOCK" />
+        <Text style={{ fontSize: 10, fontWeight: '800', color: theme.textMuted, fontVariant: ['tabular-nums'] }}>
+          {unlockAt ? (ready ? 'READY TO CONFIRM' : `${Math.floor(remSec / 60)}:${String(remSec % 60).padStart(2, '0')} LEFT`) : `${waitMin}M WAIT`}
+        </Text>
+      </View>
+      <View style={{ flexDirection: 'row', gap: 6 }}>
+        {[2, 5, 10].map((m) => {
+          const sel = waitMin === m;
+          return (
+            <Pressable
+              key={m}
+              disabled={unlockAt !== null}
+              onPress={() => updateSettings({ breakGlassWaitMin: m })}
+              style={{
+                flex: 1,
+                paddingVertical: 6,
+                borderRadius: 8,
+                borderWidth: 1,
+                borderColor: sel ? theme.primary : theme.border,
+                backgroundColor: sel ? theme.primary : theme.surfaceAlt,
+                alignItems: 'center',
+                opacity: unlockAt ? 0.5 : 1,
+              }}
+            >
+              <Text style={{ fontSize: 10.5, fontWeight: '800', color: sel ? theme.primaryText : theme.textSecondary }}>
+                {m} MIN
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {!unlockAt ? (
+        <Button
+          title={`Request Emergency Unlock (${waitMin}m Wait)`}
+          variant="secondary"
+          compact
+          fullWidth
+          onPress={() => {
+            updateSettings({ breakGlassUnlockAt: Date.now() + waitMin * 60_000 });
+            hapticTap('warning');
+          }}
+        />
+      ) : ready ? (
+        <View style={styles.inlineRow}>
+          <View style={{ flex: 1 }}>
+            <Button
+              title="Confirm 15m Unlock"
+              compact
+              fullWidth
+              onPress={() => {
+                updateSettings({
+                  breakGlassUnlockAt: null,
+                  lockdownActive: false,
+                  lockdownUntil: null,
+                  quickBlockActive: false,
+                  quickBlockUntil: null,
+                });
+                PeakNative.setQuickBlock(0);
+                logBlockEvent({
+                  itemId: null,
+                  itemName: 'Break Glass',
+                  itemType: 'app',
+                  unlocked: true,
+                  unlockMethod: 'emergency',
+                  reason: 'Break Glass cooldown completed',
+                  durationSec: 15 * 60,
+                });
+                hapticTap('warning');
+                Alert.alert('Unlocked for 15m', 'Temporary emergency access granted and logged.');
+              }}
+            />
+          </View>
+          <Button title="Cancel" variant="secondary" compact onPress={() => updateSettings({ breakGlassUnlockAt: null })} />
+        </View>
+      ) : (
+        <Button
+          title={`Cooling Down · ${Math.floor(remSec / 60)}:${String(remSec % 60).padStart(2, '0')} (Tap to Cancel)`}
+          variant="secondary"
+          compact
+          fullWidth
+          onPress={() => updateSettings({ breakGlassUnlockAt: null })}
+        />
+      )}
+      <View style={{ borderTopWidth: 1, borderTopColor: theme.border, paddingTop: 10 }}>
+        <Button
+          title="Start Breathing Exercise"
+          compact
+          fullWidth
+          variant="secondary"
+          onPress={onStartBreathing}
+        />
+      </View>
+    </>
+  );
+});
+
 export default function ProHubScreen() {
   const router = useRouter();
-  const nowTick = useNowMs();
+  const nowMinBucket = useNowMinBucket();
+  const nowTick = nowMinBucket * 60_000;
   const {
     theme,
     db,
@@ -57,7 +168,6 @@ export default function ProHubScreen() {
     updateSettings,
     startFocusSession,
     setSoundPreset,
-    logBlockEvent,
     addBlockedItem,
     addProfile,
     addProject,
@@ -1231,109 +1341,7 @@ export default function ProHubScreen() {
 
             <SectionHeader title="Emergency Unlock & Breathing" />
             <Card style={{ gap: 10 }}>
-              {(() => {
-                const waitMin = db.settings.breakGlassWaitMin ?? 10;
-                const unlockAt = db.settings.breakGlassUnlockAt ?? null;
-                const remSec = unlockAt ? Math.max(0, Math.ceil((unlockAt - nowTick) / 1000)) : 0;
-                const ready = unlockAt !== null && remSec === 0;
-                return (
-                  <>
-                    <View style={styles.rowBetween}>
-                      <IndexLabel index="PAUSE" label="EMERGENCY UNLOCK" />
-                      <Text style={{ fontSize: 10, fontWeight: '800', color: theme.textMuted, fontVariant: ['tabular-nums'] }}>
-                        {unlockAt ? (ready ? 'READY TO CONFIRM' : `${Math.floor(remSec / 60)}:${String(remSec % 60).padStart(2, '0')} LEFT`) : `${waitMin}M WAIT`}
-                      </Text>
-                    </View>
-                    <View style={{ flexDirection: 'row', gap: 6 }}>
-                      {[2, 5, 10].map((m) => {
-                        const sel = waitMin === m;
-                        return (
-                          <Pressable
-                            key={m}
-                            disabled={unlockAt !== null}
-                            onPress={() => updateSettings({ breakGlassWaitMin: m })}
-                            style={{
-                              flex: 1,
-                              paddingVertical: 6,
-                              borderRadius: 8,
-                              borderWidth: 1,
-                              borderColor: sel ? theme.primary : theme.border,
-                              backgroundColor: sel ? theme.primary : theme.surfaceAlt,
-                              alignItems: 'center',
-                              opacity: unlockAt ? 0.5 : 1,
-                            }}
-                          >
-                            <Text style={{ fontSize: 10.5, fontWeight: '800', color: sel ? theme.primaryText : theme.textSecondary }}>
-                              {m} MIN
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
-                    </View>
-                    {!unlockAt ? (
-                      <Button
-                        title={`Request Emergency Unlock (${waitMin}m Wait)`}
-                        variant="secondary"
-                        compact
-                        fullWidth
-                        onPress={() => {
-                          updateSettings({ breakGlassUnlockAt: Date.now() + waitMin * 60_000 });
-                          hapticTap('warning');
-                        }}
-                      />
-                    ) : ready ? (
-                      <View style={styles.inlineRow}>
-                        <View style={{ flex: 1 }}>
-                          <Button
-                            title="Confirm 15m Unlock"
-                            compact
-                            fullWidth
-                            onPress={() => {
-                              updateSettings({
-                                breakGlassUnlockAt: null,
-                                lockdownActive: false,
-                                lockdownUntil: null,
-                                quickBlockActive: false,
-                                quickBlockUntil: null,
-                              });
-                              PeakNative.setQuickBlock(0);
-                              logBlockEvent({
-                                itemId: null,
-                                itemName: 'Break Glass',
-                                itemType: 'app',
-                                unlocked: true,
-                                unlockMethod: 'emergency',
-                                reason: 'Break Glass cooldown completed',
-                                durationSec: 15 * 60,
-                              });
-                              hapticTap('warning');
-                              Alert.alert('Unlocked for 15m', 'Temporary emergency access granted and logged.');
-                            }}
-                          />
-                        </View>
-                        <Button title="Cancel" variant="secondary" compact onPress={() => updateSettings({ breakGlassUnlockAt: null })} />
-                      </View>
-                    ) : (
-                      <Button
-                        title={`Cooling Down · ${Math.floor(remSec / 60)}:${String(remSec % 60).padStart(2, '0')} (Tap to Cancel)`}
-                        variant="secondary"
-                        compact
-                        fullWidth
-                        onPress={() => updateSettings({ breakGlassUnlockAt: null })}
-                      />
-                    )}
-                    <View style={{ borderTopWidth: 1, borderTopColor: theme.border, paddingTop: 10 }}>
-                      <Button
-                        title="Start Breathing Exercise"
-                        compact
-                        fullWidth
-                        variant="secondary"
-                        onPress={() => setBreathOpen(true)}
-                      />
-                    </View>
-                  </>
-                );
-              })()}
+              <BreakGlassControls onStartBreathing={() => setBreathOpen(true)} />
             </Card>
 
             <SectionHeader title="Auto-Tighten Through the Day" />

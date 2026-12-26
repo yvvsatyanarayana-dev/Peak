@@ -27,7 +27,7 @@ import {
   Wifi,
   X,
 } from 'lucide-react-native';
-import { useNowMs, usePeak, useFocusStats } from '@/context/PeakContext';
+import { useFocusStats, useNowMinBucket, useNowMs, usePeak } from '@/context/PeakContext';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -64,8 +64,20 @@ import { format12h, formatRemainingMs } from '@/utils/time';
 
 const DAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
-export default function RulesScreen() {
+const LiveRemainingText = React.memo(function LiveRemainingText({
+  untilMs,
+  prefix = '',
+}: {
+  untilMs: number | null | undefined;
+  prefix?: string;
+}) {
   const nowMs = useNowMs();
+  return <>{prefix}{formatRemainingMs(untilMs ?? null, nowMs)}</>;
+});
+
+export default function RulesScreen() {
+  const nowMinBucket = useNowMinBucket();
+  const nowMs = nowMinBucket * 60_000;
   const {
     theme,
     db,
@@ -380,7 +392,7 @@ export default function RulesScreen() {
     [db.automationRules]
   );
 
-  const nowMinBucket = Math.floor(nowMs / 60_000);
+  // Uses nowMinBucket directly for minute-level checks
   const liveEvalCtx = useMemo(() => {
     const wifiSsid = env.nativeBridgeAvailable ? PeakNative.getCurrentWifiSsid() : null;
     return {
@@ -608,7 +620,11 @@ export default function RulesScreen() {
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.cardTitle, { color: theme.text }]}>
-                  {isLockdown ? `Lockdown: ${formatRemainingMs(db.settings.lockdownUntil, nowMs)}` : 'Lockdown Mode'}
+                  {isLockdown ? (
+                    <LiveRemainingText untilMs={db.settings.lockdownUntil} prefix="Lockdown: " />
+                  ) : (
+                    'Lockdown Mode'
+                  )}
                 </Text>
                 <Text style={[styles.cardSub, { color: theme.textSecondary }]}>
                   Locks all rules until timer ends
@@ -797,7 +813,7 @@ export default function RulesScreen() {
                   <View style={{ flex: 1 }}>
                     <Text style={{ color: theme.text, fontWeight: '700', fontSize: 13 }}>{c.description}</Text>
                     <Text style={{ color: theme.amber, fontSize: 11, marginTop: 2 }}>
-                      Applies in {formatRemainingMs(c.executeAfter, nowMs)}
+                      <LiveRemainingText untilMs={c.executeAfter} prefix="Applies in " />
                     </Text>
                   </View>
                   <Button title="Cancel" variant="secondary" compact onPress={() => cancelDelayedChange(c.id)} />

@@ -18,7 +18,7 @@ import {
   X,
   Zap,
 } from 'lucide-react-native';
-import { useNowMs, usePeak, usePeakTimer } from '@/context/PeakContext';
+import { useNowMinBucket, usePeak, usePeakTimer } from '@/context/PeakContext';
 import { PeakNative } from '@/modules/peak-blocker/src';
 import { QuickSearchModal } from '@/components/ui/QuickSearchModal';
 import { FocusProofModal } from '@/components/ui/FocusProofModal';
@@ -69,7 +69,8 @@ const NAV_PAD = 5;
 export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock({ state }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const nowMs = useNowMs();
+  const nowMinBucket = useNowMinBucket();
+  const nowMs = nowMinBucket * 60_000;
   const timer = usePeakTimer();
   const { theme, db, soundPreset, setSoundPreset, updateSettings, startFocusSession, startQuickBlock, stopQuickBlock, hapticTap } = usePeak();
   const [searchOpen, setSearchOpen] = useState(false);
@@ -118,7 +119,6 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
   const isLockdown =
     db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
 
-  const nowMinBucket = Math.floor(nowMs / 60_000);
   const nextTimetableBlock = useMemo(() => {
     const now = new Date(nowMinBucket * 60_000);
     const day = now.getDay();
@@ -328,10 +328,10 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
             {nextTimetableBlock ? (
               <Pressable
                 onPress={() => {
-                  const now = new Date(nowMs);
+                  const now = new Date();
                   const nowMin = now.getHours() * 60 + now.getMinutes();
                   const remMin = Math.max(5, nextTimetableBlock.e - Math.max(nowMin, nextTimetableBlock.s));
-                  const endD = new Date(nowMs);
+                  const endD = new Date(now.getTime());
                   endD.setHours(Math.floor(nextTimetableBlock.e / 60), nextTimetableBlock.e % 60, 0, 0);
                   launchQuickPreset(nextTimetableBlock.b.title, remMin, 'custom', endD.getTime());
                 }}

@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Clock, Play } from 'lucide-react-native';
-import { useNowMs, usePeak } from '@/context/PeakContext';
+import { useNowMinBucket, usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import { isTimeWithinWindow, parseHHMM } from '@/utils/time';
@@ -18,10 +18,8 @@ function fmtDurationHM(totalMin: number): string {
 
 export const TimeLeftCard: React.FC = React.memo(function TimeLeftCard() {
   const router = useRouter();
-  const nowMs = useNowMs();
+  const nowMinBucket = useNowMinBucket();
   const { theme, db, startFocusSession, hapticTap } = usePeak();
-  // Quantize to whole minutes so active timers don't recompute 60x/min
-  const nowMinBucket = Math.floor(nowMs / 60_000);
 
   const timeData = useMemo(() => {
     const dt = new Date(nowMinBucket * 60_000);

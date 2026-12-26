@@ -409,9 +409,9 @@ object PeakRuleEngine {
     } catch (_: Exception) {
       JSONObject()
     }
+    rebuildRuleIndex(parsed)
     cachedRulesObj = parsed
     cachedRulesLoaded = true
-    rebuildRuleIndex(parsed)
     PeakWidgetProvider.refreshAll(context)
   }
 
@@ -770,10 +770,13 @@ object PeakRuleEngine {
         }
       }
 
+      val sameDay = isItemUsageFromToday(item)
       if (item.optBoolean("isEnabled", true)) {
       if (quickBlockUntil > now) {
-        val mMin = maxOf(item.optInt("usedTodaySec", 0).toLong(), getLiveUsageTodaySec(context, packageName)) / 60L
-        val mLaunches = maxOf(item.optInt("launchesToday", 0), getNativeLaunchesToday(context, packageName))
+        val syncedUsedSec = if (sameDay) item.optInt("usedTodaySec", 0).toLong() else 0L
+        val syncedLaunches = if (sameDay) item.optInt("launchesToday", 0) else 0
+        val mMin = maxOf(syncedUsedSec, getLiveUsageTodaySec(context, packageName)) / 60L
+        val mLaunches = maxOf(syncedLaunches, getNativeLaunchesToday(context, packageName))
         val qReason = if (mMin > 0L || mLaunches > 0) {
           "Quick Block active · ${mLaunches}× opened · ${mMin}m today"
         } else {
@@ -833,7 +836,6 @@ object PeakRuleEngine {
         )
       }
 
-      val sameDay = isItemUsageFromToday(item)
       val dailyLimitMin = item.optInt("dailyLimitMin", 0)
       if (dailyLimitMin > 0) {
         val syncedUsedSec = if (sameDay) item.optInt("usedTodaySec", 0).toLong() else 0L
@@ -957,7 +959,8 @@ object PeakRuleEngine {
       // Full Block rule: when dailyLimitMin == 0 (and not whitelisted / paused / temp-unlocked),
       // block the app immediately so the UI's "FULL BLOCK" state always matches real blocking.
       if (dailyLimitMin == 0) {
-        val mirrorSec = maxOf(item.optInt("usedTodaySec", 0).toLong(), getLiveUsageTodaySec(context, packageName))
+        val syncedMirrorSec = if (sameDay) item.optInt("usedTodaySec", 0).toLong() else 0L
+        val mirrorSec = maxOf(syncedMirrorSec, getLiveUsageTodaySec(context, packageName))
         val mirrorMin = mirrorSec / 60L
         val launches = maxOf(item.optInt("launchesToday", 0), getNativeLaunchesToday(context, packageName))
         val mirrorMsg = if (mirrorMin > 0L || launches > 0) {

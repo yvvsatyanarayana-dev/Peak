@@ -29,7 +29,6 @@ import { PeakHeroCard } from '@/components/ui/PeakHeroCard';
 import { WeeklyStreakStrip } from '@/components/ui/WeeklyStreakStrip';
 import { SwipeSheet } from '@/components/ui/SwipeSheet';
 import { ControlCenterModal } from '@/components/ui/ControlCenterModal';
-import { FlipTelemetryCard } from '@/components/ui/FlipTelemetryCard';
 import { BoxBreathingModal } from '@/components/ui/BoxBreathingModal';
 import { ZenStandbyModal } from '@/components/ui/ZenStandbyModal';
 import { MotionView } from '@/components/ui/MotionView';
@@ -949,22 +948,10 @@ export default function HomeScreen() {
               case 'summary':
                 return (
               <MotionView key="summary" delay={40} distance={8}>
-        <FlipTelemetryCard
-          backIndex="PCB"
-          backTitle="FOCUS STATS"
-          style={{ marginTop: 8 }}
-          metrics={[
-            { label: 'TODAY', value: `${stats.todayFocusMin}m` },
-            { label: 'GOAL', value: `${db.settings.dailyGoalMinutes}m` },
-            { label: 'SAVED', value: `${stats.totalSavedMin}m` },
-            { label: 'LEVEL', value: `LV ${stats.level}` },
-          ]}
-          footerNote={`STREAK ${db.streak.current}D · ${stats.todayDeflected} BLOCKED TODAY`}
-        >
         <Card
           flush
           onPress={() => router.push('/(tabs)/stats')}
-          style={{ flexDirection: 'row', alignItems: 'stretch' }}
+          style={{ flexDirection: 'row', alignItems: 'stretch', marginTop: 8 }}
         >
           <View style={[styles.ruledCell, { flex: 1.2 }]}>
             <View style={styles.rowBetween}>
@@ -988,7 +975,6 @@ export default function HomeScreen() {
             </Text>
           </View>
         </Card>
-        </FlipTelemetryCard>
         </MotionView>
                 );
               case 'wallet':
