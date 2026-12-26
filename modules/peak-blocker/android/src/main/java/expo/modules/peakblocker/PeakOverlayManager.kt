@@ -463,7 +463,6 @@ object PeakOverlayManager {
         }
       }
 
-      val cleanLabel = label.trim().ifEmpty { "FOCUS" }
       studyPillLabelView?.text = cleanLabel
 
       val safeTotalMs = totalMs.coerceAtLeast(60_000L)
