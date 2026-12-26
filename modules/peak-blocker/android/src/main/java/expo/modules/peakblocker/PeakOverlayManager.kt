@@ -184,8 +184,18 @@ object PeakOverlayManager {
         dismissedStudyPillEndMs = 0L
         dismissedStudyPillLabel = ""
       }
+      val cleanLabel = label.trim().ifEmpty { "FOCUS" }
+      if (
+        studyPill != null &&
+        studyPillRunnable != null &&
+        kotlin.math.abs(activeStudyPillEndMs - untilMs) <= 2_000L &&
+        activeStudyPillLabel == cleanLabel &&
+        studyPillThemeKey == "$isDark:$accentPreset"
+      ) {
+        return@post
+      }
       activeStudyPillEndMs = untilMs
-      activeStudyPillLabel = label
+      activeStudyPillLabel = cleanLabel
       val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
       val dm = context.resources.displayMetrics
       val density = dm.density
