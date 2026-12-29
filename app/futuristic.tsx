@@ -33,7 +33,7 @@ import {
   Users,
   X,
 } from 'lucide-react-native';
-import { usePeak, usePeakTimer, useFocusStats } from '@/context/PeakContext';
+import { useNowMinBucket, usePeak, usePeakTimer, useFocusStats } from '@/context/PeakContext';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { QuickCaptureModal } from '@/components/ui/QuickCaptureModal';
@@ -68,9 +68,209 @@ const LANDMARKS = [
   { name: 'Mount Everest', meters: 8849 },
 ];
 
+const HoldToUnlockCard = React.memo(function HoldToUnlockCard({
+  holdTargetSec,
+  onSelectTargetSec,
+}: {
+  holdTargetSec: number;
+  onSelectTargetSec: (sec: number) => void;
+}) {
+  const { theme, hapticTap } = usePeak();
+  const [holding, setHolding] = useState(false);
+  const [holdElapsed, setHoldElapsed] = useState(0);
+  const holdRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    if (!holding) {
+      if (holdRef.current) clearInterval(holdRef.current);
+      return;
+    }
+    holdRef.current = setInterval(() => {
+      setHoldElapsed((prev) => {
+        const next = Number((prev + 0.1).toFixed(1));
+        if (next >= holdTargetSec) {
+          setHolding(false);
+          hapticTap('success');
+          Alert.alert('Hold Complete', `Held for ${holdTargetSec}s — mindful pause complete.`);
+          return 0;
+        }
+        return next;
+      });
+    }, 100);
+    return () => {
+      if (holdRef.current) clearInterval(holdRef.current);
+    };
+  }, [holding, holdTargetSec, hapticTap]);
+
+  return (
+    <Card style={{ alignItems: 'center', paddingVertical: 20 }}>
+      <DotGridBackdrop spacing={14} opacity={0.7} />
+      <IndexLabel index="09" label={`PRESS & HOLD ${holdTargetSec}S`} />
+      <Pressable
+        onPressIn={() => setHolding(true)}
+        onPressOut={() => {
+          setHolding(false);
+          setHoldElapsed(0);
+        }}
+        style={[
+          styles.holdPad,
+          {
+            backgroundColor: holding ? theme.primary : theme.surfaceAlt,
+            borderColor: holding ? theme.primary : theme.borderStrong,
+          },
+        ]}
+      >
+        <Fingerprint size={34} color={holding ? theme.primaryText : theme.text} />
+        <Text style={{ fontSize: 11, fontWeight: '900', letterSpacing: 1.0, marginTop: 6, color: holding ? theme.primaryText : theme.text }}>
+          {holding ? `${(holdTargetSec - holdElapsed).toFixed(1)}S` : 'HOLD HERE'}
+        </Text>
+      </Pressable>
+      <SegmentedMeter value={holdElapsed / holdTargetSec} segments={20} height={5} style={{ marginTop: 14 }} />
+      <View style={{ flexDirection: 'row', gap: 6, width: '100%', marginTop: 12 }}>
+        {[15, 30, 60, 120].map((sec) => {
+          const active = holdTargetSec === sec;
+          return (
+            <Pressable
+              key={sec}
+              onPress={() => {
+                hapticTap('light');
+                onSelectTargetSec(sec);
+              }}
+              style={[
+                styles.chip,
+                {
+                  backgroundColor: active ? theme.primary : theme.surfaceAlt,
+                  borderColor: active ? theme.primary : theme.border,
+                },
+              ]}
+            >
+              <Text style={{ fontSize: 10, fontWeight: '800', color: active ? theme.primaryText : theme.textSecondary }}>
+                {sec}S
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </Card>
+  );
+});
+
+const DeskModeModal = React.memo(function DeskModeModal({
+  visible,
+  currentTaskTitle,
+  onClose,
+}: {
+  visible: boolean;
+  currentTaskTitle: string | null;
+  onClose: () => void;
+}) {
+  if (!visible) return null;
+  return <DeskModeModalContent currentTaskTitle={currentTaskTitle} onClose={onClose} />;
+});
+
+const DeskModeModalContent = React.memo(function DeskModeModalContent({
+  currentTaskTitle,
+  onClose,
+}: {
+  currentTaskTitle: string | null;
+  onClose: () => void;
+}) {
+  const timer = usePeakTimer();
+  const { theme, startFocusSession } = usePeak();
+  return (
+    <Modal visible animationType="fade" transparent={false}>
+      <SafeAreaView style={[styles.deskScreen, { backgroundColor: theme.bg }]}>
+        <DotGridBackdrop spacing={18} opacity={0.6} />
+        <Pressable onPress={onClose} style={styles.deskClose}>
+          <X size={24} color={theme.textSecondary} />
+        </Pressable>
+        <IndexLabel index="DESK" label={timer.isRunning ? 'FOCUS LIVE' : 'STANDBY'} />
+        <Text style={[styles.deskClock, { color: theme.text }]}>
+          {timer.isRunning ? formatClock(timer.remainingSec) : '25:00'}
+        </Text>
+        <Text style={{ color: theme.textSecondary, fontSize: 15, fontWeight: '700', marginTop: 8 }}>
+          {currentTaskTitle ?? 'Ready for deep focus'}
+        </Text>
+        <View style={{ flexDirection: 'row', gap: 10, marginTop: 32, width: '100%', maxWidth: 300 }}>
+          {!timer.isRunning ? (
+            <Button
+              title="Start 25m Focus"
+              fullWidth
+              onPress={() => startFocusSession({ label: currentTaskTitle ?? 'Desk Focus', mode: 'pomodoro', focusMin: 25, breakMin: 5, cyclesTarget: 4 })}
+            />
+          ) : (
+            <View
+              style={{
+                flex: 1,
+                height: 46,
+                borderRadius: Radius.lg,
+                borderWidth: 1,
+                borderColor: theme.border,
+                backgroundColor: theme.surfaceAlt,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Text style={{ color: theme.textSecondary, fontSize: 13, fontWeight: '700' }}>
+                Timer Locked · Runs Until Complete
+              </Text>
+            </View>
+          )}
+        </View>
+      </SafeAreaView>
+    </Modal>
+  );
+});
+
+const ShareStudyRoomButton = React.memo(function ShareStudyRoomButton({
+  roomLabel,
+  syncFocusMin,
+}: {
+  roomLabel: string;
+  syncFocusMin: number;
+}) {
+  const timer = usePeakTimer();
+  const { db, updateSettings, hapticTap } = usePeak();
+  return (
+    <Button
+      title="Share Sync Invite (Offline)"
+      variant="secondary"
+      compact
+      fullWidth
+      style={{ marginTop: 8 }}
+      onPress={async () => {
+        const code =
+          db.settings.focusRoomCode ||
+          `PK-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+        const label = roomLabel.trim() || db.settings.focusRoomLabel || 'Study Room';
+        if (!db.settings.focusRoomCode) {
+          updateSettings({ focusRoomCode: code, focusRoomLabel: label });
+        }
+        const packet = encodeStudySyncPacket({
+          roomCode: code,
+          roomLabel: label,
+          sender: db.settings.examTitle || db.settings.focusRoomLabel || 'Friend',
+          focusMinutes: timer.isRunning
+            ? Math.max(5, Math.round(timer.totalSec / 60))
+            : syncFocusMin,
+          streakDays: db.streak.current,
+          isRunning: timer.isRunning,
+        });
+        try {
+          await Share.share({
+            message: `Join my Peak offline study room "${label}" (${code}):\n${packet}`,
+          });
+          hapticTap('success');
+        } catch {
+          Alert.alert('Study Code Ready', packet);
+        }
+      }}
+    />
+  );
+});
+
 export default function FuturisticLabScreen() {
   const router = useRouter();
-  const timer = usePeakTimer();
   const {
     theme,
     db,
@@ -175,31 +375,7 @@ export default function FuturisticLabScreen() {
 
   // Hold to Unlock live interaction
   const holdTargetSec = db.settings.holdToUnlockSec || 60;
-  const [holding, setHolding] = useState(false);
-  const [holdElapsed, setHoldElapsed] = useState(0);
-  const holdRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  useEffect(() => {
-    if (!holding) {
-      if (holdRef.current) clearInterval(holdRef.current);
-      return;
-    }
-    holdRef.current = setInterval(() => {
-      setHoldElapsed((prev) => {
-        const next = Number((prev + 0.1).toFixed(1));
-        if (next >= holdTargetSec) {
-          setHolding(false);
-          hapticTap('success');
-          Alert.alert('Hold Complete', `Held for ${holdTargetSec}s — mindful pause complete.`);
-          return 0;
-        }
-        return next;
-      });
-    }, 100);
-    return () => {
-      if (holdRef.current) clearInterval(holdRef.current);
-    };
-  }, [holding, holdTargetSec, hapticTap]);
+  // Removed root 10Hz holdElapsed state; now isolated in HoldToUnlockCard
 
   const handleScanBookBarcode = async () => {
     try {
@@ -235,18 +411,23 @@ export default function FuturisticLabScreen() {
   };
 
   // Real 24h Day Orbit arrays from today's SQLite sessions & block events
-  const today = todayKey();
+  const nowMinBucket = useNowMinBucket();
+  const nowDtFromBucket = new Date(nowMinBucket * 60_000);
+  const today = todayKey(nowDtFromBucket);
+  const currentHour = nowDtFromBucket.getHours();
   const { focusHours, blockHours } = useMemo(() => {
     const f = Array(24).fill(false);
     const b = Array(24).fill(false);
     for (const s of db.sessions) {
-      if (todayKey(new Date(s.startTime)) === today) {
-        f[new Date(s.startTime).getHours()] = true;
+      const dt = new Date(s.startTime);
+      if (todayKey(dt) === today) {
+        f[dt.getHours()] = true;
       }
     }
     for (const e of db.blockEvents) {
-      if (todayKey(new Date(e.timestamp)) === today) {
-        b[new Date(e.timestamp).getHours()] = true;
+      const dt = new Date(e.timestamp);
+      if (todayKey(dt) === today) {
+        b[dt.getHours()] = true;
       }
     }
     return { focusHours: f, blockHours: b };
@@ -618,14 +799,18 @@ export default function FuturisticLabScreen() {
                   compact
                   onPress={() => {
                     if (!nfcName.trim()) return;
+                    const scannedTag = PeakNative.readLastNfcTag();
                     addNfcStation({
                       name: nfcName.trim(),
                       zone: nfcZone,
-                      tagId: `PEAK-${nfcZone.toUpperCase()}-${Date.now().toString(36).slice(-4)}`,
+                      tagId: scannedTag || `PEAK-${nfcZone.toUpperCase()}-${Date.now().toString(36).slice(-4)}`,
                       profileId: db.settings.activeProfileId,
                       focusMin: nfcZone === 'desk' ? 45 : 25,
                     });
                     setNfcName('');
+                    if (scannedTag) {
+                      Alert.alert('NFC Station Bound', `Bound real tag UID ${scannedTag} to ${nfcName.trim()}.`);
+                    }
                   }}
                 />
               </View>
@@ -692,55 +877,10 @@ export default function FuturisticLabScreen() {
           <>
             {/* Hold to Unlock (60s) */}
             <SectionHeader title="Hold to Unlock" />
-            <Card style={{ alignItems: 'center', paddingVertical: 20 }}>
-              <DotGridBackdrop spacing={14} opacity={0.7} />
-              <IndexLabel index="09" label={`PRESS & HOLD ${holdTargetSec}S`} />
-              <Pressable
-                onPressIn={() => setHolding(true)}
-                onPressOut={() => {
-                  setHolding(false);
-                  setHoldElapsed(0);
-                }}
-                style={[
-                  styles.holdPad,
-                  {
-                    backgroundColor: holding ? theme.primary : theme.surfaceAlt,
-                    borderColor: holding ? theme.primary : theme.borderStrong,
-                  },
-                ]}
-              >
-                <Fingerprint size={34} color={holding ? theme.primaryText : theme.text} />
-                <Text style={{ fontSize: 11, fontWeight: '900', letterSpacing: 1.0, marginTop: 6, color: holding ? theme.primaryText : theme.text }}>
-                  {holding ? `${(holdTargetSec - holdElapsed).toFixed(1)}S` : 'HOLD HERE'}
-                </Text>
-              </Pressable>
-              <SegmentedMeter value={holdElapsed / holdTargetSec} segments={20} height={5} style={{ marginTop: 14 }} />
-              <View style={{ flexDirection: 'row', gap: 6, width: '100%', marginTop: 12 }}>
-                {[15, 30, 60, 120].map((sec) => {
-                  const active = holdTargetSec === sec;
-                  return (
-                    <Pressable
-                      key={sec}
-                      onPress={() => {
-                        hapticTap('light');
-                        updateSettings({ holdToUnlockSec: sec });
-                      }}
-                      style={[
-                        styles.chip,
-                        {
-                          backgroundColor: active ? theme.primary : theme.surfaceAlt,
-                          borderColor: active ? theme.primary : theme.border,
-                        },
-                      ]}
-                    >
-                      <Text style={{ fontSize: 10, fontWeight: '800', color: active ? theme.primaryText : theme.textSecondary }}>
-                        {sec}S
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </Card>
+            <HoldToUnlockCard
+              holdTargetSec={holdTargetSec}
+              onSelectTargetSec={(sec) => updateSettings({ holdToUnlockSec: sec })}
+            />
 
             {/* Flashcards & Spaced Revision */}
             <SectionHeader title={`Flashcards & Spaced Revision (${dueCards.length} Due)`} />
@@ -944,7 +1084,7 @@ export default function FuturisticLabScreen() {
 
             <SectionHeader title="Day Orbit (24 Hours)" />
             <Card style={{ alignItems: 'center' }}>
-              <DayOrbitRing focusHours={focusHours} blockHours={blockHours} />
+              <DayOrbitRing focusHours={focusHours} blockHours={blockHours} curHour={currentHour} />
             </Card>
 
             {/* Energy Map */}
@@ -1386,40 +1526,7 @@ export default function FuturisticLabScreen() {
                   })}
                 </View>
               </View>
-              <Button
-                title="Share Sync Invite (Offline)"
-                variant="secondary"
-                compact
-                fullWidth
-                style={{ marginTop: 8 }}
-                onPress={async () => {
-                  const code =
-                    db.settings.focusRoomCode ||
-                    `PK-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
-                  const label = roomLabel.trim() || db.settings.focusRoomLabel || 'Study Room';
-                  if (!db.settings.focusRoomCode) {
-                    updateSettings({ focusRoomCode: code, focusRoomLabel: label });
-                  }
-                  const packet = encodeStudySyncPacket({
-                    roomCode: code,
-                    roomLabel: label,
-                    sender: db.settings.examTitle || db.settings.focusRoomLabel || 'Friend',
-                    focusMinutes: timer.isRunning
-                      ? Math.max(5, Math.round(timer.totalSec / 60))
-                      : syncFocusMin,
-                    streakDays: db.streak.current,
-                    isRunning: timer.isRunning,
-                  });
-                  try {
-                    await Share.share({
-                      message: `Join my Peak offline study room "${label}" (${code}):\n${packet}`,
-                    });
-                    hapticTap('success');
-                  } catch {
-                    Alert.alert('Study Code Ready', packet);
-                  }
-                }}
-              />
+              <ShareStudyRoomButton roomLabel={roomLabel} syncFocusMin={syncFocusMin} />
               <View style={[styles.inlineRow, { marginTop: 8 }]}>
                 <TextInput
                   value={syncInput}
@@ -1478,7 +1585,7 @@ export default function FuturisticLabScreen() {
                               mode: 'custom',
                               focusMin: decoded.focusMinutes,
                             });
-                            router.push('/focus');
+                            router.push('/(tabs)/focus');
                           },
                         },
                       ]
@@ -1528,7 +1635,7 @@ export default function FuturisticLabScreen() {
                             mode: 'custom',
                             focusMin: peer.focusMinutes,
                           });
-                          router.push('/focus');
+                          router.push('/(tabs)/focus');
                         }}
                         style={{
                           paddingHorizontal: 10,
@@ -1592,47 +1699,11 @@ export default function FuturisticLabScreen() {
       </ScrollView>
 
       {/* Desk Mode Full-Screen Minimal Timer */}
-      <Modal visible={deskOpen} animationType="fade" transparent={false}>
-        <SafeAreaView style={[styles.deskScreen, { backgroundColor: theme.bg }]}>
-          <DotGridBackdrop spacing={18} opacity={0.6} />
-          <Pressable onPress={() => setDeskOpen(false)} style={styles.deskClose}>
-            <X size={24} color={theme.textSecondary} />
-          </Pressable>
-          <IndexLabel index="DESK" label={timer.isRunning ? 'FOCUS LIVE' : 'STANDBY'} />
-          <Text style={[styles.deskClock, { color: theme.text }]}>
-            {timer.isRunning ? formatClock(timer.remainingSec) : '25:00'}
-          </Text>
-          <Text style={{ color: theme.textSecondary, fontSize: 15, fontWeight: '700', marginTop: 8 }}>
-            {currentTask ? currentTask.title : 'Ready for deep focus'}
-          </Text>
-          <View style={{ flexDirection: 'row', gap: 10, marginTop: 32, width: '100%', maxWidth: 300 }}>
-            {!timer.isRunning ? (
-              <Button
-                title="Start 25m Focus"
-                fullWidth
-                onPress={() => startFocusSession({ label: currentTask?.title ?? 'Desk Focus', mode: 'pomodoro', focusMin: 25, breakMin: 5, cyclesTarget: 4 })}
-              />
-            ) : (
-              <View
-                style={{
-                  flex: 1,
-                  height: 46,
-                  borderRadius: Radius.lg,
-                  borderWidth: 1,
-                  borderColor: theme.border,
-                  backgroundColor: theme.surfaceAlt,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Text style={{ color: theme.textSecondary, fontSize: 13, fontWeight: '700' }}>
-                  Timer Locked · Runs Until Complete
-                </Text>
-              </View>
-            )}
-          </View>
-        </SafeAreaView>
-      </Modal>
+      <DeskModeModal
+        visible={deskOpen}
+        currentTaskTitle={currentTask ? currentTask.title : null}
+        onClose={() => setDeskOpen(false)}
+      />
       <QuickCaptureModal visible={captureOpen} onClose={() => setCaptureOpen(false)} />
     </SafeAreaView>
   );

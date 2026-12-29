@@ -795,9 +795,12 @@ export function extractReadableTextFromPdf(rawBinaryString: string): string {
       for (let i = 0; i < body.length; i++) bytes[i] = body.charCodeAt(i) & 0xff;
       const inflated = inflateZlib(bytes);
       if (inflated) {
-        let str = '';
-        for (let i = 0; i < inflated.length; i++) str += String.fromCharCode(inflated[i]);
-        decodedText = str;
+        const parts: string[] = [];
+        const CHUNK = 16384;
+        for (let i = 0; i < inflated.length; i += CHUNK) {
+          parts.push(String.fromCharCode(...inflated.subarray(i, Math.min(i + CHUNK, inflated.length))));
+        }
+        decodedText = parts.join('');
       }
     }
 

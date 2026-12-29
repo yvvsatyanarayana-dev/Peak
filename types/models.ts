@@ -148,6 +148,8 @@ export interface SettingsRecord {
   relapseAutoShieldEnabled?: boolean;    // Auto-arm 25m Quick Block 5m before predicted relapse hour
   floatingStudyPillEnabled?: boolean;    // Always-on-top study timer pill over allowed apps
   cognitiveTwinEnabled?: boolean;        // Real-time OS-level Cognitive Digital Twin
+  todayScrollEvents?: number;            // Daily scroll event counter (resets at midnight)
+  todayScrollEventsDate?: string;        // YYYY-MM-DD key for todayScrollEvents
   lastBackupAt?: number | null;          // Timestamp of last exported .peak backup
   oneiricSeed?: {
     title: string;

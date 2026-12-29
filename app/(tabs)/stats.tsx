@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Alert, AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Download,
@@ -70,44 +71,63 @@ export default function StatsScreen() {
     { packageName: string; name: string; minutes: number }[]
   >([]);
 
+  const refreshTopUsedToday = useCallback(() => {
+    const raw = PeakNative.getUsageStatsToday();
+    if (raw.length === 0) {
+      setTopUsedToday([]);
+      return;
+    }
+    const installed = PeakNative.getInstalledApps();
+    const names = new Map(installed.map((a) => [a.packageName, a.name]));
+    setTopUsedToday(
+      raw
+        .filter((e) => e.totalTimeMs >= 60_000 && names.has(e.packageName))
+        .sort((a, b) => b.totalTimeMs - a.totalTimeMs)
+        .slice(0, 6)
+        .map((e) => ({
+          packageName: e.packageName,
+          name: names.get(e.packageName) ?? e.packageName,
+          minutes: Math.round(e.totalTimeMs / 60_000),
+        }))
+    );
+  }, []);
+
   // Let the dock tab switch paint Frame 1 immediately (<16ms), then stagger heavy SVG
   // charts (90ms) and native UsageStats/PackageManager query (180ms) so animations stay 60fps.
   useEffect(() => {
     let cancelled = false;
     let chartsTimer: ReturnType<typeof setTimeout> | null = null;
-    let usageTimer: ReturnType<typeof setTimeout> | null = null;
     const raf = requestAnimationFrame(() => {
       if (cancelled) return;
       chartsTimer = setTimeout(() => {
         if (!cancelled) setShowAllCharts(true);
       }, 90);
-      usageTimer = setTimeout(() => {
-        if (cancelled) return;
-        const raw = PeakNative.getUsageStatsToday();
-        if (raw.length === 0) return;
-        const installed = PeakNative.getInstalledApps();
-        const names = new Map(installed.map((a) => [a.packageName, a.name]));
-        if (cancelled) return;
-        setTopUsedToday(
-          raw
-            .filter((e) => e.totalTimeMs >= 60_000 && names.has(e.packageName))
-            .sort((a, b) => b.totalTimeMs - a.totalTimeMs)
-            .slice(0, 6)
-            .map((e) => ({
-              packageName: e.packageName,
-              name: names.get(e.packageName) ?? e.packageName,
-              minutes: Math.round(e.totalTimeMs / 60_000),
-            }))
-        );
-      }, 180);
     });
     return () => {
       cancelled = true;
       cancelAnimationFrame(raf);
       if (chartsTimer) clearTimeout(chartsTimer);
-      if (usageTimer) clearTimeout(usageTimer);
     };
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      let cancelled = false;
+      const usageTimer = setTimeout(() => {
+        if (!cancelled) refreshTopUsedToday();
+      }, 180);
+      const sub = AppState.addEventListener('change', (next) => {
+        if (next === 'active' && !cancelled) {
+          refreshTopUsedToday();
+        }
+      });
+      return () => {
+        cancelled = true;
+        clearTimeout(usageTimer);
+        sub.remove();
+      };
+    }, [refreshTopUsedToday])
+  );
 
   const periodStats = useMemo(
     () => computePeriodAnalytics(db, reportPeriod, liveFocusMinBucket * 60),
@@ -139,9 +159,9 @@ export default function StatsScreen() {
         dailyGoalMin: db.settings.dailyGoalMinutes,
         todayDeflected: stats.todayDeflected,
         todayUnlocked: stats.todayUnlocked,
-        todayScrollEvents: db.settings.totalScrollEvents || 0,
+        todayScrollEvents: db.settings.todayScrollEvents || 0,
       }),
-    [stats.todayFocusMin, db.settings.dailyGoalMinutes, stats.todayDeflected, stats.todayUnlocked, db.settings.totalScrollEvents]
+    [stats.todayFocusMin, db.settings.dailyGoalMinutes, stats.todayDeflected, stats.todayUnlocked, db.settings.todayScrollEvents]
   );
 
   const recentIntentions = useMemo(
@@ -152,6 +172,7 @@ export default function StatsScreen() {
     [db.blockEvents]
   );
 
+  const streakCurrent = db.streak.current;
   const radarAxes = useMemo(
     () => [
       { label: 'FOCUS', value: Math.min(1, stats.todayFocusMin / Math.max(15, db.settings.dailyGoalMinutes)) },
@@ -159,9 +180,9 @@ export default function StatsScreen() {
         label: 'SHIELD',
         value: stats.todayBlocksTotal > 0 ? stats.todayDeflected / stats.todayBlocksTotal : 1,
       },
-      { label: 'STREAK', value: Math.min(1, db.streak.current / 7) },
+      { label: 'STREAK', value: Math.min(1, streakCurrent / 7) },
       { label: 'CLEAN', value: Math.max(0, 1 - stats.todayUnlocked * 0.2) },
-      { label: 'SCROLL', value: Math.max(0, 1 - (db.settings.totalScrollEvents || 0) / 600) },
+      { label: 'SCROLL', value: Math.max(0, 1 - (db.settings.todayScrollEvents || 0) / 600) },
     ],
     [
       stats.todayFocusMin,
@@ -169,9 +190,15 @@ export default function StatsScreen() {
       stats.todayDeflected,
       stats.todayUnlocked,
       db.settings.dailyGoalMinutes,
-      db.settings.totalScrollEvents,
-      db.streak,
+      db.settings.todayScrollEvents,
+      streakCurrent,
     ]
+  );
+
+  const fatigue = useMemo(() => computeFatigueReport(db.sessions), [db.sessions]);
+  const blockedIdentifierSet = useMemo(
+    () => new Set(db.blockedItems.map((b) => b.identifier)),
+    [db.blockedItems]
   );
 
   const brutalTruths = useMemo(() => {
@@ -454,7 +481,7 @@ export default function StatsScreen() {
             </View>
           ) : (
             topUsedToday.map((app) => {
-              const alreadyBlocked = db.blockedItems.some((b) => b.identifier === app.packageName);
+              const alreadyBlocked = blockedIdentifierSet.has(app.packageName);
               return (
                 <View key={app.packageName} style={styles.rowBetween}>
                   <View style={{ flex: 1, paddingRight: 8 }}>
@@ -748,7 +775,6 @@ export default function StatsScreen() {
         {/* 5. DISCIPLINE, RECOVERY & ACHIEVEMENTS */}
         <CollapsibleSection title="Brain Fatigue Check">
         {(() => {
-          const fatigue = computeFatigueReport(db.sessions);
           const warn = fatigue.level === 'BURNOUT RISK' || fatigue.level === 'TIRED';
           return (
             <Card style={{ gap: 8 }}>

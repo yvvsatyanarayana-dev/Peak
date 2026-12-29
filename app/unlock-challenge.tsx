@@ -1,7 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Alert, AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import {
   BatteryCharging,
   Footprints,
@@ -22,11 +22,12 @@ import { PeakNative } from '@/modules/peak-blocker/src';
 import { generateQrSecret } from '@/utils/crypto';
 import { Radius, Spacing } from '@/constants/theme';
 
+let lastQrRewardAtMs = 0;
+
 export default function UnlockChallengeScreen() {
   const router = useRouter();
   const { theme, db, env, updateSettings, addWalletSeconds, hapticTap } = usePeak();
 
-  const lastQrRewardAtRef = useRef(0);
   const [scanningQr, setScanningQr] = useState(false);
   const [CameraComp, setCameraComp] = useState<React.ComponentType<{
     style?: object;
@@ -37,6 +38,20 @@ export default function UnlockChallengeScreen() {
   const [stepsCount, setStepsCount] = useState(0);
   const [pedometerActive, setPedometerActive] = useState(false);
   const [pedometerAvailable, setPedometerAvailable] = useState<boolean | null>(null);
+  const [nfcStatus, setNfcStatus] = useState(() => PeakNative.getNfcStatus());
+
+  useFocusEffect(
+    useCallback(() => {
+      setNfcStatus(PeakNative.getNfcStatus());
+    }, [])
+  );
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') setNfcStatus(PeakNative.getNfcStatus());
+    });
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
     if (!pedometerActive || Platform.OS === 'web') return;
@@ -116,12 +131,14 @@ export default function UnlockChallengeScreen() {
     }
     if (data.trim() === db.settings.qrKeySecret.trim()) {
       const now = Date.now();
-      if (now - lastQrRewardAtRef.current < 5 * 60 * 1000) {
-        const waitMin = Math.ceil((5 * 60 * 1000 - (now - lastQrRewardAtRef.current)) / 60_000);
+      const lastQrTx = db.walletTransactions.find((tx) => tx.reason === 'Physical QR Key scan');
+      const lastQrAt = Math.max(lastQrRewardAtMs, lastQrTx?.timestamp ?? 0);
+      if (now - lastQrAt < 5 * 60 * 1000) {
+        const waitMin = Math.ceil((5 * 60 * 1000 - (now - lastQrAt)) / 60_000);
         Alert.alert('Cooldown Active', `QR key reward is on cooldown. Try again in ${waitMin}m.`);
         return;
       }
-      lastQrRewardAtRef.current = now;
+      lastQrRewardAtMs = now;
       addWalletSeconds(5 * 60, 'Physical QR Key scan');
       hapticTap('success');
       Alert.alert('QR Key Verified!', 'Added +5 min reward to your screen time wallet.');
@@ -161,7 +178,7 @@ export default function UnlockChallengeScreen() {
           progress={stepProgress}
           stats={[
             { label: 'QR KEY', value: db.settings.qrKeySecret ? 'SET' : 'NONE' },
-            { label: 'NFC', value: PeakNative.getNfcStatus().enabled ? 'ON' : 'OFF' },
+            { label: 'NFC', value: nfcStatus.enabled ? 'ON' : 'OFF' },
             { label: 'CHARGER', value: db.settings.chargerLockEnabled ? 'ON' : 'OFF' },
             { label: 'REWARD', value: `+${db.settings.stepRewardMin}M` },
           ]}
@@ -269,7 +286,48 @@ export default function UnlockChallengeScreen() {
         <CollapsibleSection title="Hardware Triggers">
         <BentoHousing>
           <View style={{ flexDirection: 'row', gap: 1 }}>
-            <BentoCell>
+            <BentoCell
+              onPress={() => {
+                const nfc = PeakNative.getNfcStatus();
+                if (!nfc.supported) {
+                  Alert.alert('NFC Unavailable', 'This device does not support NFC hardware.');
+                  return;
+                }
+                if (!nfc.enabled) {
+                  Alert.alert('NFC Disabled', 'Turn on NFC in Android Settings, tap your tag, then tap here.');
+                  return;
+                }
+                const tag = PeakNative.readLastNfcTag();
+                if (!tag) {
+                  Alert.alert('Tap NFC Tag', 'Hold your NFC tag against the back of your phone to scan its UID.');
+                  return;
+                }
+                const matchesRegisteredStation = db.nfcStations.some((s) => s.tagId === tag);
+                if (!db.settings.nfcKeyId && !matchesRegisteredStation) {
+                  updateSettings({ nfcKeyId: tag });
+                  hapticTap('success');
+                  Alert.alert('NFC Key Bound', `Bound hardware tag ${tag}. Tap it again anytime for instant unlock.`);
+                  return;
+                }
+                if (db.settings.nfcKeyId === tag || matchesRegisteredStation) {
+                  const now = Date.now();
+                  const lastNfcTx = db.walletTransactions.find((tx) =>
+                    tx.reason.startsWith('NFC hardware unlock')
+                  );
+                  if (lastNfcTx && now - lastNfcTx.timestamp < 5 * 60 * 1000) {
+                    const waitMin = Math.ceil((5 * 60 * 1000 - (now - lastNfcTx.timestamp)) / 60_000);
+                    Alert.alert('Cooldown Active', `NFC hardware reward is on cooldown. Try again in ${waitMin}m.`);
+                    return;
+                  }
+                  addWalletSeconds(5 * 60, `NFC hardware unlock (${tag})`);
+                  hapticTap('success');
+                  Alert.alert('NFC Unlocked!', 'Hardware tag verified — +5 min added to Focus Wallet.');
+                } else {
+                  hapticTap('error');
+                  Alert.alert('Wrong NFC Tag', `Scanned ${tag}, expected your bound hardware key.`);
+                }
+              }}
+            >
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                 <IndexLabel index="03" label="NFC" />
                 <Nfc size={15} color={theme.text} />
@@ -277,10 +335,9 @@ export default function UnlockChallengeScreen() {
               <Text style={[styles.cardTitle, { color: theme.text, marginTop: 10 }]}>NFC Tag</Text>
               <Text style={[styles.cardSub, { color: theme.textMuted }]}>
                 {(() => {
-                  const nfc = PeakNative.getNfcStatus();
-                  if (nfc.supported && nfc.enabled) return 'Reader ready';
-                  if (nfc.supported && !nfc.enabled) return 'Enable in Settings';
-                  return 'Not available';
+                  if (!nfcStatus.supported) return 'Not available';
+                  if (!nfcStatus.enabled) return 'Enable in Settings';
+                  return db.settings.nfcKeyId ? 'Tap to verify key' : 'Tap to bind tag';
                 })()}
               </Text>
             </BentoCell>

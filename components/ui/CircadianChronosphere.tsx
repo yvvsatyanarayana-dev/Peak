@@ -112,9 +112,9 @@ export const CircadianChronosphere: React.FC<CircadianChronosphereProps> = React
         <DotGridBackdrop spacing={14} opacity={0.35} />
         <View style={styles.topRow}>
           <IndexLabel index="24H" label="DAILY ENERGY CLOCK" />
-          <View style={[styles.peakPill, { backgroundColor: theme.primarySoft, borderColor: theme.primary }]}>
-            <Text style={[styles.peakBadge, { color: theme.primary }]}>
-              BEST {fmtHourShort(profile.peakStartHour)}–{fmtHourShort(profile.peakEndHour)}
+          <View style={[styles.peakPill, { backgroundColor: profile.hasEnoughData ? theme.primarySoft : theme.surfaceAlt, borderColor: profile.hasEnoughData ? theme.primary : theme.border }]}>
+            <Text style={[styles.peakBadge, { color: profile.hasEnoughData ? theme.primary : theme.textMuted }]}>
+              {profile.hasEnoughData ? `BEST ${fmtHourShort(profile.peakStartHour)}–${fmtHourShort(profile.peakEndHour)}` : 'LEARNING DATA'}
             </Text>
           </View>
         </View>
@@ -150,15 +150,17 @@ export const CircadianChronosphere: React.FC<CircadianChronosphereProps> = React
               fill="none"
             />
 
-            {/* Prime-Time Halo Arc (Theme Primary) */}
-            <Path
-              d={peakArcPath}
-              stroke={theme.primary}
-              strokeWidth={3}
-              strokeLinecap="round"
-              fill="none"
-              opacity={0.85}
-            />
+            {/* Prime-Time Halo Arc (Theme Primary — shown once real user data threshold is reached) */}
+            {profile.hasEnoughData && (
+              <Path
+                d={peakArcPath}
+                stroke={theme.primary}
+                strokeWidth={3}
+                strokeLinecap="round"
+                fill="none"
+                opacity={0.85}
+              />
+            )}
 
             {/* Timetable Block Arcs */}
             {dayBlocks.map((b) => {

@@ -240,7 +240,7 @@ export default function ProHubScreen() {
     onBarcodeScanned?: (event: { data: string }) => void;
   }> | null>(null);
 
-  const today = todayKey();
+  const today = todayKey(new Date(nowMinBucket * 60_000));
   const existingReview = useMemo(
     () => db.dailyReviews.find((r) => r.date === today),
     [db.dailyReviews, today]
@@ -305,15 +305,30 @@ export default function ProHubScreen() {
     [db.blockedItems]
   );
 
+  const openNotesCount = useMemo(
+    () => db.distractionNotes.reduce((acc, n) => (n.resolved ? acc : acc + 1), 0),
+    [db.distractionNotes]
+  );
+  const openTasksCount = useMemo(
+    () => db.tasks.reduce((acc, t) => (t.done ? acc : acc + 1), 0),
+    [db.tasks]
+  );
+  const projectsById = useMemo(
+    () => new Map(db.projects.map((p) => [p.id, p])),
+    [db.projects]
+  );
+
   const todayLostMin = useMemo(() => {
+    const d = new Date(nowMinBucket * 60_000);
+    const startOfTodayMs = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
     let sec = 0;
     for (const e of db.blockEvents) {
-      if (e.unlocked && todayKey(new Date(e.timestamp)) === today) {
+      if (e.unlocked && e.timestamp >= startOfTodayMs) {
         sec += e.durationSec || 0;
       }
     }
     return Math.round(sec / 60);
-  }, [db.blockEvents, today]);
+  }, [db.blockEvents, nowMinBucket]);
 
   const importRulePayload = useCallback(
     (raw: string) => {
@@ -524,8 +539,8 @@ export default function ProHubScreen() {
           progress={activeLayers / 5}
           stats={[
             { label: 'PROJECTS', value: String(db.projects.length) },
-            { label: 'NOTES', value: String(db.distractionNotes.filter((n) => !n.resolved).length) },
-            { label: 'TASKS', value: String(db.tasks.filter((t) => !t.done).length) },
+            { label: 'NOTES', value: String(openNotesCount) },
+            { label: 'TASKS', value: String(openTasksCount) },
             { label: 'ALLOW', value: String(whitelistedCount) },
           ]}
         />
@@ -573,7 +588,7 @@ export default function ProHubScreen() {
               <View style={{ flex: 1, padding: 14 }}>
                 <IndexLabel index="02" label="OPEN NOTES" />
                 <Text style={{ color: theme.text, fontSize: 28, fontWeight: '900', fontVariant: ['tabular-nums'], marginTop: 4 }}>
-                  {db.distractionNotes.filter((n) => !n.resolved).length}
+                  {openNotesCount}
                 </Text>
               </View>
             </Card>
@@ -773,7 +788,7 @@ export default function ProHubScreen() {
               {(db.settings.focusTemplates ?? []).length > 0 && (
                 <View style={{ gap: 6, borderTopWidth: 1, borderTopColor: theme.border, paddingTop: 8 }}>
                   {(db.settings.focusTemplates ?? []).map((tpl) => {
-                    const proj = tpl.projectId ? db.projects.find((p) => p.id === tpl.projectId) : null;
+                    const proj = tpl.projectId ? projectsById.get(tpl.projectId) ?? null : null;
                     return (
                       <View
                         key={tpl.id}
@@ -1347,7 +1362,7 @@ export default function ProHubScreen() {
             <SectionHeader title="Auto-Tighten Through the Day" />
             <Card style={{ gap: 8 }}>
               {(() => {
-                const hr = new Date().getHours();
+                const hr = new Date(nowMinBucket * 60_000).getHours();
                 const aft = db.settings.strictnessAfternoonHour ?? 13;
                 const night = db.settings.strictnessNightHour ?? 21;
                 const stage = hr >= night || hr < 5 ? 'NIGHT · STRICT LOCK' : hr >= aft ? 'AFTERNOON · INTENT PROMPT' : 'MORNING · NORMAL';
@@ -1581,7 +1596,7 @@ export default function ProHubScreen() {
                       dailyGoalMin: db.settings.dailyGoalMinutes,
                       todayDeflected: stats.todayDeflected,
                       todayUnlocked: stats.todayUnlocked,
-                      todayScrollEvents: db.settings.totalScrollEvents || 0,
+                      todayScrollEvents: db.settings.todayScrollEvents || 0,
                     });
                     const wkMin = stats.weeklyDays.reduce((a, d) => a + d.focusMin, 0);
                     const duelCode = `PEAK|${wkMin}|${db.streak.current}|${grade.score}|${grade.grade}`;

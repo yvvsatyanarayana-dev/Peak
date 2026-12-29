@@ -40,6 +40,7 @@ export function buildDistractionGraph(events: BlockEvent[]): DistractionGraphDat
   const hourCounts = new Array<number>(24).fill(0);
   let totalBlocked = 0;
 
+  const dt = new Date(0);
   for (const ev of events) {
     const label = (ev.itemName || 'Unknown').trim();
     const id = label.toLowerCase();
@@ -60,7 +61,8 @@ export function buildDistractionGraph(events: BlockEvent[]): DistractionGraphDat
     }
     nodeMap.set(id, existing);
 
-    const h = new Date(ev.timestamp).getHours();
+    dt.setTime(ev.timestamp);
+    const h = dt.getHours();
     if (h >= 0 && h < 24) hourCounts[h] += 1;
   }
 
@@ -73,18 +75,18 @@ export function buildDistractionGraph(events: BlockEvent[]): DistractionGraphDat
     .slice(0, 6);
 
   const topIds = new Set(nodes.map((n) => n.id));
-  const sortedAsc = [...events].sort((a, b) => a.timestamp - b.timestamp);
+  const topEvents = events.filter((ev) => topIds.has((ev.itemName || '').trim().toLowerCase()));
+  const sortedAsc = topEvents.sort((a, b) => a.timestamp - b.timestamp);
   const edgeMap = new Map<string, DistractionEdge>();
 
   for (let i = 1; i < sortedAsc.length; i++) {
     const prev = sortedAsc[i - 1];
     const curr = sortedAsc[i];
-    const dt = curr.timestamp - prev.timestamp;
-    if (dt < 0 || dt > CHAIN_WINDOW_MS) continue;
+    const dtDiff = curr.timestamp - prev.timestamp;
+    if (dtDiff < 0 || dtDiff > CHAIN_WINDOW_MS) continue;
     const fromId = (prev.itemName || '').trim().toLowerCase();
     const toId = (curr.itemName || '').trim().toLowerCase();
     if (!fromId || !toId || fromId === toId) continue;
-    if (!topIds.has(fromId) || !topIds.has(toId)) continue;
     const key = `${fromId}->${toId}`;
     const existing = edgeMap.get(key) ?? {
       from: prev.itemName.trim(),

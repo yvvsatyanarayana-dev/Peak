@@ -3,7 +3,7 @@ import { AppState, PanResponder, Platform, Pressable, StyleSheet, Text, View } f
 import Svg, { Circle, Defs, Line, LinearGradient, Path, Polygon, Stop } from 'react-native-svg';
 import { ArrowUp, Compass, Mountain, Sparkles, ZoomIn, ZoomOut } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
-import { useFocusStats, useNowMinBucket, usePeak, usePeakTimer } from '@/context/PeakContext';
+import { useFocusStats, useNowMinBucket, usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel, PulseDot } from '@/components/ui/HudPrimitives';
 import { PeakNative } from '@/modules/peak-blocker/src';
@@ -13,8 +13,7 @@ export const SpatialMountainCard: React.FC = React.memo(function SpatialMountain
   const router = useRouter();
   const nowMinBucket = useNowMinBucket();
   const nowMs = nowMinBucket * 60_000;
-  const timer = usePeakTimer();
-  const { theme, db, startFocusSession, hapticTap } = usePeak();
+  const { theme, db, isFocusPhaseRunning, startFocusSession, hapticTap } = usePeak();
   const stats = useFocusStats();
 
   const [yaw, setYaw] = useState(0);
@@ -42,12 +41,12 @@ export const SpatialMountainCard: React.FC = React.memo(function SpatialMountain
         const Sensors = await import('expo-sensors');
         const avail = await Sensors.Accelerometer.isAvailableAsync();
         if (!avail || !mounted || sub) return;
-        Sensors.Accelerometer.setUpdateInterval(180);
+        Sensors.Accelerometer.setUpdateInterval(260);
         sub = Sensors.Accelerometer.addListener(({ x, y }) => {
           const nextYaw = Math.max(-24, Math.min(24, Math.round(x * 26)));
           const nextPitch = Math.max(-12, Math.min(12, Math.round((y + 0.5) * 14)));
-          setYaw((prev) => (Math.abs(prev - nextYaw) >= 2 ? nextYaw : prev));
-          setPitch((prev) => (Math.abs(prev - nextPitch) >= 2 ? nextPitch : prev));
+          setYaw((prev) => (Math.abs(prev - nextYaw) >= 3 ? nextYaw : prev));
+          setPitch((prev) => (Math.abs(prev - nextPitch) >= 3 ? nextPitch : prev));
         });
       } catch {
         // sensor unavailable
@@ -141,7 +140,7 @@ export const SpatialMountainCard: React.FC = React.memo(function SpatialMountain
     <Card flush style={{ padding: 14, gap: 10 }}>
       <View style={styles.topRow}>
         <View style={styles.left}>
-          <PulseDot size={5.5} active={timer.isRunning || climbProgress > 0} color={theme.primary} />
+          <PulseDot size={5.5} active={isFocusPhaseRunning || climbProgress > 0} color={theme.primary} />
           <IndexLabel index="3D" label="FOCUS MOUNTAIN" />
         </View>
         <View style={styles.zoomRow}>

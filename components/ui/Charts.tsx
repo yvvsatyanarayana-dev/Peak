@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Line, Path, Polyline, Polygon, Rect, Text as SvgText } from 'react-native-svg';
-import { usePeakTheme } from '@/context/PeakContext';
-import { dayShortLabel } from '@/utils/time';
+import { useNowMinBucket, usePeakTheme } from '@/context/PeakContext';
+import { dayShortLabel, todayKey } from '@/utils/time';
 
 interface WeeklyBarChartProps {
   data: { dateKey: string; focusMin: number; blocks: number }[];
@@ -376,8 +376,10 @@ interface ProjectBreakdownChartProps {
 
 export const ProjectBreakdownChart: React.FC<ProjectBreakdownChartProps> = React.memo(function ProjectBreakdownChart({ projects }) {
   const { theme } = usePeakTheme();
-  const sorted = [...projects].sort((a, b) => b.totalFocusSec - a.totalFocusSec).slice(0, 5);
-  const maxSec = Math.max(60, ...sorted.map((p) => p.totalFocusSec));
+  const { sorted, maxSec } = React.useMemo(() => {
+    const s = [...projects].sort((a, b) => b.totalFocusSec - a.totalFocusSec).slice(0, 5);
+    return { sorted: s, maxSec: Math.max(60, ...s.map((p) => p.totalFocusSec)) };
+  }, [projects]);
 
   if (sorted.length === 0) {
     return (
@@ -654,8 +656,9 @@ interface FocusVelocityMatrixProps {
 export const FocusVelocityMatrix: React.FC<FocusVelocityMatrixProps> = React.memo(
   function FocusVelocityMatrix({ sessions, goalMin }) {
     const { theme } = usePeakTheme();
+    const nowMinBucket = useNowMinBucket();
     const goal = Math.max(15, goalMin);
-    const now = new Date();
+    const now = new Date(nowMinBucket * 60_000);
     const dayTotals: Record<string, number> = {};
     for (const s of sessions) {
       const dt = new Date(s.startTime);
@@ -731,9 +734,11 @@ const MONTH_SHORT = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D']
 export const MonthlyBarChart: React.FC<MonthlyBarChartProps> = React.memo(
   function MonthlyBarChart({ monthlyMinutes }) {
     const { theme } = usePeakTheme();
+    const nowMinBucket = useNowMinBucket();
+    const nowDt = new Date(nowMinBucket * 60_000);
     const maxVal = Math.max(60, ...monthlyMinutes);
     const totalMin = monthlyMinutes.reduce((a, b) => a + b, 0);
-    const curMonth = new Date().getMonth();
+    const curMonth = nowDt.getMonth();
 
     return (
       <View style={{ width: '100%' }}>
@@ -776,7 +781,7 @@ export const MonthlyBarChart: React.FC<MonthlyBarChartProps> = React.memo(
           ))}
         </View>
         <Text style={{ fontSize: 10.5, fontWeight: '700', color: theme.textSecondary, marginTop: 6 }}>
-          {new Date().getFullYear()} total: {(totalMin / 60).toFixed(1)} hrs ({totalMin} min)
+          {nowDt.getFullYear()} total: {(totalMin / 60).toFixed(1)} hrs ({totalMin} min)
         </Text>
       </View>
     );
@@ -967,6 +972,8 @@ export interface YearHeatmapChartProps {
 export const YearHeatmapChart: React.FC<YearHeatmapChartProps> = React.memo(
   function YearHeatmapChart({ sessions, blockEvents, tasks, goalMin }) {
     const { theme } = usePeakTheme();
+    const nowMinBucket = useNowMinBucket();
+    const nowDayKey = todayKey(new Date(nowMinBucket * 60_000));
     const [selectedKey, setSelectedKey] = React.useState<string | null>(null);
 
     const { weeks, dayDataMap, activeDays, totalYearMin } = React.useMemo(() => {
@@ -996,8 +1003,7 @@ export const YearHeatmapChart: React.FC<YearHeatmapChartProps> = React.memo(
         if (t.status === 'done' && t.dueDate) ensure(t.dueDate).tasksDone += 1;
       }
 
-      const today = new Date();
-      today.setHours(12, 0, 0, 0);
+      const today = new Date(`${nowDayKey}T12:00:00`);
       const totalCols = 52;
       const start = new Date(today);
       start.setDate(start.getDate() - (totalCols * 7 - 1));
@@ -1021,7 +1027,7 @@ export const YearHeatmapChart: React.FC<YearHeatmapChartProps> = React.memo(
         cols.push(col);
       }
       return { weeks: cols, dayDataMap: map, activeDays: act, totalYearMin: sumMin };
-    }, [sessions, blockEvents, tasks]);
+    }, [sessions, blockEvents, tasks, nowDayKey]);
 
     const levelColor = (min: number) => {
       const target = Math.max(25, goalMin);

@@ -1,6 +1,6 @@
 {
   "name": "peak",
-  "version": "7.0.0",
+  "version": "8.0.0",
   "main": "expo-router/entry",
   "dependencies": {
     "expo": "~58.1.5",

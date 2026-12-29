@@ -144,16 +144,25 @@ async function deriveBackupKeys(
 async function applyCtrKeystream(input: Uint8Array, masterKeyHex: string): Promise<Uint8Array> {
   const out = new Uint8Array(input.length);
   const blockCount = Math.ceil(input.length / 32);
-  for (let b = 0; b < blockCount; b++) {
-    const blockHex = await Crypto.digestStringAsync(
-      Crypto.CryptoDigestAlgorithm.SHA256,
-      `${masterKeyHex}:blk:${b}`
-    );
-    const start = b * 32;
-    const len = Math.min(32, input.length - start);
-    for (let i = 0; i < len; i++) {
-      const kByte = parseInt(blockHex.slice(i * 2, i * 2 + 2), 16);
-      out[start + i] = input[start + i] ^ kByte;
+  const BATCH = 32;
+  for (let base = 0; base < blockCount; base += BATCH) {
+    const end = Math.min(blockCount, base + BATCH);
+    const promises: Promise<string>[] = [];
+    for (let b = base; b < end; b++) {
+      promises.push(
+        Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, `${masterKeyHex}:blk:${b}`)
+      );
+    }
+    const hashes = await Promise.all(promises);
+    for (let offset = 0; offset < hashes.length; offset++) {
+      const b = base + offset;
+      const blockHex = hashes[offset];
+      const start = b * 32;
+      const len = Math.min(32, input.length - start);
+      for (let i = 0; i < len; i++) {
+        const kByte = parseInt(blockHex.slice(i * 2, i * 2 + 2), 16);
+        out[start + i] = input[start + i] ^ kByte;
+      }
     }
   }
   return out;

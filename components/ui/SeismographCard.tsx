@@ -55,9 +55,9 @@ export const SeismographCard: React.FC = React.memo(function SeismographCard() {
       peakTimeLabel: peak > 0 ? formatHourShort(peakHour) : '—',
       total24h,
       status,
-      swipes: db.settings.totalScrollEvents || 0,
+      swipes: db.settings.todayScrollEvents || 0,
     };
-  }, [db.blockEvents, db.settings.totalScrollEvents, nowBucketMin]);
+  }, [db.blockEvents, db.settings.todayScrollEvents, nowBucketMin]);
 
   return (
     <Card style={{ gap: 10 }}>

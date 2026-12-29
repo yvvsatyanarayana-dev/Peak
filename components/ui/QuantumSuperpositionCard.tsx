@@ -2,19 +2,21 @@ import React from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { Atom, Link2 } from 'lucide-react-native';
-import { useNowMinBucket, usePeak, usePeakTimer } from '@/context/PeakContext';
+import { useNowMinBucket, usePeak, usePeakTimerStatus } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel, PulseDot } from '@/components/ui/HudPrimitives';
 
 export const QuantumSuperpositionCard: React.FC = React.memo(function QuantumSuperpositionCard() {
   const nowMinBucket = useNowMinBucket();
   const nowMs = nowMinBucket * 60_000;
-  const timer = usePeakTimer();
+  const timer = usePeakTimerStatus();
   const { theme, db, updateSettings, updateProfile, hapticTap } = usePeak();
 
   const isLocked =
     db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
-  const isProtected = isLocked || (timer.isRunning && timer.phase === 'focus');
+  const isQuick =
+    db.settings.quickBlockActive && !!db.settings.quickBlockUntil && db.settings.quickBlockUntil > nowMs;
+  const isProtected = isLocked || isQuick || (timer.isRunning && timer.phase === 'focus');
 
   const activeId = db.settings.activeProfileId;
   const activeProf = db.profiles.find((p) => p.id === activeId) ?? null;
@@ -22,8 +24,8 @@ export const QuantumSuperpositionCard: React.FC = React.memo(function QuantumSup
   const entangledProf = entangledId ? db.profiles.find((p) => p.id === entangledId) ?? null : null;
 
   const collapseMode = (id: string) => {
-    if (activeId === id && isProtected) {
-      Alert.alert('Mode Locked', 'Cannot turn off the active mode while focus or lockdown is running.');
+    if (isProtected) {
+      Alert.alert('Mode Locked', 'Cannot switch or turn off focus modes while Lockdown, Quick Block, or a focus session is running.');
       return;
     }
     hapticTap('success');

@@ -46,6 +46,7 @@ object PeakBleRooms {
   private var advertiser: BluetoothLeAdvertiser? = null
   private var scanner: BluetoothLeScanner? = null
   private val discoveredPeers = mutableMapOf<String, BlePeerInfo>()
+  private val lastPeerRawPayloads = mutableMapOf<String, String>()
 
   private val advertiseCallback = object : AdvertiseCallback() {}
 
@@ -59,10 +60,16 @@ object PeakBleRooms {
       val focusing = parts.getOrNull(1) == "1"
       val remainingMin = parts.getOrNull(2)?.toIntOrNull() ?: 0
       val strict = parts.getOrNull(3) == "1"
-      val commit = parts.getOrNull(4)?.trim() ?: ""
-      val zkVerified = commit.isNotEmpty() && commit == computeCommitment(code, focusing, remainingMin, strict)
       val peerKey = result.device?.address ?: "$code:$raw"
       synchronized(discoveredPeers) {
+        val existing = discoveredPeers[peerKey]
+        if (existing != null && lastPeerRawPayloads[peerKey] == raw) {
+          discoveredPeers[peerKey] = existing.copy(lastSeenMs = System.currentTimeMillis())
+          return
+        }
+        val commit = parts.getOrNull(4)?.trim() ?: ""
+        val zkVerified = commit.isNotEmpty() && commit == computeCommitment(code, focusing, remainingMin, strict)
+        lastPeerRawPayloads[peerKey] = raw
         discoveredPeers[peerKey] = BlePeerInfo(
           code = code,
           focusing = focusing,
@@ -105,9 +112,12 @@ object PeakBleRooms {
       val advData = AdvertiseData.Builder()
         .setIncludeDeviceName(false)
         .addServiceUuid(SERVICE_UUID)
+        .build()
+      val scanRespData = AdvertiseData.Builder()
+        .setIncludeDeviceName(false)
         .addServiceData(SERVICE_UUID, payload)
         .build()
-      advertiser?.startAdvertising(advSettings, advData, advertiseCallback)
+      advertiser?.startAdvertising(advSettings, advData, scanRespData, advertiseCallback)
 
       scanner = adapter.bluetoothLeScanner
       val filter = ScanFilter.Builder().setServiceUuid(SERVICE_UUID).build()
@@ -132,6 +142,10 @@ object PeakBleRooms {
     } catch (_: Exception) {}
     advertiser = null
     scanner = null
+    synchronized(discoveredPeers) {
+      discoveredPeers.clear()
+      lastPeerRawPayloads.clear()
+    }
   }
 
   fun getPeersJson(): String {
@@ -142,11 +156,13 @@ object PeakBleRooms {
       discoveredPeers.entries.removeIf { now - it.value.lastSeenMs > 1_800_000L }
       discoveredPeers.values.forEach { peer ->
         val isGhost = (now - peer.lastSeenMs) > 60_000L
+        val elapsedMin = ((now - peer.lastSeenMs) / 60_000L).toInt().coerceAtLeast(0)
+        val liveRemMin = maxOf(0, peer.remainingMin - elapsedMin)
         arr.put(
           JSONObject().apply {
             put("code", peer.code)
             put("focusing", peer.focusing && !isGhost)
-            put("remainingMin", peer.remainingMin)
+            put("remainingMin", liveRemMin)
             put("strict", peer.strict)
             put("commitment", peer.commitment)
             put("zkVerified", peer.zkVerified)

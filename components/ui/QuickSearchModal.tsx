@@ -27,7 +27,8 @@ import {
   Zap,
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
-import { useNowMinBucket, usePeak, usePeakTimer } from '@/context/PeakContext';
+import { useNowMinBucket, usePeak, usePeakTimerStatus } from '@/context/PeakContext';
+import { hasMorningGateCleared, isTimeWithinWindow } from '@/utils/time';
 import { Radius } from '@/constants/theme';
 
 type SearchCategory = 'all' | 'action' | 'focus' | 'block' | 'stats' | 'pro';
@@ -69,7 +70,7 @@ const QuickSearchModalContent: React.FC<QuickSearchModalProps> = React.memo(
     const router = useRouter();
     const nowMinBucket = useNowMinBucket();
     const nowMs = nowMinBucket * 60_000;
-    const timer = usePeakTimer();
+    const timer = usePeakTimerStatus();
     const {
       db,
       theme,
@@ -84,7 +85,21 @@ const QuickSearchModalContent: React.FC<QuickSearchModalProps> = React.memo(
       db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
     const isQuickActive =
       db.settings.quickBlockActive && !!db.settings.quickBlockUntil && db.settings.quickBlockUntil > nowMs;
-    const isShieldProtected = isLocked || isQuickActive || (timer.isRunning && timer.phase === 'focus');
+    const isNightCurfew =
+      !!db.settings.nightCurfewEnabled &&
+      isTimeWithinWindow(db.settings.nightCurfewStart ?? '23:00', db.settings.nightCurfewEnd ?? '07:00', new Date(nowMs));
+    const isMorningGate =
+      !!db.settings.morningDopamineGateEnabled &&
+      !hasMorningGateCleared(db.sessions, db.timetableBlocks, new Date(nowMs));
+    const isShieldProtected =
+      isLocked ||
+      isQuickActive ||
+      (timer.isRunning && timer.phase === 'focus') ||
+      isNightCurfew ||
+      isMorningGate ||
+      !!db.settings.earnedOnlyAccessEnabled;
+    const needsRulesGate =
+      db.settings.biometricLockEnabled || (db.settings.parentModeEnabled && !!db.settings.pinHash);
     const [query, setQuery] = useState('');
     const [category, setCategory] = useState<SearchCategory>('all');
     const [listReady, setListReady] = useState(false);
@@ -335,16 +350,20 @@ const QuickSearchModalContent: React.FC<QuickSearchModalProps> = React.memo(
             id: `live_prof_${p.id}`,
             title: p.name,
             subtitle: isActive
-              ? isLocked
-                ? 'Active profile · Locked'
+              ? isShieldProtected
+                ? 'Active profile · Protected'
                 : 'Active profile · Tap to disable'
               : 'Profile · Tap to activate',
             category: 'focus',
             keywords: p.name.toLowerCase(),
             Icon: Zap,
             action: () => {
-              if (isLocked && isActive) {
-                Alert.alert('Lockdown Active', 'Cannot disable an active profile during lockdown.');
+              if (needsRulesGate) {
+                Alert.alert('Rules Locked', 'Open the Rules tab and authenticate to change Focus Profiles.');
+                return;
+              }
+              if (isShieldProtected && isActive) {
+                Alert.alert('Rule Protected', 'Cannot disable an active profile while a shield or focus session is active.');
                 return;
               }
               updateSettings({ activeProfileId: isActive ? null : p.id });
@@ -352,19 +371,36 @@ const QuickSearchModalContent: React.FC<QuickSearchModalProps> = React.memo(
           });
         }
       }
+      const sharedCapMin = db.settings.sharedDailyBudgetMin ?? 0;
+      const sharedUsedSec = db.blockedItems.reduce(
+        (acc, it) => (it.type === 'app' && it.isEnabled && !it.isWhitelisted ? acc + (it.usedTodaySec || 0) : acc),
+        0
+      );
+      const sharedExhausted = sharedCapMin > 0 && sharedUsedSec >= sharedCapMin * 60;
       for (const b of db.blockedItems) {
         if (category !== 'all' && category !== 'block') continue;
         if (b.name.toLowerCase().includes(q) || b.identifier.toLowerCase().includes(q)) {
+          const quotaLocked =
+            b.type === 'app' &&
+            b.isEnabled &&
+            !b.isWhitelisted &&
+            ((b.dailyLimitMin > 0 && (b.usedTodaySec || 0) >= b.dailyLimitMin * 60) ||
+              (b.launchLimit > 0 && (b.launchesToday || 0) >= b.launchLimit) ||
+              sharedExhausted);
           live.push({
             id: `live_blk_${b.id}`,
             title: b.name,
-            subtitle: `${b.isEnabled ? 'Blocked' : 'Paused'} · ${isShieldProtected && b.isEnabled ? 'Protected' : `Tap to ${b.isEnabled ? 'pause' : 'enable'}`}`,
+            subtitle: `${b.isEnabled ? 'Blocked' : 'Paused'} · ${(isShieldProtected || quotaLocked) && b.isEnabled ? 'Protected' : `Tap to ${b.isEnabled ? 'pause' : 'enable'}`}`,
             category: 'block',
             keywords: b.identifier.toLowerCase(),
             Icon: ShieldBan,
             action: () => {
-              if (isShieldProtected && b.isEnabled) {
-                Alert.alert('Rule Protected', 'Cannot pause a blocked rule while an active block or focus session is running.');
+              if ((isShieldProtected || quotaLocked) && b.isEnabled) {
+                Alert.alert('Rule Protected', 'Cannot pause a blocked rule while an active shield, focus session, or daily limit is active.');
+                return;
+              }
+              if (b.isEnabled && db.settings.delayedChangesEnabled) {
+                Alert.alert('24h Delay Active', 'Open the Block tab to queue a 24h delayed pause for this rule.');
                 return;
               }
               updateBlockedItem(b.id, { isEnabled: !b.isEnabled });
@@ -405,13 +441,17 @@ const QuickSearchModalContent: React.FC<QuickSearchModalProps> = React.memo(
           live.push({
             id: `live_rule_${r.id}`,
             title: r.name,
-            subtitle: `${r.enabled ? 'Rule ON' : 'Rule OFF'} · ${isLocked && r.enabled ? 'Locked' : 'Tap to toggle'}`,
+            subtitle: `${r.enabled ? 'Rule ON' : 'Rule OFF'} · ${isShieldProtected && r.enabled ? 'Protected' : 'Tap to toggle'}`,
             category: 'action',
             keywords: r.name.toLowerCase(),
             Icon: CalendarClock,
             action: () => {
-              if (isLocked && r.enabled) {
-                Alert.alert('Lockdown Active', 'Cannot disable an automation rule during lockdown.');
+              if (needsRulesGate) {
+                Alert.alert('Rules Locked', 'Open the Rules tab and authenticate to modify automation rules.');
+                return;
+              }
+              if (isShieldProtected && r.enabled) {
+                Alert.alert('Rule Protected', 'Cannot disable an automation rule while a shield or focus session is active.');
                 return;
               }
               updateAutomationRule(r.id, { enabled: !r.enabled });
@@ -425,10 +465,12 @@ const QuickSearchModalContent: React.FC<QuickSearchModalProps> = React.memo(
       entries,
       query,
       category,
-      isLocked,
       isShieldProtected,
+      needsRulesGate,
       db.profiles,
       db.settings.activeProfileId,
+      db.settings.delayedChangesEnabled,
+      db.settings.sharedDailyBudgetMin,
       db.blockedItems,
       db.tasks,
       db.automationRules,

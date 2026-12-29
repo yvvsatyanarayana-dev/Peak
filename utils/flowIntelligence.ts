@@ -49,22 +49,31 @@ export function predictOptimalSession(
   const windowLabel = getWindowLabel(hour);
   const [wStart, wEnd] = getWindowRange(hour);
 
-  const inCurWindow = sessions.filter((s) => inWindow(new Date(s.startTime).getHours(), wStart, wEnd));
-  const pool = inCurWindow.length >= 3 ? inCurWindow : sessions;
-
-  const buckets: { min: number; total: number; done: number }[] = [
+  const windowBuckets: { min: number; total: number; done: number }[] = [
     { min: 25, total: 0, done: 0 },
     { min: 45, total: 0, done: 0 },
     { min: 60, total: 0, done: 0 },
   ];
+  const allBuckets: { min: number; total: number; done: number }[] = [
+    { min: 25, total: 0, done: 0 },
+    { min: 45, total: 0, done: 0 },
+    { min: 60, total: 0, done: 0 },
+  ];
+  let windowCount = 0;
 
-  for (const s of pool) {
+  for (const s of sessions) {
     const planned = s.plannedMinutes || Math.round(s.elapsedSec / 60);
-    const b = planned <= 30 ? buckets[0] : planned <= 50 ? buckets[1] : buckets[2];
-    b.total += 1;
-    if (s.completed) b.done += 1;
+    const idx = planned <= 30 ? 0 : planned <= 50 ? 1 : 2;
+    allBuckets[idx].total += 1;
+    if (s.completed) allBuckets[idx].done += 1;
+    if (inWindow(new Date(s.startTime).getHours(), wStart, wEnd)) {
+      windowCount += 1;
+      windowBuckets[idx].total += 1;
+      if (s.completed) windowBuckets[idx].done += 1;
+    }
   }
 
+  const buckets = windowCount >= 3 ? windowBuckets : allBuckets;
   const scored = buckets
     .filter((b) => b.total > 0)
     .map((b) => ({ ...b, rate: Math.round((b.done / b.total) * 100) }))
@@ -89,7 +98,7 @@ export function predictOptimalSession(
     windowLabel,
     completionRatePct: best.rate,
     comparedRatePct: alt ? alt.rate : null,
-    sampleCount: pool.length,
+    sampleCount: windowCount >= 3 ? windowCount : sessions.length,
     summary: alt
       ? `In ${windowLabel.toLowerCase()}, you finish ${best.rate}% of ${best.min}m blocks vs ${alt.rate}% of ${alt.min}m.`
       : `You finish ${best.rate}% of ${best.min}m blocks in the ${windowLabel.toLowerCase()}.`,

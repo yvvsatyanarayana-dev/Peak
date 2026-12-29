@@ -19,6 +19,8 @@ export async function getNativeSqliteDb(): Promise<SQLiteDbLike | null> {
         PRAGMA journal_mode = WAL;
         PRAGMA synchronous = NORMAL;
         PRAGMA temp_store = MEMORY;
+        PRAGMA cache_size = -8000;
+        PRAGMA mmap_size = 67108864;
         CREATE TABLE IF NOT EXISTS kv_store (
         key TEXT PRIMARY KEY NOT NULL,
         value TEXT NOT NULL,
@@ -56,12 +58,14 @@ export async function getNativeSqliteDb(): Promise<SQLiteDbLike | null> {
         completed INTEGER NOT NULL,
         data TEXT NOT NULL
       );
+      CREATE INDEX IF NOT EXISTS idx_sessions_start_time ON sessions(start_time DESC);
       CREATE TABLE IF NOT EXISTS block_events (
         id TEXT PRIMARY KEY NOT NULL,
         timestamp INTEGER NOT NULL,
         unlocked INTEGER NOT NULL,
         data TEXT NOT NULL
       );
+      CREATE INDEX IF NOT EXISTS idx_block_events_ts ON block_events(timestamp DESC);
       CREATE TABLE IF NOT EXISTS streak (
         id INTEGER PRIMARY KEY NOT NULL,
         data TEXT NOT NULL

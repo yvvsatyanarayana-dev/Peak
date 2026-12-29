@@ -14,22 +14,36 @@ interface FeedRow {
   meta: string;
 }
 
+interface FeedRow {
+  id: string;
+  timestamp: number;
+  timeLabel: string;
+  kind: 'SESSION' | 'BLOCK' | 'UNLOCK';
+  title: string;
+  meta: string;
+}
+
 export const ActivityFeed: React.FC<{ limit?: number }> = React.memo(function ActivityFeed({ limit = 4 }) {
   const { theme, db } = usePeak();
 
   const rows: FeedRow[] = useMemo(() => {
     const cap = limit * 2;
     return [
-      ...db.sessions.slice(0, cap).map((s) => ({
-        id: s.id,
-        timestamp: s.endTime ?? s.startTime,
-        kind: 'SESSION' as const,
-        title: s.label,
-        meta: formatMinutesCompact(s.elapsedSec / 60),
-      })),
+      ...db.sessions.slice(0, cap).map((s) => {
+        const ts = s.endTime ?? s.startTime;
+        return {
+          id: s.id,
+          timestamp: ts,
+          timeLabel: formatClockTime(ts),
+          kind: 'SESSION' as const,
+          title: s.label,
+          meta: formatMinutesCompact(s.elapsedSec / 60),
+        };
+      }),
       ...db.blockEvents.slice(0, cap).map((e) => ({
         id: e.id,
         timestamp: e.timestamp,
+        timeLabel: formatClockTime(e.timestamp),
         kind: e.unlocked ? ('UNLOCK' as const) : ('BLOCK' as const),
         title: e.itemName,
         meta: e.unlocked ? `${Math.round(e.durationSec / 60)}M` : 'SAVED',
@@ -84,7 +98,7 @@ export const ActivityFeed: React.FC<{ limit?: number }> = React.memo(function Ac
               }}
             />
             <Text style={[styles.time, { color: theme.textMuted }]}>
-              {formatClockTime(r.timestamp)}
+              {r.timeLabel}
             </Text>
             <View
               style={[

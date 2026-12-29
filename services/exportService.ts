@@ -264,9 +264,12 @@ export async function pickTimetableFile(): Promise<{ name: string; content: stri
     const buf = await res.arrayBuffer();
     const bytes = new Uint8Array(buf);
     if (isPdf) {
-      let raw = '';
-      for (let i = 0; i < bytes.length; i++) raw += String.fromCharCode(bytes[i]);
-      return { name: lowerName.endsWith('.pdf') ? name : `${name}.pdf`, content: raw };
+      const parts: string[] = [];
+      const CHUNK = 16384;
+      for (let i = 0; i < bytes.length; i += CHUNK) {
+        parts.push(String.fromCharCode(...bytes.subarray(i, Math.min(i + CHUNK, bytes.length))));
+      }
+      return { name: lowerName.endsWith('.pdf') ? name : `${name}.pdf`, content: parts.join('') };
     }
     const decoded = new TextDecoder('utf-8').decode(bytes).replace(/^\uFEFF/, '');
     if (/[\x00-\x08\x0E-\x1F]/.test(decoded.slice(0, 1024))) {
@@ -281,19 +284,30 @@ export async function pickTimetableFile(): Promise<{ name: string; content: stri
       encoding: FileSystem.EncodingType.Base64,
     });
     const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-    const clean = b64.replace(/[^A-Za-z0-9+/=]/g, '');
-    let raw = '';
-    for (let i = 0; i < clean.length; i += 4) {
-      const a = chars.indexOf(clean[i]);
-      const b = chars.indexOf(clean[i + 1]);
-      const c = clean[i + 2] === '=' ? -1 : chars.indexOf(clean[i + 2]);
-      const d = clean[i + 3] === '=' ? -1 : chars.indexOf(clean[i + 3]);
-      const triple = (a << 18) | (b << 12) | ((c < 0 ? 0 : c) << 6) | (d < 0 ? 0 : d);
-      raw += String.fromCharCode((triple >> 16) & 255);
-      if (c >= 0) raw += String.fromCharCode((triple >> 8) & 255);
-      if (d >= 0) raw += String.fromCharCode(triple & 255);
+    const lookup = new Int8Array(256).fill(-1);
+    for (let i = 0; i < chars.length; i++) lookup[chars.charCodeAt(i)] = i;
+    const out = new Uint8Array(Math.ceil((b64.length * 3) / 4));
+    let outIdx = 0;
+    let bufBits = 0;
+    let bitCount = 0;
+    for (let i = 0; i < b64.length; i++) {
+      const code = b64.charCodeAt(i);
+      if (code === 61 /* '=' */) break;
+      const val = code < 256 ? lookup[code] : -1;
+      if (val < 0) continue;
+      bufBits = (bufBits << 6) | val;
+      bitCount += 6;
+      if (bitCount >= 8) {
+        bitCount -= 8;
+        out[outIdx++] = (bufBits >> bitCount) & 255;
+      }
     }
-    return { name: lowerName.endsWith('.pdf') ? name : `${name}.pdf`, content: raw };
+    const parts: string[] = [];
+    const CHUNK = 16384;
+    for (let i = 0; i < outIdx; i += CHUNK) {
+      parts.push(String.fromCharCode(...out.subarray(i, Math.min(i + CHUNK, outIdx))));
+    }
+    return { name: lowerName.endsWith('.pdf') ? name : `${name}.pdf`, content: parts.join('') };
   }
 
   let content = '';

@@ -2,7 +2,7 @@ import React, { useMemo, useRef } from 'react';
 import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, G, Line, Path } from 'react-native-svg';
 import { Lock, Minus, Plus } from 'lucide-react-native';
-import { usePeakTheme } from '@/context/PeakContext';
+import { useNowMinBucket, usePeakTheme } from '@/context/PeakContext';
 import { Button } from '@/components/ui/Button';
 import { IndexLabel } from '@/components/ui/HudPrimitives';
 
@@ -66,8 +66,8 @@ function formatDurationHero(mins: number): string {
   return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
 
-function formatUnlockAt(mins: number): string {
-  const d = new Date(Date.now() + mins * 60_000);
+function formatUnlockAt(mins: number, baseMs: number): string {
+  const d = new Date(baseMs + mins * 60_000);
   const h = d.getHours();
   const m = String(d.getMinutes()).padStart(2, '0');
   const ampm = h >= 12 ? 'PM' : 'AM';
@@ -78,6 +78,7 @@ function formatUnlockAt(mins: number): string {
 export const LockdownClockPicker: React.FC<LockdownClockPickerProps> = React.memo(
   function LockdownClockPicker({ minutes, onChangeMinutes, onConfirmLock }) {
     const { theme, hapticTap } = usePeakTheme();
+    const nowMinBucket = useNowMinBucket();
     const lastSnappedRef = useRef(minutes);
 
     const angle = minutesToAngle(minutes);
@@ -139,7 +140,7 @@ export const LockdownClockPicker: React.FC<LockdownClockPickerProps> = React.mem
         <View style={styles.topRow}>
           <IndexLabel index="TIMER" label="DRAG DIAL" />
           <Text style={[styles.unlockBadge, { color: theme.accent }]}>
-            UNLOCKS {formatUnlockAt(minutes)}
+            UNLOCKS {formatUnlockAt(minutes, nowMinBucket * 60_000)}
           </Text>
         </View>
 

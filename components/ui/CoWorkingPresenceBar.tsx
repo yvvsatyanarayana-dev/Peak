@@ -3,7 +3,7 @@ import { Animated, AppState, Platform, Pressable, StyleSheet, Text, View } from 
 import { useFocusEffect } from 'expo-router';
 import Svg, { Circle, Defs, Line, Path, RadialGradient, Stop } from 'react-native-svg';
 import { Link2, Lock, Radio, ShieldCheck, Sparkles, Users } from 'lucide-react-native';
-import { useNowMs, usePeak, usePeakTimer } from '@/context/PeakContext';
+import { useNowMinBucket, usePeak, usePeakTimerStatus } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel, PulseDot } from '@/components/ui/HudPrimitives';
 import { PeakNative } from '@/modules/peak-blocker/src';
@@ -27,8 +27,9 @@ export const CoWorkingPresenceBar: React.FC = React.memo(function CoWorkingPrese
       return () => setIsFocused(false);
     }, [])
   );
-  const nowMs = useNowMs();
-  const timer = usePeakTimer();
+  const nowMinBucket = useNowMinBucket();
+  const nowMs = nowMinBucket * 60_000;
+  const timer = usePeakTimerStatus();
   const {
     theme,
     db,
@@ -44,8 +45,8 @@ export const CoWorkingPresenceBar: React.FC = React.memo(function CoWorkingPrese
   const [auraPhase] = useState(() => new Animated.Value(0));
 
   const roomCode = 'PEAK';
-  const remMin = timer.isRunning ? Math.max(1, Math.ceil(timer.remainingSec / 60)) : 0;
-  const elapsedMin = timer.isRunning ? Math.max(0, Math.floor((timer.totalSec - timer.remainingSec) / 60)) : 0;
+  const remMin = timer.remMin;
+  const elapsedMin = timer.elapsedMin;
   const zkRangeProved = timer.isRunning && elapsedMin >= 45;
   const isStrictNow =
     (db.settings.quickBlockActive && !!db.settings.quickBlockUntil && db.settings.quickBlockUntil > nowMs) ||

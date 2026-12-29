@@ -2,7 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, G, Line, Path } from 'react-native-svg';
 import { Minus, Plus } from 'lucide-react-native';
-import { usePeakTheme } from '@/context/PeakContext';
+import { useNowMinBucket, usePeakTheme } from '@/context/PeakContext';
 
 interface PomodoroConsoleProps {
   focusMin: number;
@@ -38,8 +38,8 @@ function describeArc(cx: number, cy: number, r: number, startDeg: number, endDeg
   return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
 }
 
-function formatEndClock(totalMinutes: number): string {
-  const d = new Date(Date.now() + totalMinutes * 60_000);
+function formatEndClock(totalMinutes: number, baseMs: number): string {
+  const d = new Date(baseMs + totalMinutes * 60_000);
   const h = d.getHours();
   const m = String(d.getMinutes()).padStart(2, '0');
   const ampm = h >= 12 ? 'PM' : 'AM';
@@ -64,6 +64,7 @@ export const PomodoroConsole: React.FC<PomodoroConsoleProps> = React.memo(functi
   onChangeCycles,
 }) {
   const { theme, hapticTap } = usePeakTheme();
+  const nowMinBucket = useNowMinBucket();
   const [activeTab, setActiveTab] = useState<ParamTab>('focus');
   const currentTab: ParamTab = singleTimer ? 'focus' : activeTab;
 
@@ -177,7 +178,7 @@ export const PomodoroConsole: React.FC<PomodoroConsoleProps> = React.memo(functi
           TOTAL {formatTotalSpan(totalSessionMin).toUpperCase()}
         </Text>
         <Text style={[styles.timelineEnd, { color: theme.accent }]}>
-          ENDS {formatEndClock(totalSessionMin)}
+          ENDS {formatEndClock(totalSessionMin, nowMinBucket * 60_000)}
         </Text>
       </View>
 

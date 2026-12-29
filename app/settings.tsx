@@ -1164,7 +1164,7 @@ export default function SettingsScreen() {
 
         <View style={{ marginTop: 18, alignItems: 'center', gap: 4 }}>
           <Text style={{ fontSize: 9, fontWeight: '800', letterSpacing: 1.4, color: theme.textMuted }}>
-            PEAK · VERSION 1.0
+            PEAK · VERSION {getAppVersionLabel()}
           </Text>
           <Text style={{ fontSize: 9, fontWeight: '700', letterSpacing: 1.0, color: theme.textMuted }}>
             PRIVATE · ON-DEVICE · CALLS & SMS ALWAYS ALLOWED

@@ -28,16 +28,41 @@ class PeakBlockerModule : Module() {
   private val ctx: Context
     get() = appContext.reactContext ?: throw IllegalStateException("React context unavailable")
 
+  @Volatile private var cachedInstalledAppsJson: String = ""
+  @Volatile private var cachedInstalledAppsAtMs: Long = 0L
+
   override fun definition() = ModuleDefinition {
     Name("PeakBlocker")
 
+    OnActivityEntersForeground {
+      PeakNfcReader.enableReaderMode(appContext.currentActivity)
+    }
+
+    OnActivityEntersBackground {
+      PeakNfcReader.disableReaderMode(appContext.currentActivity)
+    }
+
+    OnDestroy {
+      try {
+        PeakBleRooms.stop()
+        PeakSoundSynth.stop()
+      } catch (_: Exception) {
+      }
+    }
+
+    OnNewIntent { intent ->
+      PeakNfcReader.captureIntent(intent)
+    }
+
     Function("syncRules") { rulesJson: String ->
       PeakRuleEngine.saveRules(ctx, rulesJson)
+      PeakRuleEngine.syncAutoDndIfAllowed(ctx)
       true
     }
 
     Function("setQuickBlock") { untilMs: Double ->
       PeakRuleEngine.setQuickBlockUntil(ctx, untilMs.toLong())
+      PeakRuleEngine.syncAutoDndIfAllowed(ctx)
       true
     }
 
@@ -133,7 +158,8 @@ class PeakBlockerModule : Module() {
     }
 
     Function("getForegroundPackage") {
-      PeakRuleEngine.lastForegroundPkg
+      val cached = PeakRuleEngine.lastForegroundPkg
+      if (cached.isNotEmpty()) cached else PeakRuleEngine.queryCurrentForegroundPackage(ctx)
     }
 
     Function("launchApp") { pkg: String ->
@@ -168,26 +194,49 @@ class PeakBlockerModule : Module() {
     }
 
     Function("getInstalledApps") {
+      val now = System.currentTimeMillis()
+      if (cachedInstalledAppsJson.isNotEmpty() && now - cachedInstalledAppsAtMs < 3_000L) {
+        return@Function cachedInstalledAppsJson
+      }
       val pm = ctx.packageManager
-      val apps = pm.getInstalledApplications(0)
-      val arr = JSONArray()
-      apps.filter { (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 && it.packageName != ctx.packageName }
-        .sortedBy { pm.getApplicationLabel(it).toString().lowercase() }
-        .forEach { info ->
-          arr.put(
-            JSONObject().apply {
-              put("packageName", info.packageName)
-              put("name", pm.getApplicationLabel(info).toString())
-            }
-          )
+      val selfPkg = ctx.packageName
+      val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+      val activities = pm.queryIntentActivities(launcherIntent, 0)
+      val seen = HashSet<String>(activities.size)
+      val resolved = ArrayList<Pair<String, String>>(activities.size)
+      for (ri in activities) {
+        val pkg = ri.activityInfo?.packageName ?: continue
+        if (pkg == selfPkg || !seen.add(pkg)) continue
+        val label = try {
+          ri.loadLabel(pm)?.toString() ?: pkg
+        } catch (_: Exception) {
+          pkg
         }
-      arr.toString()
+        resolved.add(Pair(pkg, label))
+      }
+      resolved.sortBy { it.second.lowercase() }
+      val arr = JSONArray()
+      for ((pkg, label) in resolved) {
+        arr.put(
+          JSONObject().apply {
+            put("packageName", pkg)
+            put("name", label)
+          }
+        )
+      }
+      val result = arr.toString()
+      cachedInstalledAppsJson = result
+      cachedInstalledAppsAtMs = now
+      result
     }
 
     Function("getUsageStatsToday") {
       val hasStats = hasUsageStatsPermission()
-      val usageMap = if (hasStats) PeakRuleEngine.queryExactTodayUsageMs(ctx) else emptyMap()
-      val systemLaunchesMap = if (hasStats) PeakRuleEngine.queryExactTodayLaunches(ctx) else emptyMap()
+      val (usageMap, systemLaunchesMap) = if (hasStats) {
+        PeakRuleEngine.queryExactTodayUsageAndLaunches(ctx)
+      } else {
+        Pair(emptyMap(), emptyMap())
+      }
       val nativeLaunchesMap = PeakRuleEngine.getAllNativeLaunchesToday(ctx)
       val allPkgs = LinkedHashSet<String>(usageMap.size + nativeLaunchesMap.size + systemLaunchesMap.size).apply {
         addAll(usageMap.keys)

@@ -27,7 +27,6 @@ export default function TabsLayout() {
         headerShown: false,
         sceneStyle: { backgroundColor: theme.bg },
         freezeOnBlur: true,
-        lazy: false,
         animation: 'none',
       }}
     >

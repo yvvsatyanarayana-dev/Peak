@@ -23,6 +23,7 @@ import android.widget.TextView
 object PeakOverlayManager {
   private var overlayView: View? = null
   private var currentPkg: String? = null
+  private var currentTitle: String? = null
   private var dimVeilView: View? = null
   private var countdownPill: TextView? = null
   private var countdownRunnable: Runnable? = null
@@ -36,6 +37,8 @@ object PeakOverlayManager {
   private var studyPillProgressTrack: View? = null
   private var studyPillDrawer: LinearLayout? = null
   private var studyPillPctView: TextView? = null
+  private var studyPillOpenBtn: TextView? = null
+  private var studyPillHideBtn: TextView? = null
   private var studyPillExpanded = false
   private var studyPillExpandedAtMs = 0L
   private var studyPillThemeKey = ""
@@ -429,6 +432,8 @@ object PeakOverlayManager {
           studyPillProgressTrack = progTrack
           studyPillDrawer = drawer
           studyPillPctView = pctView
+          studyPillOpenBtn = openBtn
+          studyPillHideBtn = hideBtn
           studyPillThemeKey = "$isDark:$accentPreset"
           pill = container
         } catch (_: Exception) {
@@ -460,6 +465,16 @@ object PeakOverlayManager {
         studyPillProgressFill?.background = GradientDrawable().apply {
           setColor(accentCol)
           cornerRadius = dp(1).toFloat()
+        }
+        studyPillOpenBtn?.setTextColor(if (isDark && accentPreset == "white") Color.BLACK else Color.WHITE)
+        studyPillOpenBtn?.background = GradientDrawable().apply {
+          setColor(accentCol)
+          cornerRadius = dp(8).toFloat()
+        }
+        studyPillHideBtn?.setTextColor(mutedCol)
+        studyPillHideBtn?.background = GradientDrawable().apply {
+          setColor(chipBg)
+          cornerRadius = dp(8).toFloat()
         }
       }
 
@@ -527,9 +542,12 @@ object PeakOverlayManager {
     studyPillProgressTrack = null
     studyPillDrawer = null
     studyPillPctView = null
+    studyPillOpenBtn = null
+    studyPillHideBtn = null
   }
 
   fun hideStudyPill(context: Context) {
+    if (studyPill == null && studyPillRunnable == null) return
     handler.post { hideStudyPillInternal(context) }
   }
 
@@ -545,6 +563,7 @@ object PeakOverlayManager {
   }
 
   fun hideTempCountdown(context: Context) {
+    if (countdownPill == null && countdownRunnable == null) return
     handler.post { hideTempCountdownInternal(context) }
   }
 
@@ -619,11 +638,13 @@ object PeakOverlayManager {
     val btnFg = if (isDark) Color.parseColor("#000000") else Color.parseColor("#FFFFFF")
 
     handler.post {
-      // Do NOT recreate the overlay if it is already displaying for this exact app
-      // (prevents flicker and swallowed button taps!).
-      if (overlayView != null && currentPkg == pkg) return@post
+      if (isInCooldown(pkg)) return@post
+      // Do NOT recreate the overlay if it is already displaying for this exact app & block reason
+      // (allows real blocks to replace a transient Cognitive Twin 3s pause!).
+      if (overlayView != null && currentPkg == pkg && currentTitle == title) return@post
       hideInternal(context)
       removeDimVeilInternal(context)
+      currentTitle = title
 
       val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
       val density = context.resources.displayMetrics.density
@@ -704,14 +725,15 @@ object PeakOverlayManager {
       }
 
       val blockedRule = PeakRuleEngine.getAppRule(context, pkg)
+      val sameDay = blockedRule != null && PeakRuleEngine.isItemUsageFromToday(blockedRule)
       val regretEnabled = rules.optBoolean("regretReplayEnabled", true)
       val regretsArr = blockedRule?.optJSONArray("recentRegrets")
       val usedTodayMin = maxOf(
-        (blockedRule?.optInt("usedTodaySec", 0) ?: 0).toLong(),
+        if (sameDay) (blockedRule?.optInt("usedTodaySec", 0) ?: 0).toLong() else 0L,
         PeakRuleEngine.getLiveUsageTodaySec(context, pkg)
       ) / 60L
       val launchesToday = maxOf(
-        blockedRule?.optInt("launchesToday", 0) ?: 0,
+        if (sameDay) (blockedRule?.optInt("launchesToday", 0) ?: 0) else 0,
         PeakRuleEngine.getNativeLaunchesToday(context, pkg)
       )
       val hasRegretData =

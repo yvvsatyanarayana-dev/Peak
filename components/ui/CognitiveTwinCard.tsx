@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { BrainCircuit, ShieldAlert, Zap } from 'lucide-react-native';
-import { usePeak, usePeakTimer } from '@/context/PeakContext';
+import { usePeak, usePeakTimerStatus } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel, PulseDot, SegmentedMeter } from '@/components/ui/HudPrimitives';
 import { PeakNative } from '@/modules/peak-blocker/src';
@@ -15,16 +15,16 @@ export const CognitiveTwinCard: React.FC = React.memo(function CognitiveTwinCard
       return () => setIsFocused(false);
     }, [])
   );
-  const timer = usePeakTimer();
+  const timer = usePeakTimerStatus();
   const { theme, db, updateSettings, hapticTap } = usePeak();
   const [twin, setTwin] = useState(() => PeakNative.getCognitiveTwinState());
   const timerSnapRef = useRef({
     isRunning: timer.isRunning,
-    accumulatedFocusSec: timer.accumulatedFocusSec,
+    accumulatedFocusSec: timer.elapsedMin * 60,
   });
   timerSnapRef.current = {
     isRunning: timer.isRunning,
-    accumulatedFocusSec: timer.accumulatedFocusSec,
+    accumulatedFocusSec: timer.elapsedMin * 60,
   };
 
   const enabled = db.settings.cognitiveTwinEnabled !== false;

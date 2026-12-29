@@ -316,7 +316,7 @@ export const HolographicFocusField: React.FC = React.memo(function HolographicFo
               {timer.isRunning ? formatClock(timer.remainingSec) : 'READY'}
             </Text>
             <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.coreCue, { color: hubCueColor }]}>
-              {breathCue} · {hrBpm} BPM
+              {breathCue} · PACER {hrBpm}
             </Text>
           </Animated.View>
         </View>

@@ -240,7 +240,7 @@ export const HolographicReplayCard: React.FC = React.memo(function HolographicRe
             {counterfactual && frame.eventKind === 'urge' ? 'If You Stayed Focused' : frame.label}
           </Text>
           <Text style={[styles.holoBio, { color: theme.textMuted }]}>
-            HR {frame.hrBpm} BPM · Distraction {Math.round(effectiveEntropy * 100)}%
+            Stability {Math.max(0, 100 - Math.round(effectiveEntropy * 100))}% · Distraction {Math.round(effectiveEntropy * 100)}%
           </Text>
         </View>
       </View>

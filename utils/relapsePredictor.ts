@@ -22,11 +22,12 @@ export function computeRelapseForecast(
   nowMs: number
 ): RelapseForecast {
   const cutoff = nowMs - 14 * 24 * 60 * 60 * 1000;
-  const recentEvents = blockEvents.filter((e) => e.timestamp >= cutoff);
+  const recentEvents = blockEvents;
   const hourCounts = new Array<number>(24).fill(0);
   const hourApps: Record<number, Record<string, number>> = {};
 
   for (const e of recentEvents) {
+    if (e.timestamp < cutoff) continue;
     const h = new Date(e.timestamp).getHours();
     hourCounts[h] += e.unlocked ? 2 : 1;
     if (!hourApps[h]) hourApps[h] = {};
@@ -60,8 +61,14 @@ export function computeRelapseForecast(
   const riskPct = Math.max(curRisk, curM >= 45 ? nextRisk : curRisk);
 
   const appCounts = hourApps[dangerHour] ?? {};
-  const topTriggerApp =
-    Object.entries(appCounts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'Social / Video';
+  let topTriggerApp = 'Social / Video';
+  let topTriggerCount = 0;
+  for (const name in appCounts) {
+    if (appCounts[name] > topTriggerCount) {
+      topTriggerCount = appCounts[name];
+      topTriggerApp = name;
+    }
+  }
 
   const minutesUntilDanger =
     dangerHour === curH

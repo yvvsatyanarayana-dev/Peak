@@ -41,8 +41,13 @@ object PeakRuleEngine {
     "com.google.android.apps.messaging",
     "com.android.emergency",
     "com.android.settings",
+    "com.samsung.android.settings",
     "com.peak.offline"
   )
+
+  private val queueLock = Any()
+  private val rulesLock = Any()
+  private val scrollCooldownUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
   private fun prefs(context: Context): SharedPreferences =
     context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -57,11 +62,33 @@ object PeakRuleEngine {
     val regex: Regex?
   )
 
+  private data class CompiledSchedule(
+    val name: String,
+    val dayMask: Int,
+    val startMin: Int,
+    val endMin: Int,
+    val overnight: Boolean
+  )
+
+  private data class CompiledTimetableBlock(
+    val title: String,
+    val day: Int,
+    val startMin: Int,
+    val endMin: Int,
+    val overnight: Boolean,
+    val autoBlock: Boolean
+  )
+
   @Volatile private var cachedRulesRaw: String = ""
   @Volatile private var cachedRulesObj: JSONObject = JSONObject()
   @Volatile private var cachedItemsByPkg: Map<String, JSONObject> = emptyMap()
   @Volatile private var cachedWebRules: List<CompiledWebRule> = emptyList()
   @Volatile private var cachedAutoBlockCategories: Set<String> = emptySet()
+  @Volatile private var cachedSchedules: List<CompiledSchedule> = emptyList()
+  @Volatile private var cachedTimetableBlocks: List<CompiledTimetableBlock> = emptyList()
+  @Volatile private var cachedNightCurfewStartMin: Int = -1
+  @Volatile private var cachedNightCurfewEndMin: Int = -1
+  @Volatile private var cachedWindDownStartMin: Int = -1
   private val appCategoryCache = java.util.concurrent.ConcurrentHashMap<String, String>()
   @Volatile private var cachedRulesLoaded: Boolean = false
   @Volatile private var hasPendingBlockEvents: Boolean = true
@@ -79,10 +106,30 @@ object PeakRuleEngine {
   @Volatile private var lastAntiHopBlockMs: Long = 0L
   @Volatile private var lastAntiHopPkg: String = ""
   @Volatile private var lastWidgetRefreshMs: Long = 0L
+  private val nativeLaunchesCache = java.util.concurrent.ConcurrentHashMap<String, Int>()
+  @Volatile private var nativeLaunchesCacheDate: String = ""
+  private val launchesCacheLock = Any()
 
   fun recordAntiHopTrigger(pkg: String) {
     lastAntiHopBlockMs = System.currentTimeMillis()
     lastAntiHopPkg = pkg.lowercase()
+  }
+
+  private fun ensureNativeLaunchesCacheFresh(context: Context) {
+    val today = todayDateKey()
+    if (nativeLaunchesCacheDate == today) return
+    synchronized(launchesCacheLock) {
+      if (nativeLaunchesCacheDate == today) return
+      nativeLaunchesCache.clear()
+      val prefix = "native_launches_${today}_"
+      val all = prefs(context).all
+      for ((k, v) in all) {
+        if (k.startsWith(prefix) && v is Int && v > 0) {
+          nativeLaunchesCache[k.removePrefix(prefix)] = v
+        }
+      }
+      nativeLaunchesCacheDate = today
+    }
   }
 
   private fun nativeLaunchPrefKey(pkg: String): String {
@@ -90,26 +137,24 @@ object PeakRuleEngine {
   }
 
   fun getNativeLaunchesToday(context: Context, pkg: String): Int {
-    return prefs(context).getInt(nativeLaunchPrefKey(pkg), 0)
+    ensureNativeLaunchesCacheFresh(context)
+    return nativeLaunchesCache[pkg.lowercase()] ?: 0
   }
 
   fun getAllNativeLaunchesToday(context: Context): Map<String, Int> {
-    val prefix = "native_launches_${todayDateKey()}_"
-    val all = prefs(context).all
-    val out = HashMap<String, Int>()
-    for ((k, v) in all) {
-      if (k.startsWith(prefix) && v is Int && v > 0) {
-        out[k.removePrefix(prefix)] = v
-      }
-    }
-    return out
+    ensureNativeLaunchesCacheFresh(context)
+    return synchronized(launchesCacheLock) { HashMap(nativeLaunchesCache) }
   }
 
   fun recordAllowedAppLaunch(context: Context, pkg: String) {
     val clean = pkg.lowercase()
-    val p = prefs(context)
-    val k = nativeLaunchPrefKey(clean)
-    p.edit().putInt(k, p.getInt(k, 0) + 1).apply()
+    val nextCount = synchronized(launchesCacheLock) {
+      ensureNativeLaunchesCacheFresh(context)
+      val c = (nativeLaunchesCache[clean] ?: 0) + 1
+      nativeLaunchesCache[clean] = c
+      c
+    }
+    prefs(context).edit().putInt(nativeLaunchPrefKey(clean), nextCount).apply()
     if (activeSessionPkg != clean) {
       val now = System.currentTimeMillis()
       activeSessionPkg = clean
@@ -169,6 +214,7 @@ object PeakRuleEngine {
             .removePrefix("https://")
             .removePrefix("http://")
             .removePrefix("www.")
+          if (type != "regex" && cleanLower.length < 2) continue
           val compiledRegex = if (type == "regex") {
             try {
               Regex(rawId, RegexOption.IGNORE_CASE)
@@ -198,6 +244,60 @@ object PeakRuleEngine {
         if (c.isNotEmpty()) cats.add(c)
       }
     }
+    val compiledSchedules = ArrayList<CompiledSchedule>()
+    val schedArr = obj.optJSONArray("schedules")
+    if (schedArr != null) {
+      for (i in 0 until schedArr.length()) {
+        val sch = schedArr.optJSONObject(i) ?: continue
+        val days = sch.optJSONArray("days") ?: continue
+        val sMin = parseHHMMToMin(sch.optString("startTime")) ?: continue
+        val eMin = parseHHMMToMin(sch.optString("endTime")) ?: continue
+        var mask = 0
+        for (j in 0 until days.length()) {
+          val d = days.optInt(j, -1)
+          if (d in 0..6) mask = mask or (1 shl d)
+        }
+        if (mask != 0) {
+          compiledSchedules.add(
+            CompiledSchedule(
+              name = sch.optString("name", "Focus"),
+              dayMask = mask,
+              startMin = sMin,
+              endMin = eMin,
+              overnight = sMin > eMin
+            )
+          )
+        }
+      }
+    }
+
+    val compiledTt = ArrayList<CompiledTimetableBlock>()
+    val ttArr = obj.optJSONArray("timetableBlocks")
+    if (ttArr != null) {
+      for (i in 0 until ttArr.length()) {
+        val b = ttArr.optJSONObject(i) ?: continue
+        val bDay = b.optInt("day", -1)
+        if (bDay !in 0..6) continue
+        val sMin = parseHHMMToMin(b.optString("startTime")) ?: continue
+        val eMin = parseHHMMToMin(b.optString("endTime")) ?: continue
+        compiledTt.add(
+          CompiledTimetableBlock(
+            title = b.optString("title", "Class"),
+            day = bDay,
+            startMin = sMin,
+            endMin = eMin,
+            overnight = sMin > eMin,
+            autoBlock = b.optBoolean("autoBlock", true)
+          )
+        )
+      }
+    }
+
+    cachedNightCurfewStartMin = parseHHMMToMin(obj.optString("nightCurfewStart", "23:00")) ?: -1
+    cachedNightCurfewEndMin = parseHHMMToMin(obj.optString("nightCurfewEnd", "07:00")) ?: -1
+    cachedWindDownStartMin = parseHHMMToMin(obj.optString("windDownStart", "22:00")) ?: -1
+    cachedSchedules = compiledSchedules
+    cachedTimetableBlocks = compiledTt
     cachedAutoBlockCategories = cats
     cachedItemsByPkg = map
     cachedWebRules = web
@@ -208,20 +308,30 @@ object PeakRuleEngine {
     return cachedItemsByPkg[packageName.trim().lowercase()]
   }
 
+  private val usageQueryLock = Any()
+  private var usageCursorDay: String = ""
+  private var usageCursorLastTs: Long = 0L
+  private val usageActiveStart = HashMap<String, Long>()
+  private val usageTotalsMs = HashMap<String, Long>()
+  private val usageLaunchCounts = HashMap<String, Int>()
+  private val usageLastResumeAt = HashMap<String, Long>()
+  private val usagePkgLowerCache = HashMap<String, String>(64)
+  private var usageLastFgPkg: String = ""
+
   /**
-   * Computes exact foreground usage (in ms) from local midnight (00:00:00) until now
-   * using UsageEvents instead of INTERVAL_DAILY buckets (which bleed yesterday's UTC bucket
-   * into morning usage in non-UTC timezones).
+   * Computes exact foreground usage (in ms) and app opens from local midnight (00:00:00) until now
+   * using an incremental UsageEvents cursor so subsequent 4s polls scan only delta events.
    */
-  fun queryExactTodayUsageMs(context: Context): Map<String, Long> {
+  fun queryExactTodayUsageAndLaunches(context: Context): Pair<Map<String, Long>, Map<String, Int>> {
     return try {
       val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
       @Suppress("DEPRECATION")
       val mode = appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
       if (mode != AppOpsManager.MODE_ALLOWED) {
-        return emptyMap()
+        return Pair(emptyMap(), emptyMap())
       }
       val now = System.currentTimeMillis()
+      val today = todayDateKey()
       val cal = Calendar.getInstance().apply {
         set(Calendar.HOUR_OF_DAY, 0)
         set(Calendar.MINUTE, 0)
@@ -230,48 +340,99 @@ object PeakRuleEngine {
       }
       val midnightMs = cal.timeInMillis
       val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-      val events = usm.queryEvents(midnightMs, now) ?: return emptyMap()
-      val activeStart = HashMap<String, Long>()
-      val totalsMs = HashMap<String, Long>()
-      val ev = UsageEvents.Event()
-      while (events.hasNextEvent()) {
-        events.getNextEvent(ev)
-        val pkg = ev.packageName ?: continue
-        val ts = maxOf(midnightMs, ev.timeStamp)
-        when (ev.eventType) {
-          UsageEvents.Event.ACTIVITY_RESUMED -> {
-            if (!activeStart.containsKey(pkg)) {
-              activeStart[pkg] = ts
-            }
-          }
-          UsageEvents.Event.ACTIVITY_PAUSED,
-          UsageEvents.Event.ACTIVITY_STOPPED -> {
-            val start = activeStart.remove(pkg)
-            if (start != null && ts > start) {
-              totalsMs[pkg] = (totalsMs[pkg] ?: 0L) + (ts - start)
-            }
-          }
-          UsageEvents.Event.SCREEN_NON_INTERACTIVE -> {
-            for ((activePkg, start) in activeStart) {
-              if (ts > start) {
-                totalsMs[activePkg] = (totalsMs[activePkg] ?: 0L) + (ts - start)
+
+      synchronized(usageQueryLock) {
+        if (usageCursorDay != today || now < usageCursorLastTs) {
+          usageCursorDay = today
+          usageCursorLastTs = 0L
+          usageActiveStart.clear()
+          usageTotalsMs.clear()
+          usageLaunchCounts.clear()
+          usageLastResumeAt.clear()
+          usageLastFgPkg = ""
+        }
+        val queryStart = if (usageCursorLastTs > midnightMs) usageCursorLastTs + 1L else midnightMs
+        if (queryStart <= now) {
+          val events = usm.queryEvents(queryStart, now)
+          if (events != null) {
+            val ev = UsageEvents.Event()
+            while (events.hasNextEvent()) {
+              events.getNextEvent(ev)
+              if (ev.timeStamp > usageCursorLastTs) {
+                usageCursorLastTs = ev.timeStamp
+              }
+              val pkg = ev.packageName ?: continue
+              val pkgLower = usagePkgLowerCache.getOrPut(pkg) { pkg.lowercase() }
+              val ts = maxOf(midnightMs, ev.timeStamp)
+              when (ev.eventType) {
+                UsageEvents.Event.ACTIVITY_RESUMED -> {
+                  if (!usageActiveStart.containsKey(pkg)) {
+                    usageActiveStart[pkg] = ts
+                  }
+                  val prevAt = usageLastResumeAt[pkgLower] ?: 0L
+                  if (pkgLower != usageLastFgPkg && ev.timeStamp - prevAt > 3_000L) {
+                    usageLaunchCounts[pkgLower] = (usageLaunchCounts[pkgLower] ?: 0) + 1
+                  }
+                  usageLastResumeAt[pkgLower] = ev.timeStamp
+                  usageLastFgPkg = pkgLower
+                }
+                UsageEvents.Event.ACTIVITY_PAUSED,
+                UsageEvents.Event.ACTIVITY_STOPPED -> {
+                  val start = usageActiveStart.remove(pkg)
+                  if (start != null && ts > start) {
+                    usageTotalsMs[pkg] = (usageTotalsMs[pkg] ?: 0L) + (ts - start)
+                  }
+                }
+                UsageEvents.Event.SCREEN_NON_INTERACTIVE -> {
+                  for ((activePkg, start) in usageActiveStart) {
+                    if (ts > start) {
+                      usageTotalsMs[activePkg] = (usageTotalsMs[activePkg] ?: 0L) + (ts - start)
+                    }
+                  }
+                  usageActiveStart.clear()
+                  usageLastFgPkg = ""
+                }
               }
             }
-            activeStart.clear()
           }
         }
-      }
-      val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-      if (pm?.isInteractive != false) {
-        for ((pkg, start) in activeStart) {
-          if (now > start) {
-            totalsMs[pkg] = (totalsMs[pkg] ?: 0L) + (now - start)
+        val totalsOut = HashMap(usageTotalsMs)
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (pm?.isInteractive != false) {
+          for ((pkg, start) in usageActiveStart) {
+            if (now > start) {
+              totalsOut[pkg] = (totalsOut[pkg] ?: 0L) + (now - start)
+            }
           }
         }
+        Pair(totalsOut, HashMap(usageLaunchCounts))
       }
-      totalsMs
     } catch (_: Exception) {
-      emptyMap()
+      Pair(emptyMap(), emptyMap())
+    }
+  }
+
+  fun queryExactTodayUsageMs(context: Context): Map<String, Long> =
+    queryExactTodayUsageAndLaunches(context).first
+
+  fun queryCurrentForegroundPackage(context: Context): String {
+    return try {
+      val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return ""
+      val now = System.currentTimeMillis()
+      val events = usm.queryEvents(now - 60_000L, now) ?: return ""
+      val ev = UsageEvents.Event()
+      var latestPkg = ""
+      var latestTs = 0L
+      while (events.hasNextEvent()) {
+        events.getNextEvent(ev)
+        if (ev.eventType == UsageEvents.Event.ACTIVITY_RESUMED && ev.timeStamp >= latestTs) {
+          latestTs = ev.timeStamp
+          latestPkg = ev.packageName ?: ""
+        }
+      }
+      if (latestPkg == context.packageName) "" else latestPkg
+    } catch (_: Exception) {
+      ""
     }
   }
 
@@ -279,53 +440,28 @@ object PeakRuleEngine {
    * Counts real-world app opens today from Android UsageEvents (ACTIVITY_RESUMED after >2s away or switching apps)
    * so Opens/Day stays accurate even for opens before AccessibilityService started.
    */
-  fun queryExactTodayLaunches(context: Context): Map<String, Int> {
-    return try {
-      val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
-      @Suppress("DEPRECATION")
-      val mode = appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
-      if (mode != AppOpsManager.MODE_ALLOWED) return emptyMap()
-      val now = System.currentTimeMillis()
-      val cal = Calendar.getInstance().apply {
-        set(Calendar.HOUR_OF_DAY, 0)
-        set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-      }
-      val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-      val events = usm.queryEvents(cal.timeInMillis, now) ?: return emptyMap()
-      val counts = HashMap<String, Int>()
-      val lastResumeAt = HashMap<String, Long>()
-      var lastFgPkg = ""
-      val ev = UsageEvents.Event()
-      while (events.hasNextEvent()) {
-        events.getNextEvent(ev)
-        val pkg = ev.packageName?.lowercase() ?: continue
-        if (ev.eventType == UsageEvents.Event.ACTIVITY_RESUMED) {
-          val prevAt = lastResumeAt[pkg] ?: 0L
-          if (pkg != lastFgPkg && ev.timeStamp - prevAt > 3_000L) {
-            counts[pkg] = (counts[pkg] ?: 0) + 1
-          }
-          lastResumeAt[pkg] = ev.timeStamp
-          lastFgPkg = pkg
-        } else if (ev.eventType == UsageEvents.Event.SCREEN_NON_INTERACTIVE) {
-          lastFgPkg = ""
-        }
-      }
-      counts
-    } catch (_: Exception) {
-      emptyMap()
-    }
-  }
+  fun queryExactTodayLaunches(context: Context): Map<String, Int> =
+    queryExactTodayUsageAndLaunches(context).second
 
   @Volatile private var cachedSystemLaunches: Map<String, Int> = emptyMap()
   @Volatile private var cachedSystemLaunchesAtMs: Long = 0L
 
+  private fun refreshUsageAndLaunchesCache(context: Context, now: Long) {
+    val (msMap, launchMap) = queryExactTodayUsageAndLaunches(context)
+    val secMap = HashMap<String, Long>(msMap.size)
+    for ((pkg, ms) in msMap) {
+      secMap[pkg] = ms / 1000L
+    }
+    cachedUsageMap = secMap
+    cachedUsageAtMs = now
+    cachedSystemLaunches = launchMap
+    cachedSystemLaunchesAtMs = now
+  }
+
   private fun getCachedSystemLaunchesToday(context: Context, pkg: String): Int {
     val now = System.currentTimeMillis()
     if (now - cachedSystemLaunchesAtMs > 15_000L) {
-      cachedSystemLaunches = queryExactTodayLaunches(context)
-      cachedSystemLaunchesAtMs = now
+      refreshUsageAndLaunchesCache(context, now)
     }
     return cachedSystemLaunches[pkg.lowercase()] ?: 0
   }
@@ -334,13 +470,7 @@ object PeakRuleEngine {
     val now = System.currentTimeMillis()
     val usageTtlMs = 4_000L
     if (now - cachedUsageAtMs > usageTtlMs) {
-      cachedUsageAtMs = now
-      val msMap = queryExactTodayUsageMs(context)
-      val secMap = HashMap<String, Long>(msMap.size)
-      for ((pkg, ms) in msMap) {
-        secMap[pkg] = ms / 1000L
-      }
-      cachedUsageMap = secMap
+      refreshUsageAndLaunchesCache(context, now)
     }
     val baseSec = cachedUsageMap[packageName] ?: cachedUsageMap[packageName.lowercase()] ?: 0L
     val cleanPkg = packageName.lowercase()
@@ -414,32 +544,37 @@ object PeakRuleEngine {
 
   fun saveRules(context: Context, json: String) {
     prefs(context).edit().putString(KEY_RULES_JSON, json).apply()
-    cachedRulesRaw = json
     val parsed = try {
       JSONObject(json)
     } catch (_: Exception) {
       JSONObject()
     }
-    rebuildRuleIndex(parsed)
-    cachedRulesObj = parsed
-    cachedRulesLoaded = true
+    synchronized(rulesLock) {
+      cachedRulesRaw = json
+      rebuildRuleIndex(parsed)
+      cachedRulesObj = parsed
+      cachedRulesLoaded = true
+    }
     PeakWidgetProvider.refreshAll(context)
   }
 
   fun getRulesJson(context: Context): JSONObject {
     // Serve directly from memory after initial load (zero SharedPreferences reads per AccessibilityEvent)
     if (cachedRulesLoaded) return cachedRulesObj
-    val raw = prefs(context).getString(KEY_RULES_JSON, "{}") ?: "{}"
-    cachedRulesRaw = raw
-    val parsed = try {
-      JSONObject(raw)
-    } catch (_: Exception) {
-      JSONObject()
+    synchronized(rulesLock) {
+      if (cachedRulesLoaded) return cachedRulesObj
+      val raw = prefs(context).getString(KEY_RULES_JSON, "{}") ?: "{}"
+      cachedRulesRaw = raw
+      val parsed = try {
+        JSONObject(raw)
+      } catch (_: Exception) {
+        JSONObject()
+      }
+      rebuildRuleIndex(parsed)
+      cachedRulesObj = parsed
+      cachedRulesLoaded = true
+      return parsed
     }
-    cachedRulesObj = parsed
-    cachedRulesLoaded = true
-    rebuildRuleIndex(parsed)
-    return parsed
   }
 
   fun setQuickBlockUntil(context: Context, untilMs: Long) {
@@ -498,13 +633,25 @@ object PeakRuleEngine {
   fun isSafePackage(packageName: String): Boolean {
     if (EMERGENCY_PACKAGES.contains(packageName)) return true
     val lower = packageName.lowercase()
-    return lower.contains("dialer") ||
+    val isSystemLauncher =
+      lower.startsWith("com.android.launcher") ||
+        lower.startsWith("com.google.android.apps.nexuslauncher") ||
+        lower.startsWith("com.sec.android.app.launcher") ||
+        lower.startsWith("com.miui.home") ||
+        lower.startsWith("com.bbk.launcher") ||
+        lower.startsWith("com.oppo.launcher") ||
+        lower.startsWith("com.oplus.launcher") ||
+        lower.startsWith("com.oneplus.launcher") ||
+        lower.startsWith("com.huawei.android.launcher") ||
+        lower.startsWith("com.motorola.launcher") ||
+        lower == "com.nothing.launcher" ||
+        lower == "com.microsoft.launcher" ||
+        lower == "com.teslacoilsw.launcher"
+    return isSystemLauncher ||
+      lower.contains("dialer") ||
       lower.contains("telecom") ||
       lower.contains("telephonyui") ||
-      lower.contains("emergency") ||
-      lower.contains("launcher") ||
-      lower.contains("miui.home") ||          // Xiaomi / Poco / Redmi home
-      lower.contains("bbk.launcher") ||       // Vivo / iQOO home
+      lower == "com.android.emergency" ||
       lower.contains("inputmethod") ||
       lower.contains("honeyboard") ||         // Samsung Keyboard
       lower.contains("gboard") ||             // Google Keyboard
@@ -513,6 +660,10 @@ object PeakRuleEngine {
       lower.contains("biometric") ||          // OS fingerprint prompt
       lower.contains("permissioncontroller") ||
       lower == "android"
+  }
+
+  fun recordScrollCooldown(pkg: String, durationMs: Long = 300_000L) {
+    scrollCooldownUntil[pkg.trim().lowercase()] = System.currentTimeMillis() + durationMs
   }
 
   fun isLockdownActiveNow(context: Context): Boolean {
@@ -545,7 +696,15 @@ object PeakRuleEngine {
   }
 
   fun isSettingsGuardBlocked(context: Context, packageName: String): Boolean {
+    if (
+      packageName != "com.android.settings" &&
+      packageName != "com.samsung.android.settings" &&
+      !packageName.contains("packageinstaller", ignoreCase = true)
+    ) {
+      return false
+    }
     val rules = getRulesJson(context)
+    if (!rules.optBoolean("settingsGuard", false)) return false
     val now = System.currentTimeMillis()
     val liveSession = rules.optBoolean("sessionActive", false) && rules.optLong("sessionEndMs", 0L) > now
     val shieldArmed =
@@ -558,11 +717,7 @@ object PeakRuleEngine {
         getChargerLockActive(context) ||
         rules.optBoolean("earnedOnlyAccessEnabled", false) ||
         activeScheduleOrTimetable(rules) != null
-    return rules.optBoolean("settingsGuard", false) &&
-      shieldArmed &&
-      (packageName == "com.android.settings" ||
-        packageName == "com.samsung.android.settings" ||
-        packageName.contains("packageinstaller", ignoreCase = true))
+    return shieldArmed
   }
 
   fun setDndEnabled(context: Context, enabled: Boolean): Boolean {
@@ -605,7 +760,8 @@ object PeakRuleEngine {
   fun isWindDownActiveNow(context: Context): Boolean {
     val rules = getRulesJson(context)
     if (!rules.optBoolean("windDownEnabled", false)) return false
-    val startMin = parseHHMMToMin(rules.optString("windDownStart", "22:00")) ?: return false
+    val startMin = cachedWindDownStartMin
+    if (startMin < 0) return false
     val cal = Calendar.getInstance()
     val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
     return if (startMin >= 360) {
@@ -618,8 +774,9 @@ object PeakRuleEngine {
   fun isNightCurfewActiveNow(context: Context): Boolean {
     val rules = getRulesJson(context)
     if (!rules.optBoolean("nightCurfewEnabled", false)) return false
-    val sMin = parseHHMMToMin(rules.optString("nightCurfewStart", "23:00")) ?: return false
-    val eMin = parseHHMMToMin(rules.optString("nightCurfewEnd", "07:00")) ?: return false
+    val sMin = cachedNightCurfewStartMin
+    val eMin = cachedNightCurfewEndMin
+    if (sMin < 0 || eMin < 0) return false
     val cal = Calendar.getInstance()
     val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
     return if (sMin <= eMin) {
@@ -652,9 +809,23 @@ object PeakRuleEngine {
     return formatted
   }
 
-  private fun isItemUsageFromToday(item: JSONObject): Boolean {
+  fun isItemUsageFromToday(item: JSONObject): Boolean {
     val lastDate = item.optString("lastUsageDate", "")
     return lastDate.isEmpty() || lastDate == todayDateKey()
+  }
+
+  fun getTodayFocusMin(context: Context): Int {
+    val rules = getRulesJson(context)
+    val syncedDay = rules.optString("syncedDateKey", "")
+    if (syncedDay.isNotEmpty() && syncedDay != todayDateKey()) return 0
+    return rules.optInt("todayFocusMin", 0)
+  }
+
+  fun getTodayBlockedCount(context: Context): Int {
+    val rules = getRulesJson(context)
+    val syncedDay = rules.optString("syncedDateKey", "")
+    val base = if (syncedDay.isNotEmpty() && syncedDay != todayDateKey()) 0 else rules.optInt("todayBlockedCount", 0)
+    return base + getPendingBlockEventsCount(context)
   }
 
   private fun parseHHMMToMin(hhmm: String): Int? {
@@ -666,62 +837,49 @@ object PeakRuleEngine {
     return h * 60 + m
   }
 
-  private fun windowRemainingSec(startTime: String, endTime: String, curMin: Int, secIntoMin: Int): Long? {
-    val s = parseHHMMToMin(startTime) ?: return null
-    val e = parseHHMMToMin(endTime) ?: return null
+  private fun windowRemainingSec(s: Int, e: Int, curMin: Int, secIntoMin: Int): Long? {
     val active = if (s <= e) curMin in s until e else curMin >= s || curMin < e
     if (!active) return null
     val remMin = if (e > curMin) e - curMin else (1440 - curMin) + e
     return maxOf(0L, remMin * 60L - secIntoMin)
   }
 
-  private fun activeScheduleOrTimetable(rules: JSONObject): Pair<String, Long>? {
+  private fun activeScheduleOrTimetable(@Suppress("UNUSED_PARAMETER") rules: JSONObject): Pair<String, Long>? {
+    val schedules = cachedSchedules
+    val ttBlocks = cachedTimetableBlocks
+    if (schedules.isEmpty() && ttBlocks.isEmpty()) return null
+
     val cal = Calendar.getInstance()
     val dow = cal.get(Calendar.DAY_OF_WEEK) - 1 // 0=Sun..6=Sat
     val prevDow = (dow + 6) % 7
+    val dowMask = 1 shl dow
+    val prevDowMask = 1 shl prevDow
     val curMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
     val secIntoMin = cal.get(Calendar.SECOND)
 
-    val schedules = rules.optJSONArray("schedules")
-    if (schedules != null) {
-      for (i in 0 until schedules.length()) {
-        val sch = schedules.optJSONObject(i) ?: continue
-        val days = sch.optJSONArray("days") ?: continue
-        val sTime = sch.optString("startTime")
-        val eTime = sch.optString("endTime")
-        val sMin = parseHHMMToMin(sTime) ?: continue
-        val eMin = parseHHMMToMin(eTime) ?: continue
-        val overnight = sMin > eMin
-        var dayMatches = false
-        for (j in 0 until days.length()) {
-          val d = days.optInt(j, -1)
-          if (d == dow || (overnight && curMin < eMin && d == prevDow)) {
-            dayMatches = true
-            break
-          }
-        }
-        if (dayMatches) {
-          val rem = windowRemainingSec(sTime, eTime, curMin, secIntoMin)
-          if (rem != null) return Pair("Schedule: ${sch.optString("name", "Focus")}", rem)
-        }
+    for (sch in schedules) {
+      val matches = if (sch.overnight) {
+        ((sch.dayMask and dowMask) != 0 && curMin >= sch.startMin) ||
+          ((sch.dayMask and prevDowMask) != 0 && curMin < sch.endMin)
+      } else {
+        (sch.dayMask and dowMask) != 0
+      }
+      if (matches) {
+        val rem = windowRemainingSec(sch.startMin, sch.endMin, curMin, secIntoMin)
+        if (rem != null) return Pair("Schedule: ${sch.name}", rem)
       }
     }
 
-    val ttBlocks = rules.optJSONArray("timetableBlocks")
-    if (ttBlocks != null) {
-      for (i in 0 until ttBlocks.length()) {
-        val b = ttBlocks.optJSONObject(i) ?: continue
-        if (!b.optBoolean("autoBlock", true)) continue
-        val bDay = b.optInt("day", -1)
-        val sTime = b.optString("startTime")
-        val eTime = b.optString("endTime")
-        val sMin = parseHHMMToMin(sTime) ?: continue
-        val eMin = parseHHMMToMin(eTime) ?: continue
-        val overnight = sMin > eMin
-        if (bDay == dow || (overnight && curMin < eMin && bDay == prevDow)) {
-          val rem = windowRemainingSec(sTime, eTime, curMin, secIntoMin)
-          if (rem != null) return Pair("Timetable: ${b.optString("title", "Class")}", rem)
-        }
+    for (b in ttBlocks) {
+      if (!b.autoBlock) continue
+      val matches = if (b.overnight) {
+        (b.day == dow && curMin >= b.startMin) || (b.day == prevDow && curMin < b.endMin)
+      } else {
+        b.day == dow
+      }
+      if (matches) {
+        val rem = windowRemainingSec(b.startMin, b.endMin, curMin, secIntoMin)
+        if (rem != null) return Pair("Timetable: ${b.title}", rem)
       }
     }
     return null
@@ -755,13 +913,25 @@ object PeakRuleEngine {
           item.optString("id"),
           item.optString("name", packageName),
           "app",
-          3600L
+          remainingSecUntilTime(cEnd)
         )
       }
 
       val tempUntil = item.optLong("tempUnlockUntil", 0L)
       if (tempUntil > now) {
         return RuleEvaluation(false, "", item.optString("id"), item.optString("name", packageName), "app", 0L)
+      }
+
+      val scrollCoolUntil = scrollCooldownUntil[packageName.trim().lowercase()] ?: 0L
+      if (scrollCoolUntil > now) {
+        return RuleEvaluation(
+          true,
+          "Scroll budget pause active",
+          item.optString("id"),
+          item.optString("name", packageName),
+          "app",
+          maxOf(1L, (scrollCoolUntil - now) / 1000L)
+        )
       }
 
       // New app 24h auto-block check
@@ -810,7 +980,7 @@ object PeakRuleEngine {
           item.optString("id"),
           item.optString("name", packageName),
           "app",
-          3600L
+          0L
         )
       }
 
@@ -821,7 +991,7 @@ object PeakRuleEngine {
           item.optString("id"),
           item.optString("name", packageName),
           "app",
-          3600L
+          remainingSecUntilTime("06:00")
         )
       }
 
@@ -880,13 +1050,13 @@ object PeakRuleEngine {
       }
 
       val launchLimit = item.optInt("launchLimit", 0)
-      val launchesToday = maxOf(
+      val trackedLaunches = maxOf(
         if (sameDay) item.optInt("launchesToday", 0) else 0,
-        getNativeLaunchesToday(context, packageName),
-        if (launchLimit > 0) getCachedSystemLaunchesToday(context, packageName) else 0
+        getNativeLaunchesToday(context, packageName)
       )
+      val sysLaunches = if (launchLimit > 0) getCachedSystemLaunchesToday(context, packageName) else 0
       val cleanPkg = packageName.lowercase()
-      if (launchLimit > 0 && (launchesToday > launchLimit || (launchesToday == launchLimit && activeSessionPkg != cleanPkg))) {
+      if (launchLimit > 0 && (sysLaunches > launchLimit || (trackedLaunches >= launchLimit && activeSessionPkg != cleanPkg))) {
         return RuleEvaluation(
           true,
           "Daily launch limit ($launchLimit) reached · Resets at midnight",
@@ -1066,13 +1236,22 @@ object PeakRuleEngine {
           "website" -> "Blocked website: ${rule.rawId}"
           else -> "Blocked keyword: ${rule.rawId}"
         }
+        val now = System.currentTimeMillis()
+        val rules = getRulesJson(context)
+        val sessionEnd = rules.optLong("sessionEndMs", 0L)
+        val quickUntil = getQuickBlockUntil(context)
+        val remSec = when {
+          rules.optBoolean("sessionActive", false) && sessionEnd > now -> (sessionEnd - now) / 1000L
+          quickUntil > now -> (quickUntil - now) / 1000L
+          else -> 0L
+        }
         return RuleEvaluation(
           true,
           reason,
           rule.id,
           rule.name,
           rule.type,
-          300L
+          remSec
         )
       }
     }
@@ -1093,14 +1272,23 @@ object PeakRuleEngine {
   fun isPackageBlockedForNotifications(context: Context, packageName: String): Boolean {
     if (isSafePackage(packageName)) return false
     val rules = getRulesJson(context)
-    // Fast O(1) skip: if app has no rule and Allow-Only Mode isn't active, never touch UsageStatsManager
-    if (getAppRule(context, packageName) == null && !rules.optBoolean("allowOnlyMode", false)) {
+    // Fast O(1) skip: if app has no rule, Allow-Only Mode isn't active, and no auto-block categories are enabled, skip UsageStatsManager
+    if (
+      getAppRule(context, packageName) == null &&
+      !rules.optBoolean("allowOnlyMode", false) &&
+      cachedAutoBlockCategories.isEmpty()
+    ) {
       return false
     }
     return evaluateApp(context, packageName).blocked
   }
 
-  fun enqueueBlockEvent(context: Context, eval: RuleEvaluation) {
+  fun getPendingBlockEventsCount(context: Context): Int = synchronized(queueLock) {
+    if (!hasPendingBlockEvents) return 0
+    return readQueue(context, KEY_EVENTS_QUEUE).length()
+  }
+
+  fun enqueueBlockEvent(context: Context, eval: RuleEvaluation) = synchronized(queueLock) {
     val arr = readQueue(context, KEY_EVENTS_QUEUE)
     val obj = JSONObject().apply {
       put("itemId", eval.itemId ?: JSONObject.NULL)
@@ -1129,17 +1317,17 @@ object PeakRuleEngine {
     }
   }
 
-  fun drainBlockEvents(context: Context): String {
+  fun drainBlockEvents(context: Context): String = synchronized(queueLock) {
     if (!hasPendingBlockEvents) return "[]"
-    hasPendingBlockEvents = false
     val raw = prefs(context).getString(KEY_EVENTS_QUEUE, "[]") ?: "[]"
     if (raw != "[]") {
       prefs(context).edit().putString(KEY_EVENTS_QUEUE, "[]").apply()
     }
+    hasPendingBlockEvents = false
     return raw
   }
 
-  fun enqueueVaultNotification(context: Context, packageName: String, appName: String, title: String, body: String) {
+  fun enqueueVaultNotification(context: Context, packageName: String, appName: String, title: String, body: String) = synchronized(queueLock) {
     val arr = readQueue(context, KEY_VAULT_QUEUE)
     val obj = JSONObject().apply {
       put("packageName", packageName)
@@ -1160,51 +1348,86 @@ object PeakRuleEngine {
     prefs(context).edit().putString(KEY_VAULT_QUEUE, capped.toString()).apply()
   }
 
-  fun drainVaultNotifications(context: Context): String {
+  fun drainVaultNotifications(context: Context): String = synchronized(queueLock) {
     if (!hasPendingVaultNotifications) return "[]"
-    hasPendingVaultNotifications = false
     val raw = prefs(context).getString(KEY_VAULT_QUEUE, "[]") ?: "[]"
     if (raw != "[]") {
       prefs(context).edit().putString(KEY_VAULT_QUEUE, "[]").apply()
     }
+    hasPendingVaultNotifications = false
     return raw
   }
 
   // Cognitive Digital Twin: real-time online attention model
   @Volatile private var twinSwitchCount60s: Int = 0
+  @Volatile private var twinLastSwitchAtMs: Long = 0L
   @Volatile private var twinScrollBurstRate: Int = 0
+  @Volatile private var twinLastScrollAtMs: Long = 0L
   @Volatile private var twinSingleAppStartMs: Long = 0L
   @Volatile private var twinLastAppPkg: String = ""
   @Volatile private var twinLastBlockMs: Long = 0L
   @Volatile private var twinPreemptionsToday: Int = 0
+  @Volatile private var twinPreemptionsDate: String = ""
   @Volatile private var twinLastPreemptPkg: String = ""
   @Volatile private var twinLastPreemptAtMs: Long = 0L
-  @Volatile private var twinFlowActive: Boolean = false
+
+  private fun remainingSecUntilTime(hhmm: String): Long {
+    val parts = hhmm.split(":")
+    val targetH = parts.getOrNull(0)?.toIntOrNull() ?: 7
+    val targetM = parts.getOrNull(1)?.toIntOrNull() ?: 0
+    val cal = Calendar.getInstance()
+    val nowSec = cal.get(Calendar.HOUR_OF_DAY) * 3600L + cal.get(Calendar.MINUTE) * 60L + cal.get(Calendar.SECOND)
+    val targetSec = targetH * 3600L + targetM * 60L
+    val diff = if (targetSec > nowSec) targetSec - nowSec else (24L * 3600L - nowSec) + targetSec
+    return diff.coerceAtLeast(60L)
+  }
+
+  private fun ensureTwinDateFresh() {
+    val today = todayDateKey()
+    if (twinPreemptionsDate != today) {
+      twinPreemptionsDate = today
+      twinPreemptionsToday = 0
+    }
+  }
+
+  private fun isFlowActiveNow(now: Long): Boolean {
+    val liveSwitches = if (twinLastSwitchAtMs > 0L && now - twinLastSwitchAtMs <= 60_000L) twinSwitchCount60s else 0
+    val liveScrolls = if (twinLastScrollAtMs > 0L && now - twinLastScrollAtMs <= 5_500L) twinScrollBurstRate else 0
+    val depthSec = if (twinSingleAppStartMs > 0L) (now - twinSingleAppStartMs) / 1000L else 0L
+    val recentBlock = twinLastBlockMs > 0L && now - twinLastBlockMs < 120_000L
+    return depthSec >= 180L && liveSwitches <= 2 && liveScrolls <= 2 && !recentBlock
+  }
+
+  fun resetTwinSession() {
+    twinSingleAppStartMs = 0L
+    twinLastAppPkg = ""
+    twinSwitchCount60s = 0
+    twinScrollBurstRate = 0
+  }
 
   fun recordTwinSwitch(pkg: String, switchCount60s: Int) {
     val now = System.currentTimeMillis()
     twinSwitchCount60s = switchCount60s
+    twinLastSwitchAtMs = now
     if (pkg != twinLastAppPkg) {
       twinLastAppPkg = pkg
       twinSingleAppStartMs = now
     } else if (twinSingleAppStartMs == 0L) {
       twinSingleAppStartMs = now
     }
-    val depthSec = if (twinSingleAppStartMs > 0L) (now - twinSingleAppStartMs) / 1000L else 0L
-    twinFlowActive = depthSec >= 180L && twinSwitchCount60s <= 2 && twinScrollBurstRate <= 2
   }
 
   fun recordTwinScrollBurst(burstCount: Int) {
     twinScrollBurstRate = burstCount
-    if (burstCount >= 4) twinFlowActive = false
+    twinLastScrollAtMs = System.currentTimeMillis()
   }
 
   fun recordTwinBlockSignal() {
     twinLastBlockMs = System.currentTimeMillis()
-    twinFlowActive = false
   }
 
   fun shouldPreemptApp(context: Context, pkg: String): Boolean {
+    ensureTwinDateFresh()
     val item = getAppRule(context, pkg) ?: return false
     if (!item.optBoolean("isEnabled", true) || item.optBoolean("isWhitelisted", false)) return false
     val now = System.currentTimeMillis()
@@ -1221,29 +1444,40 @@ object PeakRuleEngine {
   }
 
   private fun computeDistractionRisk(now: Long): Int {
-    val switchScore = minOf(45, twinSwitchCount60s * 12)
-    val scrollScore = minOf(35, twinScrollBurstRate * 8)
+    val liveSwitches = if (twinLastSwitchAtMs > 0L && now - twinLastSwitchAtMs <= 60_000L) twinSwitchCount60s else 0
+    val liveScrolls = if (twinLastScrollAtMs > 0L && now - twinLastScrollAtMs <= 5_500L) twinScrollBurstRate else 0
     val recentBlockBoost = if (twinLastBlockMs > 0L && now - twinLastBlockMs < 300_000L) 20 else 0
-    val flowDampener = if (twinFlowActive) 25 else 0
+    val hasActiveSession = twinSingleAppStartMs > 0L || liveSwitches > 0 || liveScrolls > 0 || recentBlockBoost > 0
+    if (!hasActiveSession) return 0
+    val switchScore = minOf(45, liveSwitches * 12)
+    val scrollScore = minOf(35, liveScrolls * 8)
+    val flowDampener = if (isFlowActiveNow(now)) 25 else 0
     return (15 + switchScore + scrollScore + recentBlockBoost - flowDampener).coerceIn(5, 99)
   }
 
   fun getCognitiveTwinJson(): String {
+    ensureTwinDateFresh()
     val now = System.currentTimeMillis()
+    val liveSwitches = if (twinLastSwitchAtMs > 0L && now - twinLastSwitchAtMs <= 60_000L) twinSwitchCount60s else 0
+    val liveScrolls = if (twinLastScrollAtMs > 0L && now - twinLastScrollAtMs <= 5_500L) twinScrollBurstRate else 0
     val depthSec = if (twinSingleAppStartMs > 0L) (now - twinSingleAppStartMs) / 1000L else 0L
+    val flowActiveNow = isFlowActiveNow(now)
     val risk = computeDistractionRisk(now)
-    val cognitiveLoad = minOf(99, (twinSwitchCount60s * 14) + (twinScrollBurstRate * 9) + 18)
-    val flowProb = if (twinFlowActive) {
+    val hasActiveSession = twinSingleAppStartMs > 0L || liveSwitches > 0 || liveScrolls > 0 || risk > 0
+    val cognitiveLoad = if (!hasActiveSession) 0 else minOf(99, (liveSwitches * 14) + (liveScrolls * 9) + 18)
+    val flowProb = if (!hasActiveSession) {
+      0
+    } else if (flowActiveNow) {
       minOf(98, 75 + (depthSec / 60L).toInt() * 3)
     } else {
-      maxOf(8, 72 - (twinSwitchCount60s * 13) - (twinScrollBurstRate * 8))
+      maxOf(8, 72 - (liveSwitches * 13) - (liveScrolls * 8))
     }
     return JSONObject().apply {
       put("cognitiveLoad", cognitiveLoad)
       put("distractionRisk", risk)
       put("flowProbability", flowProb)
-      put("flowActive", twinFlowActive)
-      put("switchEntropy", twinSwitchCount60s)
+      put("flowActive", flowActiveNow)
+      put("switchEntropy", liveSwitches)
       put("sessionDepthSec", depthSec)
       put("preemptionsToday", twinPreemptionsToday)
     }.toString()
@@ -1289,39 +1523,52 @@ object PeakRuleEngine {
 
   fun registerNewAppInstall(context: Context, packageName: String) {
     if (packageName == context.packageName || isSafePackage(packageName)) return
-    val rules = getRulesJson(context)
-    val autoAll = rules.optBoolean("newAppAutoBlock", false)
-    val catArr = rules.optJSONArray("autoBlockCategories") ?: JSONArray()
     val detectedCat = detectAppCategory(context, packageName)
-    var categoryMatched = false
-    if (detectedCat != null) {
-      for (i in 0 until catArr.length()) {
-        if (catArr.optString(i) == detectedCat) {
-          categoryMatched = true
-          break
+    var updated = false
+    synchronized(rulesLock) {
+      val rules = getRulesJson(context)
+      val autoAll = rules.optBoolean("newAppAutoBlock", false)
+      val catArr = rules.optJSONArray("autoBlockCategories") ?: JSONArray()
+      var categoryMatched = false
+      if (detectedCat != null) {
+        for (i in 0 until catArr.length()) {
+          if (catArr.optString(i) == detectedCat) {
+            categoryMatched = true
+            break
+          }
         }
       }
-    }
-    if (!autoAll && !categoryMatched) return
+      if (!autoAll && !categoryMatched) return
+      if (cachedItemsByPkg.containsKey(packageName.trim().lowercase())) return
 
-    val items = rules.optJSONArray("blockedItems") ?: JSONArray()
-    for (i in 0 until items.length()) {
-      val existing = items.optJSONObject(i) ?: continue
-      if (existing.optString("identifier") == packageName) return
+      val cloned = try { JSONObject(rules.toString()) } catch (_: Exception) { JSONObject() }
+      val items = cloned.optJSONArray("blockedItems") ?: JSONArray()
+      for (i in 0 until items.length()) {
+        val existing = items.optJSONObject(i) ?: continue
+        if (existing.optString("identifier").equals(packageName, ignoreCase = true)) return
+      }
+      val entry = JSONObject().apply {
+        put("id", "new_${System.currentTimeMillis()}")
+        put("type", "app")
+        put("name", packageName.substringAfterLast('.'))
+        put("identifier", packageName)
+        put("category", detectedCat ?: "Other")
+        put("isEnabled", true)
+        put("installedAt", System.currentTimeMillis())
+      }
+      items.put(entry)
+      cloned.put("blockedItems", items)
+      val rawJson = cloned.toString()
+      prefs(context).edit().putString(KEY_RULES_JSON, rawJson).apply()
+      cachedRulesRaw = rawJson
+      rebuildRuleIndex(cloned)
+      cachedRulesObj = cloned
+      cachedRulesLoaded = true
+      updated = true
     }
-    val entry = JSONObject().apply {
-      put("id", "new_${System.currentTimeMillis()}")
-      put("type", "app")
-      put("name", packageName.substringAfterLast('.'))
-      put("identifier", packageName)
-      put("category", detectedCat ?: "Other")
-      put("isEnabled", true)
-      put("installedAt", System.currentTimeMillis())
+    if (updated) {
+      PeakWidgetProvider.refreshAll(context)
     }
-    items.put(entry)
-    rules.put("blockedItems", items)
-    saveRules(context, rules.toString())
-    PeakWidgetProvider.refreshAll(context)
   }
 
   private fun readQueue(context: Context, key: String): JSONArray {

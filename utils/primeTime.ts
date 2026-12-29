@@ -58,7 +58,7 @@ export function computePrimeTimeProfile(
   }
 
   let dangerHour = 16;
-  let worstBlocks = -1;
+  let worstBlocks = 0;
   for (let h = 7; h <= 23; h++) {
     if (blocksByHour[h] > worstBlocks) {
       worstBlocks = blocksByHour[h];

@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { CheckCircle2, Cpu, Play, ShieldCheck, XCircle } from 'lucide-react-native';
-import { usePeak } from '@/context/PeakContext';
+import { useNowMinBucket, usePeak, usePeakTimerStatus } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel } from '@/components/ui/HudPrimitives';
 import { compileNaturalFocusRule } from '@/utils/focusCompiler';
+import { hasMorningGateCleared, isTimeWithinWindow } from '@/utils/time';
 
 const PRESET_SPECS = [
   {
@@ -40,8 +41,20 @@ export const FocusCompilerCard: React.FC = React.memo(function FocusCompilerCard
     updateBlockedItem,
     addSchedule,
     updateSettings,
+    queueDelayedChange,
     hapticTap,
   } = usePeak();
+  const timer = usePeakTimerStatus();
+  const nowMinBucket = useNowMinBucket();
+  const nowMs = nowMinBucket * 60_000;
+  const isStrictProtected =
+    (db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs) ||
+    (db.settings.quickBlockActive && !!db.settings.quickBlockUntil && db.settings.quickBlockUntil > nowMs) ||
+    (timer.isRunning && timer.phase === 'focus') ||
+    (!!db.settings.nightCurfewEnabled &&
+      isTimeWithinWindow(db.settings.nightCurfewStart ?? '23:00', db.settings.nightCurfewEnd ?? '07:00', new Date(nowMs))) ||
+    (!!db.settings.morningDopamineGateEnabled &&
+      !hasMorningGateCleared(db.sessions, db.timetableBlocks, new Date(nowMs)));
   const [spec, setSpec] = useState(PRESET_SPECS[0].text);
   const [tab, setTab] = useState<InspectorTab>('rules');
   const [showTechDetails, setShowTechDetails] = useState(false);
@@ -65,9 +78,33 @@ export const FocusCompilerCard: React.FC = React.memo(function FocusCompilerCard
           (b) => b.identifier.toLowerCase() === act.targetPkg!.toLowerCase()
         );
         if (existing) {
+          const nextDaily = act.dailyLimitMin ?? existing.dailyLimitMin;
+          const isLoosening =
+            existing.isEnabled &&
+            nextDaily > existing.dailyLimitMin &&
+            (existing.dailyLimitMin === 0 || nextDaily > 0);
+          const quotaExhausted =
+            existing.isEnabled &&
+            !existing.isWhitelisted &&
+            ((existing.dailyLimitMin > 0 && (existing.usedTodaySec || 0) >= existing.dailyLimitMin * 60) ||
+              (existing.launchLimit > 0 && (existing.launchesToday || 0) >= existing.launchLimit));
+          if (isLoosening && (isStrictProtected || quotaExhausted)) {
+            Alert.alert('Rule Protected', `Cannot loosen ${existing.name} while a shield, focus session, or daily limit is active.`);
+            continue;
+          }
+          if (isLoosening && db.settings.delayedChangesEnabled) {
+            queueDelayedChange({
+              description: `Raise daily limit for "${existing.name}" to ${nextDaily}m`,
+              actionType: 'update_limit',
+              payloadJson: JSON.stringify({ itemId: existing.id, dailyLimitMin: nextDaily }),
+              delayHours: 24,
+            });
+            Alert.alert('24h Delay Queued', `Loosening ${existing.name} will take effect in 24 hours.`);
+            continue;
+          }
           updateBlockedItem(existing.id, {
             isEnabled: true,
-            dailyLimitMin: act.dailyLimitMin ?? existing.dailyLimitMin,
+            dailyLimitMin: nextDaily,
             taperPercent: act.taperPercent ?? existing.taperPercent,
           });
         } else {

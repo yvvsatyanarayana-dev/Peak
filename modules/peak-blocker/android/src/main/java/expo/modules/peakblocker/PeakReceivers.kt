@@ -1,5 +1,6 @@
 package expo.modules.peakblocker
 
+import android.app.AlarmManager
 import android.app.PendingIntent
 import android.app.admin.DeviceAdminReceiver
 import android.appwidget.AppWidgetManager
@@ -39,6 +40,9 @@ class PeakBootReceiver : BroadcastReceiver() {
         PeakRuleEngine.syncAutoDndIfAllowed(context)
         PeakWidgetProvider.refreshAll(context)
       }
+      PeakWidgetProvider.ACTION_WIDGET_TICK -> {
+        PeakWidgetProvider.refreshAll(context)
+      }
     }
   }
 }
@@ -67,7 +71,7 @@ class PeakQuickTileService : TileService() {
     val quickActive = PeakRuleEngine.isQuickBlockActive(this)
     val curfew = PeakRuleEngine.isNightCurfewActiveNow(this)
     val morningGate = PeakRuleEngine.isMorningGateActiveNow(this)
-    val focusMin = rules.optInt("todayFocusMin", 0)
+    val focusMin = PeakRuleEngine.getTodayFocusMin(this)
 
     val anyActive = lockdown || liveSession || quickActive || curfew || morningGate
     tile.state = if (anyActive) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
@@ -180,6 +184,9 @@ class PeakWidgetActionReceiver : BroadcastReceiver() {
         PeakRuleEngine.syncAutoDndIfAllowed(context)
         PeakWidgetProvider.refreshAll(context)
       }
+      PeakWidgetProvider.ACTION_WIDGET_TICK -> {
+        PeakWidgetProvider.refreshAll(context)
+      }
     }
   }
 }
@@ -198,6 +205,7 @@ class PeakWidgetProvider : AppWidgetProvider() {
   companion object {
     const val ACTION_TOGGLE_LOCK = "expo.modules.peakblocker.ACTION_TOGGLE_LOCK"
     const val ACTION_LOCK_DURATION = "expo.modules.peakblocker.ACTION_LOCK_DURATION"
+    const val ACTION_WIDGET_TICK = "expo.modules.peakblocker.ACTION_WIDGET_TICK"
 
     private fun refreshProvider(
       context: Context,
@@ -246,8 +254,38 @@ class PeakWidgetProvider : AppWidgetProvider() {
             ComponentName(context, PeakQuickTileService::class.java)
           )
         }
+        scheduleNextWidgetTick(context)
       } catch (_: Exception) {
         // non-fatal
+      }
+    }
+
+    private fun scheduleNextWidgetTick(context: Context) {
+      try {
+        val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val tickIntent = Intent(context, PeakWidgetActionReceiver::class.java).apply {
+          action = ACTION_WIDGET_TICK
+        }
+        val tickPending = PendingIntent.getBroadcast(
+          context,
+          99,
+          tickIntent,
+          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val now = System.currentTimeMillis()
+        val rules = PeakRuleEngine.getRulesJson(context)
+        val quickUntil = PeakRuleEngine.getQuickBlockUntil(context)
+        val sessionEnd = if (rules.optBoolean("sessionActive", false)) rules.optLong("sessionEndMs", 0L) else 0L
+        val lockdownEnd = if (PeakRuleEngine.isLockdownActiveNow(context)) rules.optLong("lockdownUntil", 0L) else 0L
+        val soonestEnd = listOf(quickUntil, sessionEnd, lockdownEnd).filter { it > now }.minOrNull()
+        if (soonestEnd != null) {
+          val nextMinute = ((now / 60_000L) + 1L) * 60_000L + 500L
+          val triggerAt = minOf(nextMinute, soonestEnd + 1_000L)
+          am.set(AlarmManager.RTC, triggerAt, tickPending)
+        } else {
+          am.cancel(tickPending)
+        }
+      } catch (_: Exception) {
       }
     }
   }
@@ -256,16 +294,21 @@ class PeakWidgetProvider : AppWidgetProvider() {
     val active = PeakRuleEngine.isQuickBlockActive(context)
     val remMin = PeakRuleEngine.getQuickBlockRemainingMin(context)
     val rules = PeakRuleEngine.getRulesJson(context)
+    val now = System.currentTimeMillis()
     val lockdown = PeakRuleEngine.isLockdownActiveNow(context)
-    val focusMin = rules.optInt("todayFocusMin", 0)
+    val sessionEndMs = rules.optLong("sessionEndMs", 0L)
+    val liveSession = rules.optBoolean("sessionActive", false) && sessionEndMs > now
+    val curfew = PeakRuleEngine.isNightCurfewActiveNow(context)
+    val morningGate = PeakRuleEngine.isMorningGateActiveNow(context)
+    val focusMin = PeakRuleEngine.getTodayFocusMin(context)
     val goalMin = rules.optInt("dailyGoalMinutes", 120).coerceAtLeast(1)
     val streak = rules.optInt("streakDays", 0)
-    val blocked = rules.optInt("todayBlockedCount", 0)
+    val blocked = PeakRuleEngine.getTodayBlockedCount(context)
     val pct = ((focusMin.toFloat() / goalMin.toFloat()) * 100f).toInt().coerceIn(0, 100)
 
     val dotRes = when {
       lockdown -> R.drawable.peak_widget_dot_crimson
-      active -> R.drawable.peak_widget_dot_emerald
+      active || liveSession || curfew || morningGate -> R.drawable.peak_widget_dot_emerald
       else -> R.drawable.peak_widget_dot_muted
     }
 
@@ -282,18 +325,27 @@ class PeakWidgetProvider : AppWidgetProvider() {
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
+    val statusText = when {
+      lockdown -> "LOCKDOWN ON"
+      liveSession -> {
+        val sessRemMin = maxOf(1L, (sessionEndMs - now + 59_999L) / 60_000L)
+        "FOCUS · ${sessRemMin}M"
+      }
+      active -> "SHIELD · ${remMin}M"
+      curfew -> "BEDTIME LOCK"
+      morningGate -> "MORNING GATE"
+      else -> "SHIELD STANDBY"
+    }
+
     val views = RemoteViews(context.packageName, R.layout.peak_widget_layout)
     views.setImageViewResource(R.id.widget_dot, dotRes)
-    views.setTextViewText(
-      R.id.widget_status,
-      if (lockdown) "LOCKDOWN ON" else if (active) "SHIELD · ${remMin}M" else "SHIELD STANDBY"
-    )
+    views.setTextViewText(R.id.widget_status, statusText)
     views.setTextViewText(R.id.widget_meta, "${focusMin}m focus · ${streak}d streak · $blocked blk")
     views.setTextViewText(R.id.widget_goal_pct, "$pct%")
     views.setProgressBar(R.id.widget_progress, 100, pct, false)
     views.setTextViewText(
       R.id.widget_action_btn,
-      if (lockdown) "LOCKED" else if (active) "UNLOCK" else "LOCK 30M"
+      if (lockdown || liveSession || curfew || morningGate) "LOCKED" else if (active) "UNLOCK" else "LOCK 30M"
     )
     if (openAppPending != null) {
       views.setOnClickPendingIntent(R.id.widget_root, openAppPending)
@@ -326,12 +378,18 @@ class PeakQuickLockWidgetProvider : AppWidgetProvider() {
   }
 
   fun buildViews(context: Context): RemoteViews {
+    val now = System.currentTimeMillis()
+    val rules = PeakRuleEngine.getRulesJson(context)
     val active = PeakRuleEngine.isQuickBlockActive(context)
     val remMin = PeakRuleEngine.getQuickBlockRemainingMin(context)
     val lockdown = PeakRuleEngine.isLockdownActiveNow(context)
+    val sessionActive = rules.optBoolean("sessionActive", false) && rules.optLong("sessionEndMs", 0L) > now
+    val sessionRemMin = if (sessionActive) ((rules.optLong("sessionEndMs", 0L) - now) / 60_000L).toInt().coerceAtLeast(1) else 0
+    val curfew = PeakRuleEngine.isNightCurfewActiveNow(context)
+    val morningGate = PeakRuleEngine.isMorningGateActiveNow(context)
     val dotRes = when {
-      lockdown -> R.drawable.peak_widget_dot_crimson
-      active -> R.drawable.peak_widget_dot_emerald
+      lockdown || curfew || morningGate -> R.drawable.peak_widget_dot_crimson
+      active || sessionActive -> R.drawable.peak_widget_dot_emerald
       else -> R.drawable.peak_widget_dot_muted
     }
     val openAppPending = makeOpenAppPendingIntent(context, 10)
@@ -343,13 +401,25 @@ class PeakQuickLockWidgetProvider : AppWidgetProvider() {
     views.setImageViewResource(R.id.ql_dot, dotRes)
     views.setTextViewText(
       R.id.ql_status_badge,
-      if (lockdown) "LOCKDOWN" else if (active) "LOCKED · ${remMin}M" else "STANDBY"
+      when {
+        lockdown -> "LOCKDOWN"
+        curfew -> "CURFEW"
+        morningGate -> "MORNING GATE"
+        active -> "LOCKED · ${remMin}M"
+        sessionActive -> "FOCUS · ${sessionRemMin}M"
+        else -> "STANDBY"
+      }
     )
     views.setTextViewText(
       R.id.ql_footer_text,
-      if (lockdown) "Lockdown armed · Bypass protection active"
-      else if (active) "Shield armed · ${remMin}m remaining"
-      else "Tap a preset to arm shield immediately"
+      when {
+        lockdown -> "Lockdown armed · Bypass protection active"
+        curfew -> "Night curfew active · Distractions blocked"
+        morningGate -> "Morning gate · Start focus to unlock apps"
+        active -> "Shield armed · ${remMin}m remaining"
+        sessionActive -> "Focus session live · ${sessionRemMin}m remaining"
+        else -> "Tap a preset to arm shield immediately"
+      }
     )
     if (openAppPending != null) {
       views.setOnClickPendingIntent(R.id.ql_widget_root, openAppPending)
@@ -371,7 +441,7 @@ class PeakQuickLockWidgetProvider : AppWidgetProvider() {
 class PeakStreakWidgetProvider : AppWidgetProvider() {
   fun buildViews(context: Context): RemoteViews {
     val rules = PeakRuleEngine.getRulesJson(context)
-    val focusMin = rules.optInt("todayFocusMin", 0)
+    val focusMin = PeakRuleEngine.getTodayFocusMin(context)
     val goalMin = rules.optInt("dailyGoalMinutes", 120).coerceAtLeast(1)
     val streak = rules.optInt("streakDays", 0)
     val pct = ((focusMin.toFloat() / goalMin.toFloat()) * 100f).toInt().coerceIn(0, 100)
@@ -399,10 +469,10 @@ class PeakStreakWidgetProvider : AppWidgetProvider() {
 class PeakStatsWidgetProvider : AppWidgetProvider() {
   fun buildViews(context: Context): RemoteViews {
     val rules = PeakRuleEngine.getRulesJson(context)
-    val focusMin = rules.optInt("todayFocusMin", 0)
+    val focusMin = PeakRuleEngine.getTodayFocusMin(context)
     val goalMin = rules.optInt("dailyGoalMinutes", 120).coerceAtLeast(1)
     val streak = rules.optInt("streakDays", 0)
-    val blocked = rules.optInt("todayBlockedCount", 0)
+    val blocked = PeakRuleEngine.getTodayBlockedCount(context)
     val pct = ((focusMin.toFloat() / goalMin.toFloat()) * 100f).toInt().coerceIn(0, 100)
     val openAppPending = makeOpenAppPendingIntent(context, 30)
 
@@ -428,17 +498,22 @@ class PeakStatsWidgetProvider : AppWidgetProvider() {
 
 class PeakIntentWidgetProvider : AppWidgetProvider() {
   fun buildViews(context: Context): RemoteViews {
+    val now = System.currentTimeMillis()
     val active = PeakRuleEngine.isQuickBlockActive(context)
     val remMin = PeakRuleEngine.getQuickBlockRemainingMin(context)
     val rules = PeakRuleEngine.getRulesJson(context)
     val lockdown = PeakRuleEngine.isLockdownActiveNow(context)
+    val sessionActive = rules.optBoolean("sessionActive", false) && rules.optLong("sessionEndMs", 0L) > now
+    val sessionRemMin = if (sessionActive) ((rules.optLong("sessionEndMs", 0L) - now) / 60_000L).toInt().coerceAtLeast(1) else 0
+    val curfew = PeakRuleEngine.isNightCurfewActiveNow(context)
+    val morningGate = PeakRuleEngine.isMorningGateActiveNow(context)
     val rawIntent = rules.optString("dailyIntentText", "").trim()
     val intentText = if (rawIntent.isNotEmpty()) rawIntent else "Stay locked in. Zero distractions."
-    val focusMin = rules.optInt("todayFocusMin", 0)
-    val blocked = rules.optInt("todayBlockedCount", 0)
+    val focusMin = PeakRuleEngine.getTodayFocusMin(context)
+    val blocked = PeakRuleEngine.getTodayBlockedCount(context)
     val dotRes = when {
-      lockdown -> R.drawable.peak_widget_dot_crimson
-      active -> R.drawable.peak_widget_dot_emerald
+      lockdown || curfew || morningGate -> R.drawable.peak_widget_dot_crimson
+      active || sessionActive -> R.drawable.peak_widget_dot_emerald
       else -> R.drawable.peak_widget_dot_muted
     }
     val openAppPending = makeOpenAppPendingIntent(context, 40)
@@ -447,7 +522,14 @@ class PeakIntentWidgetProvider : AppWidgetProvider() {
     views.setImageViewResource(R.id.intent_dot, dotRes)
     views.setTextViewText(
       R.id.intent_shield_badge,
-      if (lockdown) "LOCKDOWN" else if (active) "SHIELD · ${remMin}M" else "STANDBY"
+      when {
+        lockdown -> "LOCKDOWN"
+        curfew -> "CURFEW"
+        morningGate -> "MORNING GATE"
+        active -> "SHIELD · ${remMin}M"
+        sessionActive -> "FOCUS · ${sessionRemMin}M"
+        else -> "STANDBY"
+      }
     )
     views.setTextViewText(R.id.intent_text, intentText)
     views.setTextViewText(R.id.intent_meta, "${focusMin}m focus · $blocked blocked · Tap to focus")

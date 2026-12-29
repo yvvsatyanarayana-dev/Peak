@@ -18,7 +18,7 @@ import {
   X,
   Zap,
 } from 'lucide-react-native';
-import { useNowMinBucket, usePeak, usePeakTimer } from '@/context/PeakContext';
+import { useNowMinBucket, usePeak, usePeakTimerStatus } from '@/context/PeakContext';
 import { PeakNative } from '@/modules/peak-blocker/src';
 import { QuickSearchModal } from '@/components/ui/QuickSearchModal';
 import { FocusProofModal } from '@/components/ui/FocusProofModal';
@@ -71,7 +71,7 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
   const insets = useSafeAreaInsets();
   const nowMinBucket = useNowMinBucket();
   const nowMs = nowMinBucket * 60_000;
-  const timer = usePeakTimer();
+  const timer = usePeakTimerStatus();
   const { theme, db, soundPreset, setSoundPreset, updateSettings, startFocusSession, startQuickBlock, stopQuickBlock, hapticTap } = usePeak();
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchMounted, setSearchMounted] = useState(false);
@@ -177,7 +177,7 @@ export const BentoDock: React.FC<BentoDockProps> = React.memo(function BentoDock
             {[
               {
                 id: 'focus',
-                label: timer.isRunning ? `${Math.max(1, Math.ceil(timer.remainingSec / 60))}m Live` : '25m Focus',
+                label: timer.isRunning ? `${timer.remMin}m Live` : '25m Focus',
                 Icon: Timer,
                 primary: true,
                 onPress: () => {

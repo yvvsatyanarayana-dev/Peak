@@ -122,34 +122,35 @@ export default function EncryptedVaultScreen() {
 
   const decryptAll = useCallback(
     async (items: EncryptedVaultItem[], key: string): Promise<DecryptedVaultEntry[]> => {
-      const out: DecryptedVaultEntry[] = [];
-      for (const item of items) {
-        try {
-          const plaintext = await decryptBackupString(item.ciphertext, key);
-          const check = await computeChecksum(plaintext);
-          const integrityOk = constantTimeEquals(check, item.checksum);
-          const parsed = JSON.parse(plaintext) as { title?: string; body?: string };
-          out.push({
-            id: item.id,
-            category: item.category,
-            title: parsed.title || 'Untitled',
-            body: parsed.body || '',
-            createdAt: item.createdAt,
-            updatedAt: item.updatedAt,
-            integrityOk,
-          });
-        } catch {
-          out.push({
-            id: item.id,
-            category: item.category,
-            title: 'Locked / Unreadable Entry',
-            body: 'Could not verify or decrypt this item.',
-            createdAt: item.createdAt,
-            updatedAt: item.updatedAt,
-            integrityOk: false,
-          });
-        }
-      }
+      const out = await Promise.all(
+        items.map(async (item): Promise<DecryptedVaultEntry> => {
+          try {
+            const plaintext = await decryptBackupString(item.ciphertext, key);
+            const check = await computeChecksum(plaintext);
+            const integrityOk = constantTimeEquals(check, item.checksum);
+            const parsed = JSON.parse(plaintext) as { title?: string; body?: string };
+            return {
+              id: item.id,
+              category: item.category,
+              title: parsed.title || 'Untitled',
+              body: parsed.body || '',
+              createdAt: item.createdAt,
+              updatedAt: item.updatedAt,
+              integrityOk,
+            };
+          } catch {
+            return {
+              id: item.id,
+              category: item.category,
+              title: 'Locked / Unreadable Entry',
+              body: 'Could not verify or decrypt this item.',
+              createdAt: item.createdAt,
+              updatedAt: item.updatedAt,
+              integrityOk: false,
+            };
+          }
+        })
+      );
       return out.sort((a, b) => b.updatedAt - a.updatedAt);
     },
     []

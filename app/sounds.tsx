@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import {
   Disc3,
   Headphones,
@@ -40,6 +40,13 @@ export default function SoundStudioScreen() {
   const [volume, setVolume] = useState(() => soundEngine.getVolume());
   const [activeTrackId, setActiveTrackId] = useState<string | null>(() => soundEngine.getActiveTrackId());
   const [loopTrack, setLoopTrack] = useState(true);
+
+  useFocusEffect(
+    React.useCallback(() => {
+      setActiveTrackId(soundEngine.getActiveTrackId());
+      setVolume(soundEngine.getVolume());
+    }, [])
+  );
 
   const customTracks = db.settings.customTracks ?? [];
   const activeCustomTrack = customTracks.find((t) => t.id === activeTrackId) ?? null;

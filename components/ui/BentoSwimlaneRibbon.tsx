@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Clock, Crosshair, Shield } from 'lucide-react-native';
-import { useNowMinBucket, usePeak, usePeakTimer } from '@/context/PeakContext';
+import { useNowMinBucket, usePeak, usePeakTimerStatus } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel } from '@/components/ui/HudPrimitives';
 import { parseHHMM, todayKey } from '@/utils/time';
@@ -36,7 +36,7 @@ const LANE_GAP = 4;
 
 export const BentoSwimlaneRibbon: React.FC = React.memo(function BentoSwimlaneRibbon() {
   const nowMinBucket = useNowMinBucket();
-  const timer = usePeakTimer();
+  const timer = usePeakTimerStatus();
   const { theme, db, hapticTap } = usePeak();
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [zoom, setZoom] = useState<1 | 2 | 3>(2);
@@ -65,6 +65,9 @@ export const BentoSwimlaneRibbon: React.FC = React.memo(function BentoSwimlaneRi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [zoom]);
 
+  const liveDoneMin = timer.isRunning && timer.phase === 'focus' ? timer.elapsedMin : 0;
+  const liveRemMin = timer.isRunning && timer.phase === 'focus' ? timer.remMin : 0;
+
   const blocks = useMemo<LaneBlock[]>(() => {
     const out: LaneBlock[] = [];
     for (const s of db.sessions) {
@@ -85,9 +88,8 @@ export const BentoSwimlaneRibbon: React.FC = React.memo(function BentoSwimlaneRi
       });
     }
     if (timer.isRunning && timer.phase === 'focus') {
-      const doneMin = Math.floor(timer.accumulatedFocusSec / 60);
-      const sMin = Math.max(0, nowMin - doneMin);
-      const eMin = Math.min(1440, nowMin + Math.ceil(timer.remainingSec / 60));
+      const sMin = Math.max(0, nowMin - liveDoneMin);
+      const eMin = Math.min(1440, nowMin + liveRemMin);
       const dur = Math.max(10, eMin - sMin);
       out.push({
         id: 'live_timer',
@@ -142,7 +144,7 @@ export const BentoSwimlaneRibbon: React.FC = React.memo(function BentoSwimlaneRi
       nextStartByKind[b.kind] = b.startMin;
     }
     return out;
-  }, [db.sessions, db.timetableBlocks, db.timeBlocks, timer.isRunning, timer.phase, timer.label, timer.accumulatedFocusSec, timer.remainingSec, todayStr, todayDow, nowMin]);
+  }, [db.sessions, db.timetableBlocks, db.timeBlocks, timer.isRunning, timer.phase, timer.label, liveDoneMin, liveRemMin, todayStr, todayDow, nowMin]);
 
   const curfewRanges = useMemo(() => {
     if (!db.settings.nightCurfewEnabled) return [];

@@ -43,14 +43,14 @@ export const FocusDuelTicket: React.FC = React.memo(function FocusDuelTicket() {
         dailyGoalMin: db.settings.dailyGoalMinutes,
         todayDeflected: stats.todayDeflected,
         todayUnlocked: stats.todayUnlocked,
-        todayScrollEvents: db.settings.totalScrollEvents || 0,
+        todayScrollEvents: db.settings.todayScrollEvents || 0,
       }),
     [
       stats.todayFocusMin,
       db.settings.dailyGoalMinutes,
       stats.todayDeflected,
       stats.todayUnlocked,
-      db.settings.totalScrollEvents,
+      db.settings.todayScrollEvents,
     ]
   );
 

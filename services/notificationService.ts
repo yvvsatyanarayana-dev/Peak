@@ -221,22 +221,25 @@ export async function sendInstantNotification(
 }
 
 let liveFocusNotifId: string | null = null;
+let liveFocusSeq = 0;
 
 export async function showLiveFocusNotification(label: string, endAtMs: number): Promise<void> {
   if (!canUseLocalNotifications()) return;
+  const seq = ++liveFocusSeq;
   try {
     const granted = await ensureChannelAndPermission();
-    if (!granted) return;
+    if (!granted || seq !== liveFocusSeq) return;
     const Notifications = await import('expo-notifications');
     if (liveFocusNotifId) {
       await Notifications.dismissNotificationAsync(liveFocusNotifId).catch(() => {});
       liveFocusNotifId = null;
     }
+    if (seq !== liveFocusSeq) return;
     const dt = new Date(endAtMs);
     const h24 = dt.getHours();
     const mm = String(dt.getMinutes()).padStart(2, '0');
     const endsStr = `${h24 % 12 || 12}:${mm} ${h24 >= 12 ? 'PM' : 'AM'}`;
-    liveFocusNotifId = await Notifications.scheduleNotificationAsync({
+    const scheduledId = await Notifications.scheduleNotificationAsync({
       content: {
         title: `Focus Live · ${label}`,
         body: `Locked until ${endsStr} · Stay in flow.`,
@@ -249,12 +252,18 @@ export async function showLiveFocusNotification(label: string, endAtMs: number):
       },
       trigger: Platform.OS === 'android' ? { channelId: SHIELD_CHANNEL_ID } : null,
     });
+    if (seq !== liveFocusSeq) {
+      await Notifications.dismissNotificationAsync(scheduledId).catch(() => {});
+      return;
+    }
+    liveFocusNotifId = scheduledId;
   } catch {
     // non-fatal
   }
 }
 
 export async function dismissLiveFocusNotification(): Promise<void> {
+  liveFocusSeq += 1;
   if (!canUseLocalNotifications() || !liveFocusNotifId) return;
   try {
     const id = liveFocusNotifId;
@@ -369,6 +378,9 @@ export async function cancelAllScheduledNotifications(): Promise<void> {
 
 let scheduledTimetableNotifIds: string[] = [];
 
+let timetableSyncSeq = 0;
+let scheduleSyncSeq = 0;
+
 export async function syncTimetableNotifications(
   blocks: {
     id: string;
@@ -383,11 +395,13 @@ export async function syncTimetableNotifications(
   }[]
 ): Promise<void> {
   if (!canUseLocalNotifications()) return;
+  const seq = ++timetableSyncSeq;
   try {
     const granted = await ensureChannelAndPermission();
-    if (!granted) return;
+    if (!granted || seq !== timetableSyncSeq) return;
     const Notifications = await import('expo-notifications');
     const all = await Notifications.getAllScheduledNotificationsAsync().catch(() => []);
+    if (seq !== timetableSyncSeq) return;
     const toCancel = new Set<string>(scheduledTimetableNotifIds);
     for (const req of all) {
       const kind = (req.content.data as { kind?: string } | undefined)?.kind;
@@ -482,11 +496,13 @@ export async function syncScheduleNotifications(
   }[]
 ): Promise<void> {
   if (!canUseLocalNotifications()) return;
+  const seq = ++scheduleSyncSeq;
   try {
     const granted = await ensureChannelAndPermission();
-    if (!granted) return;
+    if (!granted || seq !== scheduleSyncSeq) return;
     const Notifications = await import('expo-notifications');
     const all = await Notifications.getAllScheduledNotificationsAsync().catch(() => []);
+    if (seq !== scheduleSyncSeq) return;
     await Promise.all(
       all
         .filter((req) => (req.content.data as { kind?: string } | undefined)?.kind === 'schedule')

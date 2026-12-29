@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, PanResponder, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { Moon, Sprout, Trees } from 'lucide-react-native';
-import { usePeak, useFocusStats } from '@/context/PeakContext';
+import { useFocusStats, useNowMinBucket, usePeak } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel } from '@/components/ui/HudPrimitives';
 import { todayKey } from '@/utils/time';
@@ -10,8 +10,9 @@ import { todayKey } from '@/utils/time';
 export const OneiricJournalCard: React.FC = React.memo(function OneiricJournalCard() {
   const { theme, db, updateSettings, hapticTap } = usePeak();
   const stats = useFocusStats();
+  const nowMinBucket = useNowMinBucket();
 
-  const today = todayKey();
+  const today = todayKey(new Date(nowMinBucket * 60_000));
   const seed = db.settings.oneiricSeed;
   const sleepHours = seed?.sleepHours ?? 7.5;
   const deepSleepPct = seed?.deepSleepPct ?? Math.min(95, Math.max(35, Math.round((sleepHours / 8.5) * 85)));
@@ -222,7 +223,7 @@ export const OneiricJournalCard: React.FC = React.memo(function OneiricJournalCa
         <View style={[styles.metricPill, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
           <Moon size={12} color={theme.primary} />
           <Text style={[styles.metricTxt, { color: theme.text }]}>
-            {sleepHours}h · {deepSleepPct}% DEEP
+            {sleepHours}h SLEEP · {Math.round(Math.min(100, (sleepHours / 8) * 100))}% GOAL
           </Text>
           <Pressable onPress={() => adjustSleep(-0.5)} hitSlop={6}>
             <Text style={[styles.stepBtn, { color: theme.textMuted }]}>−</Text>

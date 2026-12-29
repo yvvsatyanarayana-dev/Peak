@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Check, Flame } from 'lucide-react-native';
-import { usePeakTheme } from '@/context/PeakContext';
+import { useNowMinBucket, usePeakTheme } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel } from '@/components/ui/HudPrimitives';
 import { TaskRecord } from '@/types/models';
@@ -23,8 +23,13 @@ interface WeeklyStreakStripProps {
 export const WeeklyStreakStrip: React.FC<WeeklyStreakStripProps> = React.memo(
   function WeeklyStreakStrip({ weeklyDays, goalMin, streakDays, tasks }) {
     const { theme, hapticTap } = usePeakTheme();
-    const today = todayKey();
+    const nowMinBucket = useNowMinBucket();
+    const today = useMemo(() => todayKey(new Date(nowMinBucket * 60_000)), [nowMinBucket]);
     const [selectedDateKey, setSelectedDateKey] = useState<string | null>(today);
+    const dayChars = useMemo(
+      () => weeklyDays.map((d) => dayShortLabel(d.dateKey).slice(0, 2).toUpperCase()),
+      [weeklyDays]
+    );
 
     const tasksDoneByDate = useMemo(() => {
       const map: Record<string, number> = {};
@@ -56,12 +61,12 @@ export const WeeklyStreakStrip: React.FC<WeeklyStreakStripProps> = React.memo(
         </View>
 
         <View style={styles.pillRow}>
-          {weeklyDays.map((d) => {
+          {weeklyDays.map((d, idx) => {
             const metGoal = d.focusMin >= goalMin;
             const hasActivity = d.focusMin > 0 || d.blocks > 0;
             const isSelected = selectedDateKey === d.dateKey;
             const isToday = d.dateKey === today;
-            const dayChar = dayShortLabel(d.dateKey).slice(0, 2).toUpperCase();
+            const dayChar = dayChars[idx];
             return (
               <Pressable
                 key={d.dateKey}

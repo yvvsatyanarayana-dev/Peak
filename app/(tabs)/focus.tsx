@@ -26,8 +26,8 @@ import {
   Square,
   Trash2,
 } from 'lucide-react-native';
-import { useRouter } from 'expo-router';
-import { useNowMinBucket, usePeak, usePeakTimer } from '@/context/PeakContext';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useNowMinBucket, usePeak, usePeakTimer, usePeakTimerStatus } from '@/context/PeakContext';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { BentoTimeRangePicker } from '@/components/ui/BentoStepper';
 import { PomodoroConsole } from '@/components/ui/PomodoroConsole';
@@ -52,22 +52,394 @@ import { doTimeRangesOverlap, formatClock, formatClockTime, todayKey } from '@/u
 
 type FocusSubTab = 'timer' | 'tasks' | 'planner';
 
-export default function FocusTabScreen() {
-  const router = useRouter();
-  const nowMinBucket = useNowMinBucket();
+const FocusHeaderSubtitle = React.memo(function FocusHeaderSubtitle({ color }: { color: string }) {
+  const timer = usePeakTimerStatus();
+  return (
+    <Text style={[styles.subtitle, { color }]}>
+      {timer.isRunning ? 'SESSION ACTIVE · RECORDING' : 'TIMER · SOUNDS · TASKS · PLANNER'}
+    </Text>
+  );
+});
+
+const FlowPredictionCard = React.memo(function FlowPredictionCard({
+  pred,
+  onApplyMin,
+}: {
+  pred: ReturnType<typeof predictOptimalSession>;
+  onApplyMin: (min: number) => void;
+}) {
+  const timer = usePeakTimerStatus();
+  const { theme, hapticTap } = usePeak();
+  if (timer.isRunning) return null;
+  return (
+    <Card style={{ gap: 8 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <IndexLabel index="FLOW" label={`${pred.windowLabel.toUpperCase()} PREDICTOR`} />
+        <Pressable
+          onPress={() => {
+            hapticTap('medium');
+            onApplyMin(pred.recommendedMin);
+          }}
+          style={{
+            paddingHorizontal: 10,
+            paddingVertical: 4,
+            borderRadius: 999,
+            backgroundColor: theme.primary,
+          }}
+        >
+          <Text style={{ fontSize: 9, fontWeight: '900', letterSpacing: 0.6, color: theme.primaryText }}>
+            SET {pred.recommendedMin}M
+          </Text>
+        </Pressable>
+      </View>
+      <Text style={{ fontSize: 12, color: theme.textSecondary, lineHeight: 17 }}>
+        {pred.summary}
+      </Text>
+    </Card>
+  );
+});
+
+const FocusTimerCard = React.memo(function FocusTimerCard({
+  mode,
+  setMode,
+  focusMin,
+  setFocusMin,
+  breakMin,
+  setBreakMin,
+  cycles,
+  setCycles,
+  sessionLabel,
+  setSessionLabel,
+  selectedTaskId,
+  setSelectedTaskId,
+  openTasks,
+  activeTrackId,
+  setActiveTrackId,
+  handleStart,
+}: {
+  mode: 'pomodoro' | 'custom';
+  setMode: (m: 'pomodoro' | 'custom') => void;
+  focusMin: string;
+  setFocusMin: (v: string) => void;
+  breakMin: string;
+  setBreakMin: (v: string) => void;
+  cycles: string;
+  setCycles: (v: string) => void;
+  sessionLabel: string;
+  setSessionLabel: (v: string) => void;
+  selectedTaskId: string | null;
+  setSelectedTaskId: (v: string | null) => void;
+  openTasks: { id: string; title: string }[];
+  activeTrackId: string | null;
+  setActiveTrackId: (v: string | null) => void;
+  handleStart: () => void;
+}) {
   const timer = usePeakTimer();
+  const nowMinBucket = useNowMinBucket();
   const {
     theme,
     db,
     isTimerLocked,
     soundPreset,
     setSoundPreset,
-    updateSettings,
-    startFocusSession,
     pauseFocusSession,
     resumeFocusSession,
     completeFocusSession,
     cancelFocusSession,
+    hapticTap,
+  } = usePeak();
+
+  const progress = timer.isRunning
+    ? 1 - timer.remainingSec / Math.max(1, timer.totalSec)
+    : 0;
+
+  return (
+    <Card flush style={{ alignItems: 'stretch' }}>
+      <View style={styles.timerCard}>
+        <DotGridBackdrop spacing={15} opacity={0.85} />
+        <RegistrationCorners size={10} inset={10} />
+      <View
+        style={[
+          styles.dialOuter,
+          {
+            borderColor: theme.border,
+            backgroundColor: theme.isDark ? 'rgba(255,255,255,0.025)' : 'rgba(9,9,11,0.025)',
+          },
+        ]}
+      >
+        <View style={styles.ringWrap}>
+          <ProgressRing
+            size={248}
+            strokeWidth={8}
+            progress={progress}
+            color={timer.phase === 'break' ? theme.emerald : theme.primary}
+            trackColor={theme.surfaceAlt}
+            showTicks
+            breathing={timer.isRunning && !timer.isPaused}
+          >
+            <IndexLabel
+              index={timer.phase === 'break' ? 'BRK' : 'TMR'}
+              label={timer.isRunning ? (timer.isPaused ? 'PAUSED' : 'LIVE') : 'READY'}
+            />
+            <SplitFlapClock
+              formatted={
+                timer.isRunning
+                  ? formatClock(timer.remainingSec)
+                  : formatClock((parseInt(focusMin, 10) || 25) * 60)
+              }
+              scrubMinutes={parseInt(focusMin, 10) || 25}
+              canScrub={!timer.isRunning}
+              onScrubMinutes={(nextMin) => setFocusMin(String(nextMin))}
+              onScrubTick={() => hapticTap('light')}
+            />
+            <Text style={[styles.clockSub, { color: theme.textMuted }]}>
+              {timer.isRunning
+                ? `${timer.label} · Ends ${formatClockTime(timer.endAtMs ?? nowMinBucket * 60_000 + timer.remainingSec * 1000)}`
+                : `${db.settings.earnRatioFocusMin}m → +${db.settings.earnRatioRewardMin}m wallet`}
+            </Text>
+          </ProgressRing>
+        </View>
+      </View>
+      <SegmentedMeter value={progress} segments={24} height={5} style={{ marginBottom: 10 }} />
+      {mode === 'pomodoro' && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginBottom: 14 }}>
+          {Array.from({ length: Math.min(8, Math.max(1, timer.isRunning ? timer.cyclesTarget : parseInt(cycles, 10) || 4)) }).map((_, idx) => {
+            const done = idx < timer.cyclesCompleted;
+            const current = timer.isRunning && idx === timer.cyclesCompleted;
+            return (
+              <View
+                key={idx}
+                style={{
+                  width: current ? 18 : 7,
+                  height: 7,
+                  borderRadius: 4,
+                  backgroundColor: done || current ? theme.text : theme.borderStrong,
+                  opacity: done ? 1 : current ? 0.9 : 0.45,
+                }}
+              />
+            );
+          })}
+        </View>
+      )}
+
+      {/* Flush Ruled Hardware Sound Keys */}
+      <View
+        style={{
+          flexDirection: 'row',
+          width: '100%',
+          marginBottom: 14,
+          borderRadius: 10,
+          borderWidth: 1,
+          borderColor: theme.border,
+          backgroundColor: theme.border,
+          overflow: 'hidden',
+          gap: 1,
+        }}
+      >
+        {(['off', 'lofi', 'piano', 'pad'] as const).map((preset) => {
+          const active = soundPreset === preset && !activeTrackId;
+          return (
+            <Pressable
+              key={preset}
+              onPress={() => {
+                hapticTap('light');
+                setActiveTrackId(null);
+                setSoundPreset(preset);
+              }}
+              style={{
+                flex: 1,
+                paddingVertical: 8,
+                alignItems: 'center',
+                backgroundColor: active ? theme.primary : theme.surfaceAlt,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 9,
+                  fontWeight: '900',
+                  letterSpacing: 0.8,
+                  color: active ? theme.primaryText : theme.textSecondary,
+                }}
+              >
+                {preset === 'off' ? 'MUTE' : preset === 'lofi' ? 'LO-FI' : preset.toUpperCase()}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {!timer.isRunning ? (
+        <View style={{ width: '100%' }}>
+          <View style={styles.modeRow}>
+            <Pressable
+              onPress={() => setMode('pomodoro')}
+              style={[
+                styles.modePill,
+                {
+                  backgroundColor: mode === 'pomodoro' ? theme.primary : theme.surfaceAlt,
+                  borderColor: mode === 'pomodoro' ? theme.primary : theme.border,
+                },
+              ]}
+            >
+              <Text style={{ fontSize: 11, fontWeight: '800', letterSpacing: 0.8, color: mode === 'pomodoro' ? theme.primaryText : theme.textSecondary }}>
+                POMODORO
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setMode('custom')}
+              style={[
+                styles.modePill,
+                {
+                  backgroundColor: mode === 'custom' ? theme.primary : theme.surfaceAlt,
+                  borderColor: mode === 'custom' ? theme.primary : theme.border,
+                },
+              ]}
+            >
+              <Text style={{ fontSize: 11, fontWeight: '800', letterSpacing: 0.8, color: mode === 'custom' ? theme.primaryText : theme.textSecondary }}>
+                CUSTOM
+              </Text>
+            </Pressable>
+          </View>
+
+          <TextInput
+            value={sessionLabel}
+            onChangeText={setSessionLabel}
+            placeholder="Session name (e.g. Calculus Prep)"
+            placeholderTextColor={theme.textMuted}
+            style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border, marginBottom: 10 }]}
+          />
+
+          {(mode === 'pomodoro' || mode === 'custom') && (
+            <PomodoroConsole
+              focusMin={parseInt(focusMin, 10) || 25}
+              breakMin={parseInt(breakMin, 10) || 5}
+              cycles={parseInt(cycles, 10) || 4}
+              singleTimer={mode === 'custom'}
+              onChangeFocus={(n) => setFocusMin(String(n))}
+              onChangeBreak={(n) => setBreakMin(String(n))}
+              onChangeCycles={(n) => setCycles(String(n))}
+            />
+          )}
+
+          {openTasks.length > 0 && (
+            <View style={{ marginTop: 10 }}>
+              <Text style={[styles.smallLabel, { color: theme.textMuted }]}>
+                Attach task (optional — ticking unlocks session)
+              </Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingTop: 4 }}>
+                {openTasks.map((t) => {
+                    const sel = selectedTaskId === t.id;
+                    return (
+                      <Pressable
+                        key={t.id}
+                        onPress={() => setSelectedTaskId(sel ? null : t.id)}
+                        style={[
+                          styles.presetChip,
+                          {
+                            backgroundColor: sel ? theme.emeraldSoft : theme.surfaceAlt,
+                            borderColor: sel ? theme.emerald : theme.border,
+                          },
+                        ]}
+                      >
+                        <Text style={{ fontSize: 12, fontWeight: '600', color: sel ? theme.emerald : theme.textSecondary }}>
+                          {t.title}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+              </ScrollView>
+            </View>
+          )}
+
+          <Button
+            title="Start Focus Session"
+            icon={<Play size={16} color={theme.primaryText} />}
+            fullWidth
+            onPress={handleStart}
+            style={{ marginTop: 14 }}
+          />
+        </View>
+      ) : (
+        <View style={styles.activeControls}>
+          <View
+            style={[
+              styles.activeLockPill,
+              { backgroundColor: theme.surfaceAlt, borderColor: theme.border },
+            ]}
+          >
+            <Lock size={14} color={theme.primary} />
+            <Text style={[styles.activeLockTxt, { color: theme.textSecondary }]}>
+              {timer.timetableEndMs ? 'Timetable Locked · Runs Until End' : 'Timer Locked · Runs Until Complete'}
+            </Text>
+          </View>
+          {!isTimerLocked && (
+            <>
+              <Button
+                title={timer.isPaused ? 'Resume' : 'Pause'}
+                variant="secondary"
+                icon={timer.isPaused ? <Play size={16} color={theme.text} /> : <Pause size={16} color={theme.text} />}
+                onPress={timer.isPaused ? resumeFocusSession : pauseFocusSession}
+                style={{ flex: 1 }}
+              />
+              <Button
+                title="Finish"
+                variant="emerald"
+                icon={<Check size={16} color={theme.primaryText} />}
+                onPress={completeFocusSession}
+                style={{ flex: 1 }}
+              />
+              <Pressable
+                onPress={cancelFocusSession}
+                style={[styles.cancelIcon, { backgroundColor: theme.dangerSoft }]}
+              >
+                <Square size={16} color={theme.danger} />
+              </Pressable>
+            </>
+          )}
+        </View>
+      )}
+      </View>
+      {/* Integrated 4-Column Hairline Timer Footer */}
+      <View
+        style={{
+          flexDirection: 'row',
+          borderTopWidth: 1,
+          borderTopColor: theme.border,
+        }}
+      >
+        {[
+          { lbl: 'MODE', val: mode === 'pomodoro' ? 'POMO' : 'CUSTOM' },
+          { lbl: 'CYCLE', val: `${timer.cyclesCompleted + 1}/${timer.isRunning ? timer.cyclesTarget : cycles || '4'}` },
+          { lbl: 'TARGET', val: `${focusMin || '25'}M` },
+          { lbl: 'REWARD', val: `+${db.settings.earnRatioRewardMin}M` },
+        ].map((item, idx) => (
+          <React.Fragment key={item.lbl}>
+            {idx > 0 && <View style={{ width: 1, backgroundColor: theme.border, marginVertical: 8 }} />}
+            <View style={{ flex: 1, alignItems: 'center', paddingVertical: 10 }}>
+              <Text style={{ fontSize: 7.5, fontWeight: '800', letterSpacing: 1.0, color: theme.textMuted }}>
+                {item.lbl}
+              </Text>
+              <Text style={{ fontSize: 12, fontWeight: '900', fontVariant: ['tabular-nums'], color: theme.text, marginTop: 2 }}>
+                {item.val}
+              </Text>
+            </View>
+          </React.Fragment>
+        ))}
+      </View>
+    </Card>
+  );
+});
+
+export default function FocusTabScreen() {
+  const router = useRouter();
+  const nowMinBucket = useNowMinBucket();
+  const {
+    theme,
+    db,
+    soundPreset,
+    setSoundPreset,
+    updateSettings,
+    startFocusSession,
     addTask,
     toggleTask,
     deleteTask,
@@ -108,6 +480,13 @@ export default function FocusTabScreen() {
   const [activeTrackId, setActiveTrackId] = useState<string | null>(() => soundEngine.getActiveTrackId());
   const [soundVolume, setSoundVolume] = useState<number>(() => soundEngine.getVolume());
   const [loopTrack, setLoopTrack] = useState(true);
+
+  useFocusEffect(
+    React.useCallback(() => {
+      setActiveTrackId(soundEngine.getActiveTrackId());
+      setSoundVolume(soundEngine.getVolume());
+    }, [])
+  );
 
   const handleUploadSong = async () => {
     try {
@@ -162,11 +541,11 @@ export default function FocusTabScreen() {
     };
   }, [db.settings.faceDownFocusEnabled]);
 
-  const progress = timer.isRunning
-    ? 1 - timer.remainingSec / Math.max(1, timer.totalSec)
-    : 0;
-
-  const today = todayKey();
+  const today = React.useMemo(() => todayKey(new Date(nowMinBucket * 60_000)), [nowMinBucket]);
+  const scrollContentStyle = React.useMemo(
+    () => [styles.scroll, { gap: getDensityTokens(db.settings.cardDensity).listGap }],
+    [db.settings.cardDensity]
+  );
   const todayBlocks = React.useMemo(
     () => db.timeBlocks.filter((b) => b.date === today),
     [db.timeBlocks, today]
@@ -230,16 +609,14 @@ export default function FocusTabScreen() {
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
       <GlassAmbientBackdrop />
       <ScrollView
-        contentContainerStyle={[styles.scroll, { gap: getDensityTokens(db.settings.cardDensity).listGap }]}
+        contentContainerStyle={scrollContentStyle}
         showsVerticalScrollIndicator={false}
         removeClippedSubviews={Platform.OS === 'android'}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: Spacing.md, paddingHorizontal: 2 }}>
           <View>
             <Text style={[styles.title, { color: theme.text }]}>FOCUS SUITE</Text>
-            <Text style={[styles.subtitle, { color: theme.textMuted }]}>
-              {timer.isRunning ? 'SESSION ACTIVE · RECORDING' : 'TIMER · SOUNDS · TASKS · PLANNER'}
-            </Text>
+            <FocusHeaderSubtitle color={theme.textMuted} />
           </View>
           <Pressable
             onPress={() => {
@@ -278,310 +655,30 @@ export default function FocusTabScreen() {
 
         {subTab === 'timer' && (
           <MotionView distance={10} style={{ gap: 12 }}>
-            <Card flush style={{ alignItems: 'stretch' }}>
-              <View style={styles.timerCard}>
-                <DotGridBackdrop spacing={15} opacity={0.85} />
-                <RegistrationCorners size={10} inset={10} />
-              <View
-                style={[
-                  styles.dialOuter,
-                  {
-                    borderColor: theme.border,
-                    backgroundColor: theme.isDark ? 'rgba(255,255,255,0.025)' : 'rgba(9,9,11,0.025)',
-                  },
-                ]}
-              >
-                <View style={styles.ringWrap}>
-                  <ProgressRing
-                    size={248}
-                    strokeWidth={8}
-                    progress={progress}
-                    color={timer.phase === 'break' ? theme.emerald : theme.primary}
-                    trackColor={theme.surfaceAlt}
-                    showTicks
-                    breathing={timer.isRunning && !timer.isPaused}
-                  >
-                    <IndexLabel
-                      index={timer.phase === 'break' ? 'BRK' : 'TMR'}
-                      label={timer.isRunning ? (timer.isPaused ? 'PAUSED' : 'LIVE') : 'READY'}
-                    />
-                    <SplitFlapClock
-                      formatted={
-                        timer.isRunning
-                          ? formatClock(timer.remainingSec)
-                          : formatClock((parseInt(focusMin, 10) || 25) * 60)
-                      }
-                      scrubMinutes={parseInt(focusMin, 10) || 25}
-                      canScrub={!timer.isRunning}
-                      onScrubMinutes={(nextMin) => setFocusMin(String(nextMin))}
-                      onScrubTick={() => hapticTap('light')}
-                    />
-                    <Text style={[styles.clockSub, { color: theme.textMuted }]}>
-                      {timer.isRunning
-                        ? `${timer.label} · Ends ${formatClockTime(timer.endAtMs ?? nowMinBucket * 60_000 + timer.remainingSec * 1000)}`
-                        : `${db.settings.earnRatioFocusMin}m → +${db.settings.earnRatioRewardMin}m wallet`}
-                    </Text>
-                  </ProgressRing>
-                </View>
-              </View>
-              <SegmentedMeter value={progress} segments={24} height={5} style={{ marginBottom: 10 }} />
-              {mode === 'pomodoro' && (
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginBottom: 14 }}>
-                  {Array.from({ length: Math.min(8, Math.max(1, timer.isRunning ? timer.cyclesTarget : parseInt(cycles, 10) || 4)) }).map((_, idx) => {
-                    const done = idx < timer.cyclesCompleted;
-                    const current = timer.isRunning && idx === timer.cyclesCompleted;
-                    return (
-                      <View
-                        key={idx}
-                        style={{
-                          width: current ? 18 : 7,
-                          height: 7,
-                          borderRadius: 4,
-                          backgroundColor: done || current ? theme.text : theme.borderStrong,
-                          opacity: done ? 1 : current ? 0.9 : 0.45,
-                        }}
-                      />
-                    );
-                  })}
-                </View>
-              )}
-
-              {/* Flush Ruled Hardware Sound Keys */}
-              <View
-                style={{
-                  flexDirection: 'row',
-                  width: '100%',
-                  marginBottom: 14,
-                  borderRadius: 10,
-                  borderWidth: 1,
-                  borderColor: theme.border,
-                  backgroundColor: theme.border,
-                  overflow: 'hidden',
-                  gap: 1,
-                }}
-              >
-                {(['off', 'lofi', 'piano', 'pad'] as const).map((preset) => {
-                  const active = soundPreset === preset && !activeTrackId;
-                  return (
-                    <Pressable
-                      key={preset}
-                      onPress={() => {
-                        hapticTap('light');
-                        setActiveTrackId(null);
-                        setSoundPreset(preset);
-                      }}
-                      style={{
-                        flex: 1,
-                        paddingVertical: 8,
-                        alignItems: 'center',
-                        backgroundColor: active ? theme.primary : theme.surfaceAlt,
-                      }}
-                    >
-                      <Text
-                        style={{
-                          fontSize: 9,
-                          fontWeight: '900',
-                          letterSpacing: 0.8,
-                          color: active ? theme.primaryText : theme.textSecondary,
-                        }}
-                      >
-                        {preset === 'off' ? 'MUTE' : preset === 'lofi' ? 'LO-FI' : preset.toUpperCase()}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-
-              {!timer.isRunning ? (
-                <View style={{ width: '100%' }}>
-                  <View style={styles.modeRow}>
-                    <Pressable
-                      onPress={() => setMode('pomodoro')}
-                      style={[
-                        styles.modePill,
-                        {
-                          backgroundColor: mode === 'pomodoro' ? theme.primary : theme.surfaceAlt,
-                          borderColor: mode === 'pomodoro' ? theme.primary : theme.border,
-                        },
-                      ]}
-                    >
-                      <Text style={{ fontSize: 11, fontWeight: '800', letterSpacing: 0.8, color: mode === 'pomodoro' ? theme.primaryText : theme.textSecondary }}>
-                        POMODORO
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => setMode('custom')}
-                      style={[
-                        styles.modePill,
-                        {
-                          backgroundColor: mode === 'custom' ? theme.primary : theme.surfaceAlt,
-                          borderColor: mode === 'custom' ? theme.primary : theme.border,
-                        },
-                      ]}
-                    >
-                      <Text style={{ fontSize: 11, fontWeight: '800', letterSpacing: 0.8, color: mode === 'custom' ? theme.primaryText : theme.textSecondary }}>
-                        CUSTOM
-                      </Text>
-                    </Pressable>
-                  </View>
-
-                  <TextInput
-                    value={sessionLabel}
-                    onChangeText={setSessionLabel}
-                    placeholder="Session name (e.g. Calculus Prep)"
-                    placeholderTextColor={theme.textMuted}
-                    style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border, marginBottom: 10 }]}
-                  />
-
-                  {(mode === 'pomodoro' || mode === 'custom') && (
-                    <PomodoroConsole
-                      focusMin={parseInt(focusMin, 10) || 25}
-                      breakMin={parseInt(breakMin, 10) || 5}
-                      cycles={parseInt(cycles, 10) || 4}
-                      singleTimer={mode === 'custom'}
-                      onChangeFocus={(n) => setFocusMin(String(n))}
-                      onChangeBreak={(n) => setBreakMin(String(n))}
-                      onChangeCycles={(n) => setCycles(String(n))}
-                    />
-                  )}
-
-                  {openTasks.length > 0 && (
-                    <View style={{ marginTop: 10 }}>
-                      <Text style={[styles.smallLabel, { color: theme.textMuted }]}>
-                        Attach task (optional — ticking unlocks session)
-                      </Text>
-                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingTop: 4 }}>
-                        {openTasks.map((t) => {
-                            const sel = selectedTaskId === t.id;
-                            return (
-                              <Pressable
-                                key={t.id}
-                                onPress={() => setSelectedTaskId(sel ? null : t.id)}
-                                style={[
-                                  styles.presetChip,
-                                  {
-                                    backgroundColor: sel ? theme.emeraldSoft : theme.surfaceAlt,
-                                    borderColor: sel ? theme.emerald : theme.border,
-                                  },
-                                ]}
-                              >
-                                <Text style={{ fontSize: 12, fontWeight: '600', color: sel ? theme.emerald : theme.textSecondary }}>
-                                  {t.title}
-                                </Text>
-                              </Pressable>
-                            );
-                          })}
-                      </ScrollView>
-                    </View>
-                  )}
-
-                  <Button
-                    title="Start Focus Session"
-                    icon={<Play size={16} color={theme.primaryText} />}
-                    fullWidth
-                    onPress={handleStart}
-                    style={{ marginTop: 14 }}
-                  />
-                </View>
-              ) : (
-                <View style={styles.activeControls}>
-                  <View
-                    style={[
-                      styles.activeLockPill,
-                      { backgroundColor: theme.surfaceAlt, borderColor: theme.border },
-                    ]}
-                  >
-                    <Lock size={14} color={theme.primary} />
-                    <Text style={[styles.activeLockTxt, { color: theme.textSecondary }]}>
-                      {timer.timetableEndMs ? 'Timetable Locked · Runs Until End' : 'Timer Locked · Runs Until Complete'}
-                    </Text>
-                  </View>
-                  {!isTimerLocked && (
-                    <>
-                      <Button
-                        title={timer.isPaused ? 'Resume' : 'Pause'}
-                        variant="secondary"
-                        icon={timer.isPaused ? <Play size={16} color={theme.text} /> : <Pause size={16} color={theme.text} />}
-                        onPress={timer.isPaused ? resumeFocusSession : pauseFocusSession}
-                        style={{ flex: 1 }}
-                      />
-                      <Button
-                        title="Finish"
-                        variant="emerald"
-                        icon={<Check size={16} color={theme.primaryText} />}
-                        onPress={completeFocusSession}
-                        style={{ flex: 1 }}
-                      />
-                      <Pressable
-                        onPress={cancelFocusSession}
-                        style={[styles.cancelIcon, { backgroundColor: theme.dangerSoft }]}
-                      >
-                        <Square size={16} color={theme.danger} />
-                      </Pressable>
-                    </>
-                  )}
-                </View>
-              )}
-              </View>
-              {/* Integrated 4-Column Hairline Timer Footer */}
-              <View
-                style={{
-                  flexDirection: 'row',
-                  borderTopWidth: 1,
-                  borderTopColor: theme.border,
-                }}
-              >
-                {[
-                  { lbl: 'MODE', val: mode === 'pomodoro' ? 'POMO' : 'CUSTOM' },
-                  { lbl: 'CYCLE', val: `${timer.cyclesCompleted + 1}/${timer.isRunning ? timer.cyclesTarget : cycles || '4'}` },
-                  { lbl: 'TARGET', val: `${focusMin || '25'}M` },
-                  { lbl: 'REWARD', val: `+${db.settings.earnRatioRewardMin}M` },
-                ].map((item, idx) => (
-                  <React.Fragment key={item.lbl}>
-                    {idx > 0 && <View style={{ width: 1, backgroundColor: theme.border, marginVertical: 8 }} />}
-                    <View style={{ flex: 1, alignItems: 'center', paddingVertical: 10 }}>
-                      <Text style={{ fontSize: 7.5, fontWeight: '800', letterSpacing: 1.0, color: theme.textMuted }}>
-                        {item.lbl}
-                      </Text>
-                      <Text style={{ fontSize: 12, fontWeight: '900', fontVariant: ['tabular-nums'], color: theme.text, marginTop: 2 }}>
-                        {item.val}
-                      </Text>
-                    </View>
-                  </React.Fragment>
-                ))}
-              </View>
-            </Card>
+            <FocusTimerCard
+              mode={mode}
+              setMode={setMode}
+              focusMin={focusMin}
+              setFocusMin={setFocusMin}
+              breakMin={breakMin}
+              setBreakMin={setBreakMin}
+              cycles={cycles}
+              setCycles={setCycles}
+              sessionLabel={sessionLabel}
+              setSessionLabel={setSessionLabel}
+              selectedTaskId={selectedTaskId}
+              setSelectedTaskId={setSelectedTaskId}
+              openTasks={openTasks}
+              activeTrackId={activeTrackId}
+              setActiveTrackId={setActiveTrackId}
+              handleStart={handleStart}
+            />
 
             {/* Adaptive Flow Predictor (#4) */}
-            {!timer.isRunning && (() => {
-              const pred = flowPrediction;
-              return (
-                <Card style={{ gap: 8 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <IndexLabel index="FLOW" label={`${pred.windowLabel.toUpperCase()} PREDICTOR`} />
-                    <Pressable
-                      onPress={() => {
-                        hapticTap('medium');
-                        setFocusMin(String(pred.recommendedMin));
-                      }}
-                      style={{
-                        paddingHorizontal: 10,
-                        paddingVertical: 4,
-                        borderRadius: 999,
-                        backgroundColor: theme.primary,
-                      }}
-                    >
-                      <Text style={{ fontSize: 9, fontWeight: '900', letterSpacing: 0.6, color: theme.primaryText }}>
-                        SET {pred.recommendedMin}M
-                      </Text>
-                    </Pressable>
-                  </View>
-                  <Text style={{ fontSize: 12, color: theme.textSecondary, lineHeight: 17 }}>
-                    {pred.summary}
-                  </Text>
-                </Card>
-              );
-            })()}
+            <FlowPredictionCard
+              pred={flowPrediction}
+              onApplyMin={(min) => setFocusMin(String(min))}
+            />
 
             {/* Holographic Focus Field (Reanimated 4 + Sensor Fusion) */}
             {belowFoldReady && <HolographicFocusField />}

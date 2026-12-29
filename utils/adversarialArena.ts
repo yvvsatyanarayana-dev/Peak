@@ -1,4 +1,5 @@
 import { getNativeSqliteDb } from '@/services/sqliteClient';
+import { enqueueDbWrite } from '@/services/database';
 import type { BlockEvent } from '@/types/models';
 
 export type LureTriggerType =
@@ -180,7 +181,7 @@ export async function loadArenaPolicyFromSqlite(): Promise<ArenaPolicyState> {
       outcome: string;
       reaction_ms: number;
     }>(
-      `SELECT trigger_type, outcome, reaction_ms FROM arena_events ORDER BY timestamp ASC LIMIT 500`
+      `SELECT trigger_type, outcome, reaction_ms FROM (SELECT trigger_type, outcome, reaction_ms, timestamp FROM arena_events ORDER BY timestamp DESC LIMIT 500) ORDER BY timestamp ASC`
     );
     if (!rows || rows.length === 0) return INITIAL_ARENA_POLICY;
 
@@ -216,24 +217,26 @@ export async function recordArenaExperience(
   reactionMs: number
 ): Promise<void> {
   try {
-    const db = await getNativeSqliteDb();
-    if (!db) return;
-    await db.runAsync(
-      `INSERT OR REPLACE INTO arena_events (id, timestamp, difficulty, target_app, trigger_type, outcome, reward, reaction_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        lure.id,
-        Date.now(),
-        lure.difficulty,
-        lure.targetApp,
-        lure.triggerType,
-        resisted ? 'resist' : 'succumb',
-        resisted ? 1 : -1,
-        Math.max(0, Math.round(reactionMs)),
-      ]
-    );
-    await db.runAsync(
-      `DELETE FROM arena_events WHERE id NOT IN (SELECT id FROM arena_events ORDER BY timestamp DESC LIMIT 5000)`
-    );
+    await enqueueDbWrite(async () => {
+      const db = await getNativeSqliteDb();
+      if (!db) return;
+      await db.runAsync(
+        `INSERT OR REPLACE INTO arena_events (id, timestamp, difficulty, target_app, trigger_type, outcome, reward, reaction_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          lure.id,
+          Date.now(),
+          lure.difficulty,
+          lure.targetApp,
+          lure.triggerType,
+          resisted ? 'resist' : 'succumb',
+          resisted ? 1 : -1,
+          Math.max(0, Math.round(reactionMs)),
+        ]
+      );
+      await db.runAsync(
+        `DELETE FROM arena_events WHERE id NOT IN (SELECT id FROM arena_events ORDER BY timestamp DESC LIMIT 5000)`
+      );
+    });
   } catch {
     // non-fatal
   }

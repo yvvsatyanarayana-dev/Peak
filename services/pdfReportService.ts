@@ -144,16 +144,23 @@ export function computePeriodAnalytics(
     dayBuckets[dk] = (dayBuckets[dk] ?? 0) + liveFocusSec / 60;
   }
 
+  const startOfMonthMs = new Date(curYear, curMonth, 1).getTime();
+  const startOfYearMs = new Date(curYear, 0, 1).getTime();
+  const endOfYearMs = new Date(curYear + 1, 0, 1).getTime();
+  const minScanMs = Math.min(cutoffMs, startOfYearMs);
+
   for (const s of db.sessions) {
+    if (s.startTime < minScanMs) continue;
     const dt = new Date(s.startTime);
-    if (dt.getFullYear() === curYear) {
+    const inCurYear = s.startTime >= startOfYearMs && s.startTime < endOfYearMs;
+    if (inCurYear) {
       monthlySec[dt.getMonth()] += s.elapsedSec;
     }
     const inPeriod =
       period === 'year'
-        ? dt.getFullYear() === curYear
+        ? inCurYear
         : period === 'month'
-        ? dt.getFullYear() === curYear && dt.getMonth() === curMonth
+        ? s.startTime >= startOfMonthMs && inCurYear && dt.getMonth() === curMonth
         : s.startTime >= cutoffMs;
 
     if (inPeriod) {
@@ -168,23 +175,25 @@ export function computePeriodAnalytics(
 
   let deflected = 0;
   let unlocked = 0;
+  const eventMinMs = period === 'year' ? startOfYearMs : period === 'month' ? startOfMonthMs : cutoffMs;
   for (const ev of db.blockEvents) {
-    const dt = new Date(ev.timestamp);
-    const inPeriod =
-      period === 'year'
-        ? dt.getFullYear() === curYear
-        : period === 'month'
-        ? dt.getFullYear() === curYear && dt.getMonth() === curMonth
-        : ev.timestamp >= cutoffMs;
-    if (inPeriod) {
-      if (ev.unlocked) unlocked += 1;
-      else deflected += 1;
-    }
+    if (ev.timestamp < eventMinMs) continue;
+    if (period === 'year' && ev.timestamp >= endOfYearMs) continue;
+    if (period === 'month' && new Date(ev.timestamp).getMonth() !== curMonth) continue;
+    if (ev.unlocked) unlocked += 1;
+    else deflected += 1;
   }
 
   const focusMin = Math.round(focusSec / 60);
   const divisor = period === 'week' ? 7 : period === 'month' ? Math.max(1, now.getDate()) : Math.max(1, activeDaySet.size);
-  const bestEntry = Object.entries(dayBuckets).sort((a, b) => b[1] - a[1])[0];
+  let bestEntry: [string, number] | undefined;
+  let bestVal = -1;
+  for (const key in dayBuckets) {
+    if (dayBuckets[key] > bestVal) {
+      bestVal = dayBuckets[key];
+      bestEntry = [key, dayBuckets[key]];
+    }
+  }
 
   return {
     period,
@@ -245,7 +254,7 @@ export async function generateAdvancedStudyReportPdf({
     dailyGoalMin: db.settings.dailyGoalMinutes,
     todayDeflected: stats.todayDeflected,
     todayUnlocked: stats.todayUnlocked,
-    todayScrollEvents: db.settings.totalScrollEvents || 0,
+    todayScrollEvents: db.settings.todayScrollEvents || 0,
   });
 
   const periodTitle =

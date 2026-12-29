@@ -1,6 +1,5 @@
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
-import * as Application from 'expo-application';
 
 export interface OtaCheckResult {
   status: 'ready' | 'up_to_date' | 'unavailable' | 'error';
@@ -40,8 +39,8 @@ function isNewerVersion(latest: string, current: string): boolean {
 }
 
 export function getAppVersionLabel(): string {
-  if (Platform.OS !== 'web' && Application.nativeApplicationVersion) {
-    return Application.nativeApplicationVersion;
+  if (Platform.OS !== 'web' && Constants.nativeAppVersion) {
+    return Constants.nativeAppVersion;
   }
   return Constants.expoConfig?.version ?? '1.0.0';
 }

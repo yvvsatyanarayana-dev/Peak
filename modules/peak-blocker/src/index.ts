@@ -397,9 +397,9 @@ export const PeakNative = {
   } {
     if (!nativeModule?.getCognitiveTwinState) {
       return {
-        cognitiveLoad: 22,
-        distractionRisk: 18,
-        flowProbability: 64,
+        cognitiveLoad: 0,
+        distractionRisk: 0,
+        flowProbability: 0,
         flowActive: false,
         switchEntropy: 0,
         sessionDepthSec: 0,
@@ -410,9 +410,9 @@ export const PeakNative = {
       return JSON.parse(nativeModule.getCognitiveTwinState());
     } catch {
       return {
-        cognitiveLoad: 22,
-        distractionRisk: 18,
-        flowProbability: 64,
+        cognitiveLoad: 0,
+        distractionRisk: 0,
+        flowProbability: 0,
         flowActive: false,
         switchEntropy: 0,
         sessionDepthSec: 0,

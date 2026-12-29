@@ -1,20 +1,31 @@
 import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Lock, Shield, ShieldCheck } from 'lucide-react-native';
-import { useNowMs, usePeak, usePeakTimer } from '@/context/PeakContext';
+import { useNowMinBucket, useNowMs, usePeak, usePeakTimerStatus } from '@/context/PeakContext';
 import { PulseDot } from '@/components/ui/HudPrimitives';
 import { formatRemainingMs, hasMorningGateCleared, isTimeWithinWindow } from '@/utils/time';
 
-export const ShieldTelemetryStrip: React.FC = React.memo(function ShieldTelemetryStrip() {
+const LiveCountdownLabel = React.memo(function LiveCountdownLabel({
+  prefix,
+  untilMs,
+}: {
+  prefix: string;
+  untilMs: number | null;
+}) {
   const nowMs = useNowMs();
-  const timer = usePeakTimer();
+  return <>{prefix}{formatRemainingMs(untilMs, nowMs)}</>;
+});
+
+export const ShieldTelemetryStrip: React.FC = React.memo(function ShieldTelemetryStrip() {
+  const nowMinBucket = useNowMinBucket();
+  const nowMs = nowMinBucket * 60_000;
+  const timer = usePeakTimerStatus();
   const { theme, db, startQuickBlock, stopQuickBlock, hapticTap } = usePeak();
 
   const isLockdown =
     db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
   const isQuick =
     db.settings.quickBlockActive && !!db.settings.quickBlockUntil && db.settings.quickBlockUntil > nowMs;
-  const nowMinBucket = Math.floor(nowMs / 60_000);
   const { isCurfew, morningCleared } = useMemo(() => {
     const dt = new Date(nowMinBucket * 60_000);
     const curfew =
@@ -39,17 +50,19 @@ export const ShieldTelemetryStrip: React.FC = React.memo(function ShieldTelemetr
     [db.blockedItems]
   );
 
-  const statusText = isLockdown
-    ? `LOCKDOWN · ${formatRemainingMs(db.settings.lockdownUntil, nowMs)}`
-    : isQuick
-    ? `SHIELD · ${formatRemainingMs(db.settings.quickBlockUntil, nowMs)}`
-    : isCurfew
-    ? 'BEDTIME LOCK'
-    : isMorningGate
-    ? 'MORNING GATE'
-    : isFocus
-    ? 'FOCUS ACTIVE'
-    : 'STANDBY';
+  const statusNode = isLockdown ? (
+    <LiveCountdownLabel prefix="LOCKDOWN · " untilMs={db.settings.lockdownUntil} />
+  ) : isQuick ? (
+    <LiveCountdownLabel prefix="SHIELD · " untilMs={db.settings.quickBlockUntil} />
+  ) : isCurfew ? (
+    'BEDTIME LOCK'
+  ) : isMorningGate ? (
+    'MORNING GATE'
+  ) : isFocus ? (
+    'FOCUS ACTIVE'
+  ) : (
+    'STANDBY'
+  );
 
   const canQuickToggle = !isLockdown && !isCurfew && !isMorningGate;
 
@@ -83,7 +96,7 @@ export const ShieldTelemetryStrip: React.FC = React.memo(function ShieldTelemetr
             { color: isLockdown ? theme.danger : armed ? theme.text : theme.textSecondary },
           ]}
         >
-          {statusText}
+          {statusNode}
         </Text>
       </View>
 

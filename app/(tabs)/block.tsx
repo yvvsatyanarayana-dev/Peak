@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Modal,
@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   BellOff,
   CheckCircle2,
@@ -28,6 +28,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { useFocusStats, useNowMinBucket, useNowMs, usePeak } from '@/context/PeakContext';
+import type { FocusDatabaseSnapshot } from '@/services/database';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { BentoStepperCell } from '@/components/ui/BentoStepper';
 import { Badge } from '@/components/ui/Badge';
@@ -42,6 +43,7 @@ import { NightCurfewCard } from '@/components/ui/NightCurfewCard';
 import { ProgressRing } from '@/components/ui/ProgressRing';
 import { ANDROID_APP_CATALOG } from '@/constants/catalog';
 import { PeakNative, InstalledAppInfo } from '@/modules/peak-blocker/src';
+import { promptBiometricAuth, verifyPinWithGuard } from '@/services/authGuard';
 import { APP_CATEGORIES, AppCategoryId, detectAppCategory } from '@/constants/appCategories';
 import { getDensityTokens, Radius, Spacing } from '@/constants/theme';
 import { format12h, formatClockTime, formatRemainingMs, hasMorningGateCleared, isTimeWithinWindow, isValidDomainOrKeyword, todayKey } from '@/utils/time';
@@ -118,6 +120,58 @@ function getAppCapabilities(identifier: string): {
   };
 }
 
+function getActiveBlockReason(params: {
+  isLocked: boolean;
+  settings: FocusDatabaseSnapshot['settings'];
+  nowMs: number;
+  nowMinBucket: number;
+  isFocusPhaseRunning: boolean;
+  activeTtTitle: string | null;
+  activeScheduleId: string | null;
+  sessions: FocusDatabaseSnapshot['sessions'];
+  timetableBlocks: FocusDatabaseSnapshot['timetableBlocks'];
+}): string | null {
+  const {
+    isLocked,
+    settings,
+    nowMs,
+    nowMinBucket,
+    isFocusPhaseRunning,
+    activeTtTitle,
+    activeScheduleId,
+    sessions,
+    timetableBlocks,
+  } = params;
+  if (isLocked) return 'Lockdown is active';
+  if (settings.quickBlockActive && !!settings.quickBlockUntil && settings.quickBlockUntil > nowMs) {
+    return 'Quick Block is active';
+  }
+  if (isFocusPhaseRunning) return 'Focus session is running';
+  if (activeTtTitle) return `Timetable block "${activeTtTitle}" is active`;
+  if (activeScheduleId) return 'A scheduled block is active';
+  const minuteDt = new Date(nowMinBucket * 60_000);
+  if (
+    settings.nightCurfewEnabled &&
+    isTimeWithinWindow(settings.nightCurfewStart ?? '23:00', settings.nightCurfewEnd ?? '07:00', minuteDt)
+  ) {
+    return 'Strict Bedtime Lock is active';
+  }
+  const clearedToday = hasMorningGateCleared(sessions, timetableBlocks, minuteDt);
+  if (settings.morningDopamineGateEnabled && !clearedToday) {
+    return 'Morning Focus Gate is active';
+  }
+  if (settings.earnedOnlyAccessEnabled) {
+    return 'Earned-Only Mode is active';
+  }
+  if (
+    settings.windDownEnabled &&
+    isTimeWithinWindow(settings.windDownStart ?? '22:00', '06:00', minuteDt)
+  ) {
+    return 'Bedtime Wind-Down is active';
+  }
+  return null;
+}
+
 const TempUnlockBadge = React.memo(function TempUnlockBadge({
   untilMs,
 }: {
@@ -170,6 +224,76 @@ export default function BlockScreen() {
   const [sessionCap, setSessionCap] = useState('0');
   const [installedApps, setInstalledApps] = useState<InstalledAppInfo[]>([]);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
+
+  const needsLockGate =
+    db.settings.biometricLockEnabled || (db.settings.parentModeEnabled && !!db.settings.pinHash);
+  const [blockUnlocked, setBlockUnlocked] = useState(() => !needsLockGate);
+  const [showBlockFallbackGate, setShowBlockFallbackGate] = useState(
+    () => !db.settings.biometricLockEnabled
+  );
+  const [blockGatePin, setBlockGatePin] = useState('');
+  const autoPromptedRef = useRef(false);
+  const prevNeedsLockGateRef = useRef(needsLockGate);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!needsLockGate) {
+        setBlockUnlocked(true);
+        autoPromptedRef.current = false;
+      } else if (!prevNeedsLockGateRef.current && needsLockGate) {
+        setBlockUnlocked(false);
+        autoPromptedRef.current = false;
+      }
+      prevNeedsLockGateRef.current = needsLockGate;
+      return () => {
+        if (needsLockGate) {
+          setBlockUnlocked(false);
+          autoPromptedRef.current = false;
+        }
+      };
+    }, [needsLockGate])
+  );
+
+  useEffect(() => {
+    if (!needsLockGate || blockUnlocked || !db.settings.biometricLockEnabled || autoPromptedRef.current) return;
+    autoPromptedRef.current = true;
+    const t = setTimeout(() => {
+      promptBiometricAuth('Unlock Peak Blocklist')
+        .then((res) => {
+          if (res.ok) {
+            hapticTap('success');
+            setBlockUnlocked(true);
+          } else {
+            setShowBlockFallbackGate(true);
+          }
+        })
+        .catch(() => setShowBlockFallbackGate(true));
+    }, 180);
+    return () => clearTimeout(t);
+  }, [needsLockGate, blockUnlocked, db.settings.biometricLockEnabled, hapticTap]);
+
+  const handleUnlockBlockBiometric = useCallback(async () => {
+    const res = await promptBiometricAuth('Unlock Peak Blocklist');
+    if (res.ok) {
+      hapticTap('success');
+      setBlockUnlocked(true);
+    } else if (res.reason) {
+      Alert.alert('Authentication Failed', res.reason);
+    }
+  }, [hapticTap]);
+
+  const handleUnlockBlockPin = useCallback(async () => {
+    if (!db.settings.pinHash) return;
+    const res = await verifyPinWithGuard(blockGatePin.trim(), db.settings.pinHash);
+    if (res.ok) {
+      hapticTap('success');
+      setBlockGatePin('');
+      setBlockUnlocked(true);
+    } else {
+      hapticTap('error');
+      Alert.alert('Access Denied', res.reason ?? 'Enter the correct Partner PIN to open Blocklist.');
+    }
+  }, [db.settings.pinHash, blockGatePin, hapticTap]);
   const [editDailyLimit, setEditDailyLimit] = useState('0');
   const [editLaunchLimit, setEditLaunchLimit] = useState('0');
   const [editSessionCap, setEditSessionCap] = useState('0');
@@ -214,6 +338,10 @@ export default function BlockScreen() {
   const handleBulkToggleApps = (enable: boolean) => {
     if (!enable && activeBlockReason) {
       Alert.alert('Rule Protected', `${activeBlockReason}. You cannot pause app rules right now.`);
+      return;
+    }
+    if (!enable && db.settings.delayedChangesEnabled) {
+      Alert.alert('24h Delay Active', 'Bulk-pausing is disabled while 24h Rule Delay is on. Pause individual apps to queue a 24h delay.');
       return;
     }
     for (const item of allAppsOnly) {
@@ -295,42 +423,22 @@ export default function BlockScreen() {
     return activeTt?.title ?? null;
   }, [db.timetableBlocks, nowMinBucket]);
 
-  const activeBlockReason = (() => {
-    if (isLocked) return 'Lockdown is active';
-    if (
-      db.settings.quickBlockActive &&
-      !!db.settings.quickBlockUntil &&
-      db.settings.quickBlockUntil > nowMs
-    ) {
-      return 'Quick Block is active';
-    }
-    if (isFocusPhaseRunning) {
-      return 'Focus session is running';
-    }
-    if (activeTtTitle) return `Timetable block "${activeTtTitle}" is active`;
-    if (env.activeScheduleId) return 'A scheduled block is active';
-    const minuteDt = new Date(nowMinBucket * 60_000);
-    if (
-      db.settings.nightCurfewEnabled &&
-      isTimeWithinWindow(db.settings.nightCurfewStart ?? '23:00', db.settings.nightCurfewEnd ?? '07:00', minuteDt)
-    ) {
-      return 'Strict Bedtime Lock is active';
-    }
-    const clearedToday = hasMorningGateCleared(db.sessions, db.timetableBlocks, minuteDt);
-    if (db.settings.morningDopamineGateEnabled && !clearedToday) {
-      return 'Morning Focus Gate is active';
-    }
-    if (db.settings.earnedOnlyAccessEnabled) {
-      return 'Earned-Only Mode is active';
-    }
-    if (
-      db.settings.windDownEnabled &&
-      isTimeWithinWindow(db.settings.windDownStart ?? '22:00', '06:00', minuteDt)
-    ) {
-      return 'Bedtime Wind-Down is active';
-    }
-    return null;
-  })();
+  const webIdentifierSet = useMemo(
+    () => new Set(webItems.map((w) => w.identifier.toLowerCase())),
+    [webItems]
+  );
+
+  const activeBlockReason = getActiveBlockReason({
+    isLocked,
+    settings: db.settings,
+    nowMs,
+    nowMinBucket,
+    isFocusPhaseRunning,
+    activeTtTitle,
+    activeScheduleId: env.activeScheduleId,
+    sessions: db.sessions,
+    timetableBlocks: db.timetableBlocks,
+  });
 
   const isItemQuotaLocked = (item: (typeof db.blockedItems)[number]) => {
     if (!item.isEnabled || item.isWhitelisted) return false;
@@ -464,6 +572,10 @@ export default function BlockScreen() {
       Alert.alert('Rule Protected', `${activeBlockReason}. You cannot disable ${cat} category blocking until it ends.`);
       return;
     }
+    if (exists && db.settings.delayedChangesEnabled) {
+      Alert.alert('24h Delay Active', `Disable 24h Rule Delay before turning off ${cat} category auto-blocking.`);
+      return;
+    }
     updateSettings({ autoBlockCategories: next });
     if (!exists) {
       // Immediately enable blocking on existing matching apps
@@ -490,13 +602,23 @@ export default function BlockScreen() {
     const nextLaunch = Math.max(0, parseInt(editLaunchLimit, 10) || 0);
     const nextCap = Math.max(0, parseInt(editSessionCap, 10) || 0);
     const nextSwipe = Math.max(0, parseInt(editSwipeBudget, 10) || 0);
+    const launchLoosened =
+      !!current &&
+      ((current.launchLimit > 0 && nextLaunch === 0) || nextLaunch > current.launchLimit);
+    const capLoosened =
+      !!current &&
+      ((current.sessionCapMin > 0 && nextCap === 0) || nextCap > current.sessionCapMin);
+    const swipeLoosened =
+      !!current &&
+      (nextSwipe > (current.swipeBudget || 0) || ((current.swipeBudget || 0) > 0 && nextSwipe === 0));
     if (
       current &&
       current.isEnabled &&
       (activeBlockReason || isItemQuotaLocked(current)) &&
       ((nextDaily > current.dailyLimitMin && (current.dailyLimitMin === 0 || nextDaily > 0)) ||
-        (nextLaunch > current.launchLimit) ||
-        (nextCap > current.sessionCapMin))
+        launchLoosened ||
+        capLoosened ||
+        swipeLoosened)
     ) {
       Alert.alert(
         'Rule Protected',
@@ -511,8 +633,9 @@ export default function BlockScreen() {
       current.isEnabled &&
       db.settings.delayedChangesEnabled &&
       ((nextDaily > current.dailyLimitMin && (current.dailyLimitMin === 0 || nextDaily > 0)) ||
-        nextLaunch > current.launchLimit ||
-        nextCap > current.sessionCapMin)
+        launchLoosened ||
+        capLoosened ||
+        swipeLoosened)
     ) {
       queueDelayedChange({
         description: `Raise daily limit for "${current.name}" to ${nextDaily === 0 ? 'Full Block' : `${nextDaily}m`}`,
@@ -575,6 +698,57 @@ export default function BlockScreen() {
     setWebInput('');
     hapticTap('success');
   };
+
+  if (needsLockGate && !blockUnlocked) {
+    if (!showBlockFallbackGate) {
+      return <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} />;
+    }
+    return (
+      <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg, justifyContent: 'center', padding: 20 }]}>
+        <Card style={{ gap: 12, padding: 20 }}>
+          <IndexLabel index="LOCK" label="BLOCKLIST PROTECTED" />
+          <Text style={{ color: theme.text, fontSize: 22, fontWeight: '900' }}>
+            Verify to Continue
+          </Text>
+          <Text style={{ color: theme.textSecondary, fontSize: 13 }}>
+            {db.settings.biometricLockEnabled
+              ? 'Biometric lock is enabled for Blocklist.'
+              : 'Parent Mode requires your Partner PIN.'}
+          </Text>
+          {db.settings.biometricLockEnabled && (
+            <Button
+              title="Unlock with Fingerprint"
+              fullWidth
+              onPress={handleUnlockBlockBiometric}
+            />
+          )}
+          {db.settings.pinHash && (
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+              <TextInput
+                value={blockGatePin}
+                onChangeText={setBlockGatePin}
+                placeholder="Enter Partner PIN"
+                placeholderTextColor={theme.textMuted}
+                secureTextEntry
+                keyboardType="number-pad"
+                style={{
+                  flex: 1,
+                  height: 44,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  paddingHorizontal: 12,
+                  backgroundColor: theme.surfaceAlt,
+                  color: theme.text,
+                  borderColor: theme.border,
+                }}
+              />
+              <Button title="Unlock" compact onPress={handleUnlockBlockPin} />
+            </View>
+          )}
+        </Card>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
@@ -1220,6 +1394,16 @@ export default function BlockScreen() {
                             <Pressable
                               disabled={subControlsDisabled}
                               onPress={() => {
+                                if (item.blockReels && item.isEnabled) {
+                                  if (activeBlockReason || isItemQuotaLocked(item)) {
+                                    Alert.alert('Rule Protected', activeBlockReason ? `${activeBlockReason}. Cannot disable Reels blocking.` : 'Daily limit reached.');
+                                    return;
+                                  }
+                                  if (db.settings.delayedChangesEnabled) {
+                                    Alert.alert('24h Delay Active', 'Disable 24h Rule Delay before turning off Reels blocking.');
+                                    return;
+                                  }
+                                }
                                 hapticTap('light');
                                 updateBlockedItem(item.id, { blockReels: !item.blockReels });
                               }}
@@ -1241,6 +1425,16 @@ export default function BlockScreen() {
                             <Pressable
                               disabled={subControlsDisabled}
                               onPress={() => {
+                                if (item.blockExplore && item.isEnabled) {
+                                  if (activeBlockReason || isItemQuotaLocked(item)) {
+                                    Alert.alert('Rule Protected', activeBlockReason ? `${activeBlockReason}. Cannot disable Explore blocking.` : 'Daily limit reached.');
+                                    return;
+                                  }
+                                  if (db.settings.delayedChangesEnabled) {
+                                    Alert.alert('24h Delay Active', 'Disable 24h Rule Delay before turning off Explore blocking.');
+                                    return;
+                                  }
+                                }
                                 hapticTap('light');
                                 updateBlockedItem(item.id, { blockExplore: !item.blockExplore });
                               }}
@@ -1261,6 +1455,16 @@ export default function BlockScreen() {
                             <Pressable
                               disabled={subControlsDisabled}
                               onPress={() => {
+                                if (item.swipeBudget > 0 && item.isEnabled) {
+                                  if (activeBlockReason || isItemQuotaLocked(item)) {
+                                    Alert.alert('Rule Protected', activeBlockReason ? `${activeBlockReason}. Cannot remove Swipe Cap.` : 'Daily limit reached.');
+                                    return;
+                                  }
+                                  if (db.settings.delayedChangesEnabled) {
+                                    Alert.alert('24h Delay Active', 'Disable 24h Rule Delay before removing Swipe Cap.');
+                                    return;
+                                  }
+                                }
                                 hapticTap('light');
                                 updateBlockedItem(item.id, { swipeBudget: item.swipeBudget > 0 ? 0 : 60 });
                               }}
@@ -1296,6 +1500,16 @@ export default function BlockScreen() {
                                 'Limit Reached',
                                 `"${item.name}" has already hit its daily limit today and cannot be whitelisted until reset.`
                               );
+                              return;
+                            }
+                            if (nextWhitelist && item.isEnabled && db.settings.delayedChangesEnabled) {
+                              queueDelayedChange({
+                                description: `Allow "${item.name}" (whitelist)`,
+                                actionType: 'disable_item',
+                                payloadJson: JSON.stringify({ itemId: item.id }),
+                                delayHours: 24,
+                              });
+                              Alert.alert('24h Delay Queued', `Allowing "${item.name}" will take effect after 24 hours.`);
                               return;
                             }
                             hapticTap('light');
@@ -1334,6 +1548,16 @@ export default function BlockScreen() {
                           <Pressable
                             disabled={subControlsDisabled}
                             onPress={() => {
+                              if (item.swipeBudget > 0 && item.isEnabled) {
+                                if (activeBlockReason || isItemQuotaLocked(item)) {
+                                  Alert.alert('Rule Protected', activeBlockReason ? `${activeBlockReason}. Cannot remove Swipe Cap.` : 'Daily limit reached.');
+                                  return;
+                                }
+                                if (db.settings.delayedChangesEnabled) {
+                                  Alert.alert('24h Delay Active', 'Disable 24h Rule Delay before removing Swipe Cap.');
+                                  return;
+                                }
+                              }
                               hapticTap('light');
                               updateBlockedItem(item.id, { swipeBudget: item.swipeBudget > 0 ? 0 : 60 });
                             }}
@@ -1576,7 +1800,7 @@ export default function BlockScreen() {
                   ]
                 ).map((pack) => {
                   const missing = pack.rules.filter(
-                    (pr) => !webItems.some((w) => w.identifier.toLowerCase() === pr.identifier.toLowerCase())
+                    (pr) => !webIdentifierSet.has(pr.identifier.toLowerCase())
                   );
                   const applied = missing.length === 0;
                   return (

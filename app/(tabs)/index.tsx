@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
@@ -22,7 +22,7 @@ import {
   Wind,
   X,
 } from 'lucide-react-native';
-import { useNowMs, usePeak, usePeakTimer, useFocusStats } from '@/context/PeakContext';
+import { useFocusStats, useNowMinBucket, useNowMs, usePeak, usePeakTimer, usePeakTimerStatus } from '@/context/PeakContext';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { QuickCaptureModal } from '@/components/ui/QuickCaptureModal';
 import { PeakHeroCard } from '@/components/ui/PeakHeroCard';
@@ -65,6 +65,257 @@ const HOME_SECTION_LABELS: Record<string, string> = {
   feed: 'Activity Feed & Focus Duel',
 };
 
+const HomeHeaderPulseDot = React.memo(function HomeHeaderPulseDot({
+  hasActiveTimetable,
+  isQuickActive,
+  isLockdown,
+}: {
+  hasActiveTimetable: boolean;
+  isQuickActive: boolean;
+  isLockdown: boolean;
+}) {
+  const timer = usePeakTimerStatus();
+  const { theme } = usePeak();
+  const activeHero = isQuickActive || timer.isRunning || hasActiveTimetable;
+  return (
+    <PulseDot
+      size={6}
+      active={activeHero || isLockdown}
+      color={
+        isLockdown
+          ? theme.danger
+          : activeHero
+          ? theme.text
+          : theme.textMuted
+      }
+    />
+  );
+});
+
+const HomeHeroSection = React.memo(function HomeHeroSection({
+  activeTimetableInfo,
+  enabledCount,
+  onPressGoal,
+}: {
+  activeTimetableInfo: { block: { title: string }; endMs: number } | null;
+  enabledCount: number;
+  onPressGoal: () => void;
+}) {
+  const nowMs = useNowMs();
+  const timer = usePeakTimer();
+  const { db } = usePeak();
+  const stats = useFocusStats();
+
+  const isQuickActive =
+    db.settings.quickBlockActive && !!db.settings.quickBlockUntil && db.settings.quickBlockUntil > nowMs;
+  const isLockdown =
+    db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
+  const activeHero = isQuickActive || timer.isRunning || !!activeTimetableInfo;
+  const goalProgress = Math.min(1, stats.todayFocusSec / Math.max(60, db.settings.dailyGoalMinutes * 60));
+  const timerProgress = timer.isRunning
+    ? 1 - timer.remainingSec / Math.max(1, timer.totalSec)
+    : goalProgress;
+
+  return (
+    <PeakHeroCard
+      activeHero={activeHero}
+      isLockdown={isLockdown}
+      statusLabel={
+        isLockdown
+          ? 'LOCKDOWN'
+          : timer.isRunning
+          ? timer.phase === 'focus'
+            ? 'DEEP FOCUS'
+            : 'BREAK'
+          : isQuickActive
+          ? 'QUICK BLOCK'
+          : activeTimetableInfo
+          ? 'TIMETABLE'
+          : 'SHIELD'
+      }
+      clockText={
+        isLockdown
+          ? formatRemainingMs(db.settings.lockdownUntil, nowMs)
+          : timer.isRunning
+          ? formatClock(timer.remainingSec)
+          : isQuickActive
+          ? formatRemainingMs(db.settings.quickBlockUntil, nowMs)
+          : activeTimetableInfo
+          ? formatRemainingMs(activeTimetableInfo.endMs, nowMs)
+          : formatMinutesCompact(stats.todayFocusMin)
+      }
+      subText={
+        isLockdown
+          ? 'Rules locked until expiry'
+          : timer.isRunning
+          ? timer.label
+          : activeTimetableInfo
+          ? activeTimetableInfo.block.title
+          : `${stats.todayDeflected} blocked today`
+      }
+      progress={timerProgress}
+      goalMinutes={db.settings.dailyGoalMinutes}
+      enabledRules={enabledCount}
+      streakDays={db.streak.current}
+      level={stats.level}
+      onPressGoal={onPressGoal}
+    />
+  );
+});
+
+const NextUpBlockAction = React.memo(function NextUpBlockAction({
+  blockTitle,
+  btnMin,
+  isPlanner,
+  liveEndMs,
+  onNavigateFocus,
+}: {
+  blockTitle: string;
+  btnMin: number;
+  isPlanner: boolean;
+  liveEndMs: number | null;
+  onNavigateFocus: () => void;
+}) {
+  const timer = usePeakTimer();
+  const { theme, startFocusSession, hapticTap } = usePeak();
+  const isThisRunning = timer.isRunning && timer.label === blockTitle;
+  return (
+    <Pressable
+      onPress={() => {
+        if (isThisRunning) {
+          hapticTap('light');
+          onNavigateFocus();
+          return;
+        }
+        hapticTap('medium');
+        startFocusSession({
+          label: blockTitle,
+          mode: 'custom',
+          focusMin: btnMin,
+          breakMin: 5,
+          cyclesTarget: 1,
+          timetableEndMs: liveEndMs,
+          source: isPlanner ? 'planner' : 'timetable',
+        });
+        onNavigateFocus();
+      }}
+      style={{
+        height: 30,
+        borderRadius: 8,
+        backgroundColor: isThisRunning ? theme.surfaceAlt : theme.primary,
+        borderWidth: isThisRunning ? 1 : 0,
+        borderColor: theme.borderStrong,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 5,
+      }}
+    >
+      {!isThisRunning && <Play size={10} color={theme.primaryText} />}
+      <Text
+        style={{
+          fontSize: 10,
+          fontWeight: '900',
+          letterSpacing: 0.6,
+          color: isThisRunning ? theme.text : theme.primaryText,
+        }}
+      >
+        {isThisRunning ? `ACTIVE · ${formatClock(timer.remainingSec)}` : `START ${btnMin}M`}
+      </Text>
+    </Pressable>
+  );
+});
+
+const InstantFocusKeysRow = React.memo(function InstantFocusKeysRow({
+  onStartSession,
+  onNavigateFocus,
+}: {
+  onStartSession: (opts: { label: string; mode: 'pomodoro' | 'custom'; focusMin: number; breakMin: number; cyclesTarget: number }) => void;
+  onNavigateFocus: () => void;
+}) {
+  const timer = usePeakTimerStatus();
+  const { theme } = usePeak();
+  if (timer.isRunning) return null;
+  return (
+    <View style={[styles.bentoRow, { marginTop: 8 }]}>
+      {[
+        { min: 25, num: '25', label: 'POMO', primary: true },
+        { min: 45, num: '45', label: 'DEEP', primary: false },
+        { min: 90, num: '90', label: 'FOCUS', primary: false },
+      ].map((p) => (
+        <Card
+          key={p.min}
+          flush
+          inverted={p.primary}
+          onPress={() => {
+            onStartSession({
+              label: `${p.min}M ${p.label}`,
+              mode: p.min === 25 ? 'pomodoro' : 'custom',
+              focusMin: p.min,
+              breakMin: 5,
+              cyclesTarget: p.min === 25 ? 4 : 1,
+            });
+            onNavigateFocus();
+          }}
+          style={{ flex: p.primary ? 1.32 : 1, paddingVertical: 14, paddingHorizontal: 14 }}
+        >
+          <View style={styles.rowBetween}>
+            <Text
+              style={{
+                fontSize: 28,
+                fontWeight: '900',
+                letterSpacing: -1.4,
+                fontVariant: ['tabular-nums'],
+                color: p.primary ? theme.primaryText : theme.text,
+              }}
+            >
+              {p.num}
+            </Text>
+            <Play size={11} color={p.primary ? theme.primaryText : theme.textMuted} />
+          </View>
+          <Text
+            style={{
+              fontSize: 9,
+              fontWeight: '800',
+              letterSpacing: 1.2,
+              color: p.primary ? theme.primaryText : theme.textMuted,
+              opacity: p.primary ? 0.72 : 1,
+              marginTop: 2,
+            }}
+          >
+            MIN · {p.label}
+          </Text>
+        </Card>
+      ))}
+    </View>
+  );
+});
+
+const StartFocusActionTitle = React.memo(function StartFocusActionTitle({ color }: { color: string }) {
+  const timer = usePeakTimerStatus();
+  return (
+    <Text style={[styles.actionTitle, { color }]}>
+      {timer.isRunning ? 'Open Timer' : 'Start Focus'}
+    </Text>
+  );
+});
+
+const HomeControlCenterModal = React.memo(function HomeControlCenterModal(
+  props: Omit<React.ComponentProps<typeof ControlCenterModal>, 'activeHero'> & {
+    isQuickActive: boolean;
+    hasActiveTimetable: boolean;
+  }
+) {
+  const timer = usePeakTimerStatus();
+  const { isQuickActive, hasActiveTimetable, ...rest } = props;
+  return (
+    <ControlCenterModal
+      {...rest}
+      activeHero={isQuickActive || timer.isRunning || hasActiveTimetable}
+    />
+  );
+});
+
 export default function HomeScreen() {
   const [captureOpen, setCaptureOpen] = React.useState(false);
   const [layoutModalOpen, setLayoutModalOpen] = React.useState(false);
@@ -72,11 +323,12 @@ export default function HomeScreen() {
   const [intentDraft, setIntentDraft] = React.useState('');
   const [editingIntent, setEditingIntent] = React.useState(false);
   const router = useRouter();
-  const nowMs = useNowMs();
-  const timer = usePeakTimer();
+  const nowMinBucket = useNowMinBucket();
+  const nowMs = nowMinBucket * 60_000;
   const {
     theme,
     db,
+    isFocusPhaseRunning,
     env,
     stopQuickBlock,
     startFocusSession,
@@ -91,26 +343,22 @@ export default function HomeScreen() {
   const isLockdown =
     db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
 
-  const goalProgress = Math.min(1, stats.todayFocusSec / Math.max(60, db.settings.dailyGoalMinutes * 60));
-  const timerProgress = timer.isRunning
-    ? 1 - timer.remainingSec / Math.max(1, timer.totalSec)
-    : goalProgress;
   const walletProgress = Math.min(
     1,
     db.settings.walletBalanceSec / Math.max(60, db.settings.dailyWalletCapMin * 60)
   );
+  const todayDateStr = todayKey(new Date(nowMinBucket * 60_000));
   const examCountdown = useMemo(() => {
     if (!db.settings.examDate) return null;
-    const daysLeft = daysUntilDate(db.settings.examDate);
+    const daysLeft = todayDateStr ? daysUntilDate(db.settings.examDate) : null;
     if (daysLeft === null || daysLeft < 0) return null;
     const ramp = daysLeft <= 7 ? 60 : daysLeft <= 14 ? 30 : daysLeft <= 30 ? 15 : 0;
     return { daysLeft, ramp };
-  }, [db.settings.examDate]);
+  }, [db.settings.examDate, todayDateStr]);
   const enabledCount = useMemo(
     () => db.blockedItems.filter((i) => i.isEnabled && !i.isWhitelisted).length,
     [db.blockedItems]
   );
-  const nowMinBucket = Math.floor(nowMs / 60_000);
   const headerClockLabel = useMemo(
     () => formatClockTime(nowMinBucket * 60_000, db.settings.timeFormat === '24h' ? '24h' : '12h'),
     [nowMinBucket, db.settings.timeFormat]
@@ -202,7 +450,6 @@ export default function HomeScreen() {
     }
     return { liveBlock, nextBlock, extraOverlapCount, nowMin, upNextTt };
   }, [db.timetableBlocks, db.timeBlocks, nowMinBucket]);
-  const activeHero = isQuickActive || timer.isRunning || !!activeTimetableInfo;
   const nextTask = useMemo(() => db.tasks.find((t) => !t.done) ?? null, [db.tasks]);
   const isMinimalHome = !!db.settings.minimalHomeMode;
   const density = getDensityTokens(db.settings.cardDensity);
@@ -263,7 +510,7 @@ export default function HomeScreen() {
     });
   };
 
-  const groupHomeRows = (ids: string[]) => {
+  const groupHomeRows = React.useCallback((ids: string[]) => {
     const rows: string[][] = [];
     let pendingHalf: string | null = null;
     for (const id of ids) {
@@ -285,7 +532,7 @@ export default function HomeScreen() {
     }
     if (pendingHalf) rows.push([pendingHalf]);
     return rows;
-  };
+  }, [homeTileSizes]);
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
@@ -305,16 +552,10 @@ export default function HomeScreen() {
             <View style={{ flex: 1 }}>
               <Text style={[styles.wordmark, { color: theme.text }]}>PEAK</Text>
               <View style={styles.statusRow}>
-                <PulseDot
-                  size={6}
-                  active={activeHero || isLockdown}
-                  color={
-                    isLockdown
-                      ? theme.danger
-                      : activeHero
-                      ? theme.text
-                      : theme.textMuted
-                  }
+                <HomeHeaderPulseDot
+                  hasActiveTimetable={!!activeTimetableInfo}
+                  isQuickActive={isQuickActive}
+                  isLockdown={isLockdown}
                 />
                 <Text style={[styles.metaLabel, { color: theme.textMuted }]} numberOfLines={1}>
                   {headerClockLabel} · {env.nativeBridgeAvailable ? 'LIVE' : 'OFFLINE'}
@@ -405,9 +646,10 @@ export default function HomeScreen() {
         </View>
 
         {headerTrayOpen && (
-          <ControlCenterModal
+          <HomeControlCenterModal
             onClose={() => setHeaderTrayOpen(false)}
-            activeHero={activeHero}
+            isQuickActive={isQuickActive}
+            hasActiveTimetable={!!activeTimetableInfo}
             isLockdown={isLockdown}
             isMinimalHome={isMinimalHome}
             pendingVaultCount={stats.pendingVaultCount}
@@ -455,47 +697,9 @@ export default function HomeScreen() {
         )}
 
         {/* BENTO ROW 1: Signature Peak Architectural Hero Instrument */}
-        <PeakHeroCard
-          activeHero={activeHero}
-          isLockdown={isLockdown}
-          statusLabel={
-            isLockdown
-              ? 'LOCKDOWN'
-              : timer.isRunning
-              ? timer.phase === 'focus'
-                ? 'DEEP FOCUS'
-                : 'BREAK'
-              : isQuickActive
-              ? 'QUICK BLOCK'
-              : activeTimetableInfo
-              ? 'TIMETABLE'
-              : 'SHIELD'
-          }
-          clockText={
-            isLockdown
-              ? formatRemainingMs(db.settings.lockdownUntil, nowMs)
-              : timer.isRunning
-              ? formatClock(timer.remainingSec)
-              : isQuickActive
-              ? formatRemainingMs(db.settings.quickBlockUntil, nowMs)
-              : activeTimetableInfo
-              ? formatRemainingMs(activeTimetableInfo.endMs, nowMs)
-              : formatMinutesCompact(stats.todayFocusMin)
-          }
-          subText={
-            isLockdown
-              ? 'Rules locked until expiry'
-              : timer.isRunning
-              ? timer.label
-              : activeTimetableInfo
-              ? activeTimetableInfo.block.title
-              : `${stats.todayDeflected} blocked today`
-          }
-          progress={timerProgress}
-          goalMinutes={db.settings.dailyGoalMinutes}
-          enabledRules={enabledCount}
-          streakDays={db.streak.current}
-          level={stats.level}
+        <HomeHeroSection
+          activeTimetableInfo={activeTimetableInfo}
+          enabledCount={enabledCount}
           onPressGoal={handleOpenStats}
         />
 
@@ -572,7 +776,6 @@ export default function HomeScreen() {
                     ? Math.max(1, (eMin - nowMin + 1440) % 1440 || 1)
                     : Math.max(5, (eMin - sMin + 1440) % 1440 || 25);
                   const btnMin = remBlockMin;
-                  const isThisRunning = timer.isRunning && timer.label === nextBlock.title;
                   const isBreakNow = !!liveBlock && !liveBlock.autoBlock && !liveBlock.autoPomodoro;
                   return (
                     <View style={{ gap: 8 }}>
@@ -627,51 +830,17 @@ export default function HomeScreen() {
                             </Pressable>
                           </View>
                       ) : (
-                      <Pressable
-                        onPress={() => {
-                          if (isThisRunning) {
-                            hapticTap('light');
-                            router.push('/(tabs)/focus');
-                            return;
-                          }
-                          hapticTap('medium');
-                          startFocusSession({
-                            label: nextBlock.title,
-                            mode: 'custom',
-                            focusMin: btnMin,
-                            breakMin: 5,
-                            cyclesTarget: 1,
-                            timetableEndMs: liveBlock && !nextBlock.isPlanner
-                              ? (nowMinBucket + remBlockMin) * 60_000
-                              : null,
-                            source: nextBlock.isPlanner ? 'planner' : 'timetable',
-                          });
-                          router.push('/(tabs)/focus');
-                        }}
-                        style={{
-                          height: 30,
-                          borderRadius: 8,
-                          backgroundColor: isThisRunning ? theme.surfaceAlt : theme.primary,
-                          borderWidth: isThisRunning ? 1 : 0,
-                          borderColor: theme.borderStrong,
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: 5,
-                        }}
-                      >
-                        {!isThisRunning && <Play size={10} color={theme.primaryText} />}
-                        <Text
-                          style={{
-                            fontSize: 10,
-                            fontWeight: '900',
-                            letterSpacing: 0.6,
-                            color: isThisRunning ? theme.text : theme.primaryText,
-                          }}
-                        >
-                          {isThisRunning ? `ACTIVE · ${formatClock(timer.remainingSec)}` : `START ${btnMin}M`}
-                        </Text>
-                      </Pressable>
+                      <NextUpBlockAction
+                        blockTitle={nextBlock.title}
+                        btnMin={btnMin}
+                        isPlanner={!!nextBlock.isPlanner}
+                        liveEndMs={
+                          liveBlock && !nextBlock.isPlanner
+                            ? (nowMinBucket + remBlockMin) * 60_000
+                            : null
+                        }
+                        onNavigateFocus={() => router.push('/(tabs)/focus')}
+                      />
                       )}
                     </View>
                   );
@@ -858,6 +1027,20 @@ export default function HomeScreen() {
               <Pressable
                 key={p.id}
                 onPress={() => {
+                  if (
+                    isLockdown ||
+                    isQuickActive ||
+                    isFocusPhaseRunning ||
+                    db.settings.biometricLockEnabled ||
+                    (db.settings.parentModeEnabled && !!db.settings.pinHash)
+                  ) {
+                    hapticTap('warning');
+                    Alert.alert(
+                      'Profile Protected',
+                      'Open Rules to unlock or wait until your active shield or focus session ends.'
+                    );
+                    return;
+                  }
                   hapticTap('light');
                   updateSettings({ activeProfileId: active ? null : p.id });
                 }}
@@ -888,59 +1071,10 @@ export default function HomeScreen() {
         </BentoHousing>
 
         {/* BENTO ROW 2C: Sculptural 1×3 Instant Focus Keys */}
-        {!timer.isRunning && (
-          <View style={[styles.bentoRow, { marginTop: 8 }]}>
-            {[
-              { min: 25, num: '25', label: 'POMO', primary: true },
-              { min: 45, num: '45', label: 'DEEP', primary: false },
-              { min: 90, num: '90', label: 'FOCUS', primary: false },
-            ].map((p) => (
-              <Card
-                key={p.min}
-                flush
-                inverted={p.primary}
-                onPress={() => {
-                  startFocusSession({
-                    label: `${p.min}M ${p.label}`,
-                    mode: p.min === 25 ? 'pomodoro' : 'custom',
-                    focusMin: p.min,
-                    breakMin: 5,
-                    cyclesTarget: p.min === 25 ? 4 : 1,
-                  });
-                  router.push('/(tabs)/focus');
-                }}
-                style={{ flex: p.primary ? 1.32 : 1, paddingVertical: 14, paddingHorizontal: 14 }}
-              >
-                <View style={styles.rowBetween}>
-                  <Text
-                    style={{
-                      fontSize: 28,
-                      fontWeight: '900',
-                      letterSpacing: -1.4,
-                      fontVariant: ['tabular-nums'],
-                      color: p.primary ? theme.primaryText : theme.text,
-                    }}
-                  >
-                    {p.num}
-                  </Text>
-                  <Play size={11} color={p.primary ? theme.primaryText : theme.textMuted} />
-                </View>
-                <Text
-                  style={{
-                    fontSize: 9,
-                    fontWeight: '800',
-                    letterSpacing: 1.2,
-                    color: p.primary ? theme.primaryText : theme.textMuted,
-                    opacity: p.primary ? 0.72 : 1,
-                    marginTop: 2,
-                  }}
-                >
-                  MIN · {p.label}
-                </Text>
-              </Card>
-            ))}
-          </View>
-        )}
+        <InstantFocusKeysRow
+          onStartSession={startFocusSession}
+          onNavigateFocus={() => router.push('/(tabs)/focus')}
+        />
 
         {(() => {
           const renderSection = (id: string): React.ReactNode => {
@@ -1191,9 +1325,7 @@ export default function HomeScreen() {
               <ArrowUpRight size={15} color={theme.primaryText} />
             </View>
             <View>
-              <Text style={[styles.actionTitle, { color: theme.primaryText }]}>
-                {timer.isRunning ? 'Open Timer' : 'Start Focus'}
-              </Text>
+              <StartFocusActionTitle color={theme.primaryText} />
               <Text style={[styles.actionSub, { color: theme.primaryText, opacity: 0.65 }]}>
                 Pomodoro · Audio
               </Text>

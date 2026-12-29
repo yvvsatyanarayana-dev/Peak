@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import { verifyPin } from '@/utils/crypto';
 import { getNativeSqliteDb } from '@/services/sqliteClient';
+import { enqueueDbWrite } from '@/services/database';
 
 export interface BiometricResult {
   ok: boolean;
@@ -23,40 +24,51 @@ const guardStates: Record<AuthGuardScope, GuardState> = {
 };
 const guardLoaded: Record<AuthGuardScope, boolean> = { pin: false, vault: false };
 
+const guardLoadPromises: Partial<Record<AuthGuardScope, Promise<void>>> = {};
+
 function storageKeyFor(scope: AuthGuardScope): string {
   return scope === 'vault' ? 'peak_vault_guard_v1' : 'peak_pin_guard_v1';
 }
 
 async function loadGuardState(scope: AuthGuardScope): Promise<void> {
   if (guardLoaded[scope]) return;
-  guardLoaded[scope] = true;
-  try {
-    const key = storageKeyFor(scope);
-    let raw: string | null = null;
-    if (Platform.OS === 'web') {
-      if (typeof localStorage !== 'undefined') raw = localStorage.getItem(key);
-    } else {
-      const db = await getNativeSqliteDb();
-      if (db) {
-        const rows = await db.getAllAsync<{ value: string }>(
-          'SELECT value FROM kv_store WHERE key = ? LIMIT 1',
-          [key]
-        );
-        raw = rows[0]?.value ?? null;
+  if (guardLoadPromises[scope]) return guardLoadPromises[scope];
+  guardLoadPromises[scope] = (async () => {
+    try {
+      const key = storageKeyFor(scope);
+      let raw: string | null = null;
+      if (Platform.OS === 'web') {
+        if (typeof localStorage !== 'undefined') raw = localStorage.getItem(key);
+      } else {
+        const db = await getNativeSqliteDb();
+        if (db) {
+          const rows = await db.getAllAsync<{ value: string }>(
+            'SELECT value FROM kv_store WHERE key = ? LIMIT 1',
+            [key]
+          );
+          raw = rows[0]?.value ?? null;
+        }
       }
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<GuardState>;
+        guardStates[scope] = {
+          failedAttempts: typeof parsed.failedAttempts === 'number' ? parsed.failedAttempts : 0,
+          lockedUntilMs: typeof parsed.lockedUntilMs === 'number' ? parsed.lockedUntilMs : 0,
+          lockoutTier: typeof parsed.lockoutTier === 'number' ? parsed.lockoutTier : 0,
+        };
+      }
+    } catch {
+      // Fallback to in-memory guard state
+    } finally {
+      guardLoaded[scope] = true;
+      delete guardLoadPromises[scope];
     }
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<GuardState>;
-      guardStates[scope] = {
-        failedAttempts: typeof parsed.failedAttempts === 'number' ? parsed.failedAttempts : 0,
-        lockedUntilMs: typeof parsed.lockedUntilMs === 'number' ? parsed.lockedUntilMs : 0,
-        lockoutTier: typeof parsed.lockoutTier === 'number' ? parsed.lockoutTier : 0,
-      };
-    }
-  } catch {
-    // Fallback to in-memory guard state
-  }
+  })();
+  return guardLoadPromises[scope];
 }
+
+void loadGuardState('pin');
+void loadGuardState('vault');
 
 async function saveGuardState(scope: AuthGuardScope): Promise<void> {
   try {
@@ -65,13 +77,15 @@ async function saveGuardState(scope: AuthGuardScope): Promise<void> {
     if (Platform.OS === 'web') {
       if (typeof localStorage !== 'undefined') localStorage.setItem(key, raw);
     } else {
-      const db = await getNativeSqliteDb();
-      if (db) {
-        await db.runAsync(
-          'INSERT OR REPLACE INTO kv_store (key, value, updated_at) VALUES (?, ?, ?)',
-          [key, raw, Date.now()]
-        );
-      }
+      await enqueueDbWrite(async () => {
+        const db = await getNativeSqliteDb();
+        if (db) {
+          await db.runAsync(
+            'INSERT OR REPLACE INTO kv_store (key, value, updated_at) VALUES (?, ?, ?)',
+            [key, raw, Date.now()]
+          );
+        }
+      });
     }
   } catch {
     // Ignore storage write errors

@@ -37,9 +37,10 @@ export function computeUrgeForecast(events: BlockEvent[], nowMs: number = Date.n
   const sevenDaysAgo = nowMs - 7 * 86_400_000;
   let totalUrges7d = 0;
 
+  const dt = new Date(0);
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
-    const dt = new Date(ev.timestamp);
+    dt.setTime(ev.timestamp);
     hourlyCounts[dt.getHours()] += 1;
     dayCounts[dt.getDay()] += 1;
     if (ev.timestamp >= sevenDaysAgo) {

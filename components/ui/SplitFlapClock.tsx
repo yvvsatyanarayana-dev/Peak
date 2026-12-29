@@ -104,12 +104,13 @@ export const SplitFlapClock: React.FC<SplitFlapClockProps> = React.memo(function
   const compact = formatted.length > 5;
   const startMinRef = useRef(scrubMinutes);
   const lastEmitRef = useRef(scrubMinutes);
+  const isScrubbingRef = useRef(false);
   const canScrubRef = useRef(canScrub);
   const onScrubRef = useRef(onScrubMinutes);
   const onTickRef = useRef(onScrubTick);
 
   useEffect(() => {
-    if (!canScrub) return;
+    if (!canScrub || isScrubbingRef.current) return;
     startMinRef.current = scrubMinutes;
     lastEmitRef.current = scrubMinutes;
   }, [scrubMinutes, canScrub]);
@@ -125,6 +126,7 @@ export const SplitFlapClock: React.FC<SplitFlapClockProps> = React.memo(function
       onMoveShouldSetPanResponder: (_, g) =>
         canScrubRef.current && Math.abs(g.dy) > 8 && Math.abs(g.dy) > Math.abs(g.dx),
       onPanResponderGrant: () => {
+        isScrubbingRef.current = true;
         startMinRef.current = lastEmitRef.current;
       },
       onPanResponderMove: (_, g) => {
@@ -136,6 +138,12 @@ export const SplitFlapClock: React.FC<SplitFlapClockProps> = React.memo(function
           onTickRef.current?.();
           onScrubRef.current(next);
         }
+      },
+      onPanResponderRelease: () => {
+        isScrubbingRef.current = false;
+      },
+      onPanResponderTerminate: () => {
+        isScrubbingRef.current = false;
       },
     })
   ).current;

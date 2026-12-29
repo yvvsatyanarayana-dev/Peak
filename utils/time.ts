@@ -154,10 +154,10 @@ export function daysUntilDate(isoDate: string | null): number | null {
   if (!isoDate) return null;
   const [y, m, d] = isoDate.split('-').map(Number);
   if (!y || !m || !d) return null;
-  const target = new Date(y, m - 1, d);
   const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  return Math.ceil((target.getTime() - startOfToday.getTime()) / (24 * 60 * 60 * 1000));
+  const targetUtc = Date.UTC(y, m - 1, d);
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((targetUtc - todayUtc) / (24 * 60 * 60 * 1000));
 }
 
 export function getRisingFrictionSeconds(countToday: number): number {

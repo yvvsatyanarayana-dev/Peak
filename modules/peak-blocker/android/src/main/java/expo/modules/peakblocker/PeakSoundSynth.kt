@@ -159,6 +159,9 @@ object PeakSoundSynth {
       val phases = DoubleArray(4)
       val phasesR = DoubleArray(4)
       var vinylLp = 0.0
+      var lastChordIdx = -1
+      val incs = DoubleArray(4)
+      val incsR = DoubleArray(4)
 
       while (running) {
         for (i in 0 until chunkFrames) {
@@ -167,12 +170,20 @@ object PeakSoundSynth {
           val posSec = posSamples.toDouble() / SAMPLE_RATE
           val posNorm = posSamples.toDouble() / chordLenSamples.toDouble()
           val chord = chords[chordIdx]
+          if (chordIdx != lastChordIdx) {
+            lastChordIdx = chordIdx
+            for (n in 0 until 4) {
+              val detune = if (n % 2 == 0) 1.0016 else 0.9984
+              val inc = (2.0 * PI * chord[n]) / SAMPLE_RATE
+              incs[n] = inc
+              incsR[n] = inc * detune
+            }
+          }
 
           var sigL = 0.0
           var sigR = 0.0
 
           for (n in 0 until 4) {
-            val f = chord[n]
             val delaySec = when (preset) {
               "piano" -> n * 0.36
               "acoustic" -> n * 0.14
@@ -206,7 +217,6 @@ object PeakSoundSynth {
               }
             }
 
-            val detune = if (n % 2 == 0) 1.0016 else 0.9984
             val voiceL = when (preset) {
               "pad" -> sin(phases[n]) * 0.12
               "piano" -> (sin(phases[n]) * 0.13 + sin(phases[n] * 2.0) * 0.028)
@@ -225,9 +235,8 @@ object PeakSoundSynth {
             sigL += voiceL * env
             sigR += voiceR * env
 
-            val inc = (2.0 * PI * f) / SAMPLE_RATE
-            phases[n] = (phases[n] + inc) % (2.0 * PI)
-            phasesR[n] = (phasesR[n] + inc * detune) % (2.0 * PI)
+            phases[n] = (phases[n] + incs[n]) % (2.0 * PI)
+            phasesR[n] = (phasesR[n] + incsR[n]) % (2.0 * PI)
           }
 
           // Very gentle analog vinyl warmth ONLY on Lo-Fi Rhodes
@@ -257,6 +266,7 @@ object PeakSoundSynth {
     stopInternal()
   }
 
+  @Synchronized
   private fun stopInternal() {
     running = false
     val oldTrack = track

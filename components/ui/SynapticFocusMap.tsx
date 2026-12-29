@@ -2,9 +2,10 @@ import React, { useMemo, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Line, Text as SvgText } from 'react-native-svg';
 import { GitBranch, ShieldBan, Timer, Zap } from 'lucide-react-native';
-import { useNowMinBucket, usePeak, usePeakTimer } from '@/context/PeakContext';
+import { useNowMinBucket, usePeak, usePeakTimerStatus } from '@/context/PeakContext';
 import { Card } from '@/components/ui/Card';
 import { IndexLabel, PulseDot } from '@/components/ui/HudPrimitives';
+import { hasMorningGateCleared, isTimeWithinWindow } from '@/utils/time';
 import type { BlockedItem } from '@/types/models';
 
 const W = 320;
@@ -15,12 +16,21 @@ const CY = H / 2;
 export const SynapticFocusMap: React.FC = React.memo(function SynapticFocusMap() {
   const nowMinBucket = useNowMinBucket();
   const nowMs = nowMinBucket * 60_000;
-  const timer = usePeakTimer();
+  const timer = usePeakTimerStatus();
   const { theme, db, updateBlockedItem, startQuickBlock, hapticTap } = usePeak();
   const [selectedCluster, setSelectedCluster] = useState<'short' | 'social' | 'all'>('short');
 
   const isLocked =
     db.settings.lockdownActive && !!db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs;
+  const isStrictProtected =
+    isLocked ||
+    (db.settings.quickBlockActive && !!db.settings.quickBlockUntil && db.settings.quickBlockUntil > nowMs) ||
+    (timer.isRunning && timer.phase === 'focus') ||
+    (!!db.settings.nightCurfewEnabled &&
+      isTimeWithinWindow(db.settings.nightCurfewStart ?? '23:00', db.settings.nightCurfewEnd ?? '07:00', new Date(nowMs))) ||
+    (!!db.settings.morningDopamineGateEnabled &&
+      !hasMorningGateCleared(db.sessions, db.timetableBlocks, new Date(nowMs))) ||
+    !!db.settings.earnedOnlyAccessEnabled;
 
   const { nodes, edges, clusterItems, clusterTitle, totalClusterMin, totalSwitches } = useMemo(() => {
     const apps = db.blockedItems
@@ -121,8 +131,12 @@ export const SynapticFocusMap: React.FC = React.memo(function SynapticFocusMap()
   };
 
   const handleAllow15m = () => {
-    if (isLocked) {
-      Alert.alert('Lockdown Active', 'Cannot loosen limits during Lockdown.');
+    if (isStrictProtected) {
+      Alert.alert('Rule Protected', 'Cannot loosen limits while a shield, strict mode, or focus session is active.');
+      return;
+    }
+    if (db.settings.delayedChangesEnabled) {
+      Alert.alert('24h Delay Active', 'Disable 24h Rule Delay before loosening limits here.');
       return;
     }
     hapticTap('medium');

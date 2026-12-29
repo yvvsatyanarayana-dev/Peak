@@ -1,4 +1,5 @@
 import { getNativeSqliteDb } from '@/services/sqliteClient';
+import { enqueueDbWrite } from '@/services/database';
 import type { BlockEvent, EnergyLogRecord, SessionRecord } from '@/types/models';
 import { todayKey } from '@/utils/time';
 
@@ -167,8 +168,6 @@ export function buildHolographicReplay(
 
 export async function saveHolographicArchive(archive: HolographicSessionArchive): Promise<void> {
   try {
-    const db = await getNativeSqliteDb();
-    if (!db) return;
     const blob = JSON.stringify(archive.frames);
     const meta = JSON.stringify({
       sessionId: archive.sessionId,
@@ -177,10 +176,14 @@ export async function saveHolographicArchive(archive: HolographicSessionArchive)
       counterfactual: archive.counterfactual,
       compressedSizeBytes: archive.compressedSizeBytes,
     });
-    await db.runAsync(
-      `INSERT OR REPLACE INTO holographic_sessions (id, date, flow_score, trigger_type, compressed_blob, metadata_json) VALUES (?, ?, ?, ?, ?, ?)`,
-      [archive.id, archive.date, archive.flowScore, archive.triggerType, blob, meta]
-    );
+    await enqueueDbWrite(async () => {
+      const db = await getNativeSqliteDb();
+      if (!db) return;
+      await db.runAsync(
+        `INSERT OR REPLACE INTO holographic_sessions (id, date, flow_score, trigger_type, compressed_blob, metadata_json) VALUES (?, ?, ?, ?, ?, ?)`,
+        [archive.id, archive.date, archive.flowScore, archive.triggerType, blob, meta]
+      );
+    });
   } catch {
     // non-fatal
   }

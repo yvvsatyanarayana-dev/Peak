@@ -80,7 +80,6 @@ function normalizePreset(raw: string): SoundPreset {
 class FocusSoundEngine {
   private ctx: AudioContext | null = null;
   private gainNode: GainNode | null = null;
-  private activeSource: AudioNode | null = null;
   private chordTimer: ReturnType<typeof setInterval> | null = null;
   private webAudioEl: HTMLAudioElement | null = null;
   private currentPreset: SoundPreset = 'off';
@@ -152,7 +151,10 @@ class FocusSoundEngine {
         (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
 
-      const ctx = new AudioCtx();
+      const ctx = this.ctx ?? new AudioCtx();
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
       const gain = ctx.createGain();
       gain.gain.value = this.volume * 0.45;
       gain.connect(ctx.destination);
@@ -193,6 +195,10 @@ class FocusSoundEngine {
 
           osc.connect(env);
           env.connect(filter);
+          osc.onended = () => {
+            osc.disconnect();
+            env.disconnect();
+          };
           osc.start(startAt);
           osc.stop(endAt + 0.05);
         });
@@ -222,18 +228,13 @@ class FocusSoundEngine {
         this.webAudioEl.src = '';
         this.webAudioEl = null;
       }
-      if (this.activeSource && 'stop' in this.activeSource) {
-        (this.activeSource as OscillatorNode | AudioBufferSourceNode).stop();
-      }
-      if (this.ctx) {
-        this.ctx.close().catch(() => {});
+      if (this.gainNode) {
+        this.gainNode.disconnect();
       }
     } catch {
       // ignore
     }
-    this.activeSource = null;
     this.gainNode = null;
-    this.ctx = null;
   }
 }
 

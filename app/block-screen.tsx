@@ -16,7 +16,7 @@ import {
   QrCode,
   Wallet,
 } from 'lucide-react-native';
-import { useNowMs, usePeak } from '@/context/PeakContext';
+import { useNowMinBucket, useNowMs, usePeak } from '@/context/PeakContext';
 import { BentoCell, BentoHousing, Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { DotGridBackdrop, IndexLabel, SegmentedMeter } from '@/components/ui/HudPrimitives';
@@ -85,10 +85,31 @@ const BurnScrollCard = React.memo(function BurnScrollCard({
   );
 });
 
+const LockdownSubtitle = React.memo(function LockdownSubtitle({
+  untilMs,
+  color,
+  style,
+}: {
+  untilMs: number | null | undefined;
+  color: string;
+  style: object;
+}) {
+  const nowMs = useNowMs();
+  const isLocked = !!untilMs && untilMs > nowMs;
+  return (
+    <Text style={[style, { color }]}>
+      {isLocked
+        ? `Lockdown active · ${formatRemainingMs(untilMs, nowMs)} left`
+        : 'Pause before opening this distraction. Returning keeps your streak safe.'}
+    </Text>
+  );
+});
+
 export default function BlockInterventionScreen() {
   const router = useRouter();
   const { itemId } = useLocalSearchParams<{ itemId?: string }>();
-  const nowMs = useNowMs();
+  const nowMinBucket = useNowMinBucket();
+  const nowMs = nowMinBucket * 60_000;
   const {
     theme,
     db,
@@ -333,6 +354,13 @@ export default function BlockInterventionScreen() {
       Alert.alert('Lockdown Active', 'Focus Wallet unlocks are paused while Lockdown is active.');
       return;
     }
+    if (effectiveRegretLeft > 0) {
+      Alert.alert(
+        'Reflect First',
+        `Take ${effectiveRegretLeft}s to think before spending Focus Wallet minutes.`
+      );
+      return;
+    }
     const needed = unlockMinutes * 60;
     const ok = spendWalletSeconds(needed, `Unlocked ${item?.name ?? 'app'} for ${unlockMinutes}m`);
     if (!ok) {
@@ -373,11 +401,11 @@ export default function BlockInterventionScreen() {
             <Text style={[styles.title, { color: theme.text }]}>
               {item ? `${item.name} is Blocked` : 'Stay Focused'}
             </Text>
-            <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-              {db.settings.lockdownActive && db.settings.lockdownUntil && db.settings.lockdownUntil > nowMs
-                ? `Lockdown active · ${formatRemainingMs(db.settings.lockdownUntil, nowMs)} left`
-                : 'Pause before opening this distraction. Returning keeps your streak safe.'}
-            </Text>
+            <LockdownSubtitle
+              untilMs={db.settings.lockdownActive ? db.settings.lockdownUntil : null}
+              color={theme.textSecondary}
+              style={styles.subtitle}
+            />
           </Card>
 
           {regretEnabled && (recentRegrets.length > 0 || (item && (item.launchesToday > 0 || todayUsedMin > 0))) && (

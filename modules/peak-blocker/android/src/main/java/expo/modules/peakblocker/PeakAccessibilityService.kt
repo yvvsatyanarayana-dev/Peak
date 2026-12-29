@@ -1,6 +1,12 @@
 package expo.modules.peakblocker
 
 import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -14,8 +20,10 @@ class PeakAccessibilityService : AccessibilityService() {
   private var lastSwipeTime = 0L
   private var lastScrollPenaltyMs = 0L
   private var lastSectionCheckMs = 0L
-  private var lastSwipeResetDay = 0L
+  private var lastSplitCheckMs = 0L
+  private var nextSwipeResetMs = 0L
   private var lastBlockedPkg: String? = null
+  private var lastOverlayIsTransient: Boolean = false
   private val swipeCounts = mutableMapOf<String, Int>()
   private val swipeBurstTimes = ArrayDeque<Long>()
   private val appSwitchHistory = ArrayDeque<Pair<String, Long>>()
@@ -28,8 +36,49 @@ class PeakAccessibilityService : AccessibilityService() {
   private var lastDndSyncMs: Long = 0L
   private val limitWatchdogHandler = Handler(Looper.getMainLooper())
   private var limitWatchdogRunnable: Runnable? = null
+  private var dimResetRunnable: Runnable? = null
   private var watchdogTargetPkg: String? = null
+  private var powerReceiver: BroadcastReceiver? = null
   private val powerManager: PowerManager? by lazy { getSystemService(PowerManager::class.java) }
+
+  override fun onServiceConnected() {
+    super.onServiceConnected()
+    if (powerReceiver == null) {
+      val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+          when (intent.action) {
+            Intent.ACTION_POWER_CONNECTED -> {
+              val rules = PeakRuleEngine.getRulesJson(context)
+              if (rules.optBoolean("chargerLockEnabled", false)) {
+                PeakRuleEngine.setChargerLockActive(context, true)
+                PeakRuleEngine.syncAutoDndIfAllowed(context)
+                PeakWidgetProvider.refreshAll(context)
+              }
+            }
+            Intent.ACTION_POWER_DISCONNECTED -> {
+              PeakRuleEngine.setChargerLockActive(context, false)
+              PeakRuleEngine.syncAutoDndIfAllowed(context)
+              PeakWidgetProvider.refreshAll(context)
+            }
+          }
+        }
+      }
+      val filter = IntentFilter().apply {
+        addAction(Intent.ACTION_POWER_CONNECTED)
+        addAction(Intent.ACTION_POWER_DISCONNECTED)
+      }
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+      } else {
+        registerReceiver(receiver, filter)
+      }
+      powerReceiver = receiver
+    }
+    val bm = getSystemService(BatteryManager::class.java)
+    val isCharging = bm?.isCharging == true
+    val rules = PeakRuleEngine.getRulesJson(this)
+    PeakRuleEngine.setChargerLockActive(this, isCharging && rules.optBoolean("chargerLockEnabled", false))
+  }
 
   private fun cancelLimitWatchdog() {
     limitWatchdogRunnable?.let { limitWatchdogHandler.removeCallbacks(it) }
@@ -125,6 +174,7 @@ class PeakAccessibilityService : AccessibilityService() {
       cancelLimitWatchdog()
       PeakRuleEngine.lastForegroundPkg = ""
       PeakRuleEngine.clearActiveSessionIfDifferent("")
+      PeakRuleEngine.resetTwinSession()
       return
     }
 
@@ -134,8 +184,8 @@ class PeakAccessibilityService : AccessibilityService() {
     val now = System.currentTimeMillis()
     val isWindowChange = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
     val isScroll = event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED
-    // Battery Saver: coalesce rapid ambient content churn, but NEVER skip app switches or block checks
-    if (!isWindowChange && !isScroll && now - lastEventTime < 300L) return
+    // Battery Saver: coalesce rapid ambient content churn, but NEVER skip app switches, scrolls, or browser URL updates
+    if (!isWindowChange && !isScroll && !browsers.contains(pkg) && now - lastEventTime < 300L) return
     lastEventTime = now
 
     val prevForegroundPkg = PeakRuleEngine.lastForegroundPkg
@@ -146,7 +196,12 @@ class PeakAccessibilityService : AccessibilityService() {
         pkg != "com.android.systemui" &&
         pkg != packageName &&
         !isInputMethod) {
-      PeakRuleEngine.lastForegroundPkg = pkg
+      if (pkg.contains("launcher", ignoreCase = true)) {
+        PeakRuleEngine.lastForegroundPkg = ""
+        PeakRuleEngine.resetTwinSession()
+      } else {
+        PeakRuleEngine.lastForegroundPkg = pkg
+      }
     }
 
     // Prevent overlay flicker loop:
@@ -160,6 +215,8 @@ class PeakAccessibilityService : AccessibilityService() {
       if (openedMainApp) {
         cancelLimitWatchdog()
         lastBlockedPkg = null
+        PeakRuleEngine.lastForegroundPkg = ""
+        PeakRuleEngine.resetTwinSession()
         PeakOverlayManager.hide(this)
         PeakOverlayManager.hideTempCountdown(this)
         PeakOverlayManager.hideStudyPill(this)
@@ -179,14 +236,15 @@ class PeakAccessibilityService : AccessibilityService() {
     if (pkg == "com.android.systemui") {
       if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
         val cls = event.className?.toString()?.lowercase() ?: ""
-        val userLeftApp =
-          cls.contains("recents") ||
-            cls.contains("shade") ||
-            cls.contains("quicksettings")
-        if (userLeftApp && !PeakOverlayManager.isJustShown()) {
-          PeakRuleEngine.lastForegroundPkg = ""
-          PeakRuleEngine.clearActiveSessionIfDifferent("")
+        val isRecents = cls.contains("recents")
+        val isShade = cls.contains("shade") || cls.contains("quicksettings")
+        if (isRecents || isShade) {
+          if (isRecents) {
+            PeakRuleEngine.lastForegroundPkg = ""
+            PeakRuleEngine.clearActiveSessionIfDifferent("")
+          }
           lastBlockedPkg = null
+          lastOverlayIsTransient = false
           PeakOverlayManager.hide(this)
           PeakOverlayManager.setDimVeil(this, 0f)
         }
@@ -214,7 +272,8 @@ class PeakAccessibilityService : AccessibilityService() {
         val wallDelta = wallNow - lastWallClockMs
         val elapsedDelta = elapsedNow - lastElapsedRtMs
         if (wallDelta < -90_000L || (elapsedDelta > 0L && kotlin.math.abs(wallDelta - elapsedDelta) > 180_000L)) {
-          PeakRuleEngine.setQuickBlockUntil(this, wallNow + 15L * 60_000L)
+          val realWallEstimate = maxOf(wallNow, lastWallClockMs + maxOf(0L, elapsedDelta))
+          PeakRuleEngine.setQuickBlockUntil(this, realWallEstimate + 15L * 60_000L)
         }
       }
       lastWallClockMs = wallNow
@@ -228,11 +287,18 @@ class PeakAccessibilityService : AccessibilityService() {
           PeakRuleEngine.isWindDownActiveNow(this) ||
           rulesObjEarly.optBoolean("earnedOnlyAccessEnabled", false) ||
           (rulesObjEarly.optBoolean("sessionActive", false) && rulesObjEarly.optLong("sessionEndMs", 0L) > wallNow)
-      if (isWindowChange && pkg == "com.android.settings" && clockShieldActive) {
+      if ((isWindowChange || isScroll || now - lastSplitCheckMs >= 600L) &&
+          (pkg == "com.android.settings" || pkg == "com.samsung.android.settings") &&
+          clockShieldActive) {
         val dtBuf = StringBuilder()
-        collectNodeText(rootInActiveWindow, dtBuf, 0, intArrayOf(20))
+        collectNodeText(rootInActiveWindow, dtBuf, 0, intArrayOf(40))
         val rootText = dtBuf.toString().lowercase()
-        if (rootText.contains("date & time") || rootText.contains("set time") || rootText.contains("time zone")) {
+        if (rootText.contains("date & time") ||
+            rootText.contains("date and time") ||
+            rootText.contains("set time") ||
+            rootText.contains("time zone") ||
+            rootText.contains("automatic date") ||
+            rootText.contains("24-hour")) {
           performGlobalAction(GLOBAL_ACTION_BACK)
           PeakOverlayManager.show(
             this,
@@ -249,13 +315,12 @@ class PeakAccessibilityService : AccessibilityService() {
     // 3) For launchers / dialer / keyboards / emergency apps:
     //    Only dismiss on real window switch (TYPE_WINDOW_STATE_CHANGED) to avoid IME/input flicker.
     if (PeakRuleEngine.isSafePackage(pkg)) {
-      if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-          !PeakOverlayManager.isJustShown()) {
+      if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
         // Don't let an overlaid keyboard event hide the blocker on top of Instagram
         val isKeyboard = pkg.lowercase().let {
           it.contains("inputmethod") || it.contains("honeyboard") || it.contains("gboard") || it.contains("swiftkey") || it.contains("touchtype")
         }
-        if (!isKeyboard) {
+        if (!isKeyboard && (!PeakOverlayManager.isJustShown() || PeakOverlayManager.isShowing())) {
           cancelLimitWatchdog()
           PeakRuleEngine.clearActiveSessionIfDifferent("")
           lastBlockedPkg = null
@@ -288,22 +353,28 @@ class PeakAccessibilityService : AccessibilityService() {
     // Respect brief grace window after user taps "Go Back" for that specific app only
     if (PeakOverlayManager.isInCooldown(pkg)) return
 
-    // Daily reset for scroll swipe counters at local midnight
-    val calToday = java.util.Calendar.getInstance()
-    val todayDay = calToday.get(java.util.Calendar.YEAR) * 1000L + calToday.get(java.util.Calendar.DAY_OF_YEAR)
-    if (todayDay != lastSwipeResetDay) {
+    // Daily reset for scroll swipe counters at local midnight (O(1) timestamp check)
+    if (now >= nextSwipeResetMs) {
       swipeCounts.clear()
-      lastSwipeResetDay = todayDay
+      val calToday = java.util.Calendar.getInstance().apply {
+        set(java.util.Calendar.HOUR_OF_DAY, 24)
+        set(java.util.Calendar.MINUTE, 0)
+        set(java.util.Calendar.SECOND, 0)
+        set(java.util.Calendar.MILLISECOND, 0)
+      }
+      nextSwipeResetMs = calToday.timeInMillis
     }
 
     // Fetch cached rules & O(1) app rule ONCE per event
     val rulesObj = PeakRuleEngine.getRulesJson(this)
     val appRule = PeakRuleEngine.getAppRule(this, pkg)
 
-    // Compulsive App-Switch Loop Breaker: detect bouncing across 4+ distinct apps within 60s
+    // Compulsive App-Switch Loop Breaker & Cognitive Twin real-time tracking
+    val loopBreakerOn = rulesObj.optBoolean("appSwitchLoopBreakerEnabled", false)
+    val cogTwinOn = rulesObj.optBoolean("cognitiveTwinEnabled", true)
     if (
       isWindowChange &&
-      rulesObj.optBoolean("appSwitchLoopBreakerEnabled", false) &&
+      (loopBreakerOn || cogTwinOn) &&
       !isInputMethod &&
       pkg != "com.android.systemui" &&
       !pkg.contains("launcher", ignoreCase = true)
@@ -314,9 +385,11 @@ class PeakAccessibilityService : AccessibilityService() {
         while (appSwitchHistory.isNotEmpty() && now - appSwitchHistory.first().second > 60_000L) {
           appSwitchHistory.removeFirst()
         }
-        val distinctCount = appSwitchHistory.map { it.first }.distinct().size
+        val distinctSet = HashSet<String>(appSwitchHistory.size)
+        for (entry in appSwitchHistory) distinctSet.add(entry.first)
+        val distinctCount = distinctSet.size
         PeakRuleEngine.recordTwinSwitch(pkg, distinctCount)
-        if (distinctCount >= 4 && now - lastSwitchLoopTriggerMs >= 90_000L) {
+        if (loopBreakerOn && distinctCount >= 4 && now - lastSwitchLoopTriggerMs >= 90_000L) {
           lastSwitchLoopTriggerMs = now
           appSwitchHistory.clear()
           val loopEval = RuleEvaluation(
@@ -328,6 +401,7 @@ class PeakAccessibilityService : AccessibilityService() {
             30L
           )
           PeakRuleEngine.enqueueBlockEvent(this, loopEval)
+          lastOverlayIsTransient = true
           PeakOverlayManager.show(
             this,
             pkg,
@@ -365,6 +439,13 @@ class PeakAccessibilityService : AccessibilityService() {
         )
         PeakRuleEngine.enqueueBlockEvent(this, fastEval)
         PeakOverlayManager.setDimVeil(this, 0.38f)
+        dimResetRunnable?.let { limitWatchdogHandler.removeCallbacks(it) }
+        val resetTask = Runnable {
+          dimResetRunnable = null
+          PeakOverlayManager.setDimVeil(this, 0f)
+        }
+        dimResetRunnable = resetTask
+        limitWatchdogHandler.postDelayed(resetTask, 6_000L)
       }
 
       val budget = appRule?.optInt("swipeBudget", 0) ?: 0
@@ -372,8 +453,11 @@ class PeakAccessibilityService : AccessibilityService() {
         if (nextSwipes >= budget) {
           val scrollEval = RuleEvaluation(true, "Scroll budget ($budget swipes) reached", appRule?.optString("id"), appRule?.optString("name", pkg) ?: pkg, "app", 300L)
           PeakRuleEngine.recordAntiHopTrigger(pkg)
+          PeakRuleEngine.recordScrollCooldown(pkg, 300_000L)
           PeakRuleEngine.enqueueBlockEvent(this, scrollEval)
           PeakOverlayManager.setDimVeil(this, 0f)
+          lastBlockedPkg = pkg
+          lastOverlayIsTransient = false
           PeakOverlayManager.show(this, pkg, "${scrollEval.itemName} Paused", scrollEval.reason, 300L)
           return
         }
@@ -425,7 +509,8 @@ class PeakAccessibilityService : AccessibilityService() {
       return
     }
 
-    if ((isWindowChange || now - lastSectionCheckMs > 1500L) && rulesObj.optBoolean("splitScreenBlock", false)) {
+    if ((isWindowChange || now - lastSplitCheckMs > 1500L) && rulesObj.optBoolean("splitScreenBlock", false)) {
+      lastSplitCheckMs = now
       val allWindows = try { windows } catch (_: Exception) { null }
       if (!allWindows.isNullOrEmpty() && allWindows.size > 1) {
         for (win in allWindows) {
@@ -502,6 +587,7 @@ class PeakAccessibilityService : AccessibilityService() {
       if (sameAppUnblocked || realSwitch) {
         PeakOverlayManager.hide(this)
         lastBlockedPkg = null
+        lastOverlayIsTransient = false
       }
     }
 
@@ -542,6 +628,7 @@ class PeakAccessibilityService : AccessibilityService() {
         val webEval = PeakRuleEngine.evaluateUrlOrKeyword(this, urlText)
         if (webEval.blocked) {
           PeakRuleEngine.enqueueBlockEvent(this, webEval)
+          lastOverlayIsTransient = true
           PeakOverlayManager.show(this, pkg, "Site Blocked", webEval.reason, webEval.remainingSec)
           return
         }
@@ -563,9 +650,14 @@ class PeakAccessibilityService : AccessibilityService() {
         if (hitsDistraction && !matchesStudy) {
           val semEval = RuleEvaluation(true, "Semantic Firewall · Off-topic content blocked", null, "Semantic Firewall", "keyword", 0L)
           PeakRuleEngine.enqueueBlockEvent(this, semEval)
+          lastOverlayIsTransient = true
           PeakOverlayManager.show(this, pkg, "Semantic Firewall", semEval.reason, 0L)
           return
         }
+      }
+      if (lastOverlayIsTransient && PeakOverlayManager.isShowing() && !PeakOverlayManager.isJustShown()) {
+        PeakOverlayManager.hide(this)
+        lastOverlayIsTransient = false
       }
     }
 
@@ -657,12 +749,12 @@ class PeakAccessibilityService : AccessibilityService() {
     if (node == null || depth > 8 || budget[0] <= 0) return false
     budget[0] -= 1
     val viewId = node.viewIdResourceName?.lowercase() ?: ""
-    val desc = node.contentDescription?.toString()?.lowercase() ?: ""
-    val combined = "$viewId $desc"
-
-    if (checkReels && node.isSelected && reelsKeywords.any { combined.contains(it) }) return true
     if (checkReels && fullscreenReelsViewerIds.any { viewId.contains(it) }) return true
-    if (checkExplore && node.isSelected && exploreKeywords.any { combined.contains(it) }) return true
+    if (node.isSelected && (checkReels || checkExplore)) {
+      val desc = node.contentDescription?.toString()?.lowercase() ?: ""
+      if (checkReels && reelsKeywords.any { viewId.contains(it) || desc.contains(it) }) return true
+      if (checkExplore && exploreKeywords.any { viewId.contains(it) || desc.contains(it) }) return true
+    }
 
     for (i in 0 until node.childCount) {
       if (budget[0] <= 0) return false
@@ -680,6 +772,12 @@ class PeakAccessibilityService : AccessibilityService() {
 
   override fun onDestroy() {
     cancelLimitWatchdog()
+    dimResetRunnable?.let { limitWatchdogHandler.removeCallbacks(it) }
+    dimResetRunnable = null
+    powerReceiver?.let {
+      try { unregisterReceiver(it) } catch (_: Exception) {}
+      powerReceiver = null
+    }
     PeakOverlayManager.hide(this)
     PeakOverlayManager.hideTempCountdown(this)
     PeakOverlayManager.setDimVeil(this, 0f)

@@ -192,13 +192,11 @@ export default function PlannerScreen() {
 
   // Computed: Today's Now & Next + Clashes + Free Slots
   const todayBlocks = useMemo(
-    () => {
-      const dow = new Date().getDay();
-      return db.timetableBlocks
-        .filter((b) => b.day === dow)
-        .sort((a, b) => parseHHMM(a.startTime) - parseHHMM(b.startTime));
-    },
-    [db.timetableBlocks]
+    () =>
+      db.timetableBlocks
+        .filter((b) => b.day === todayDay)
+        .sort((a, b) => parseHHMM(a.startTime) - parseHHMM(b.startTime)),
+    [db.timetableBlocks, todayDay]
   );
 
   const dayBlocks = useMemo(
@@ -208,6 +206,27 @@ export default function PlannerScreen() {
         .sort((a, b) => parseHHMM(a.startTime) - parseHHMM(b.startTime)),
     [db.timetableBlocks, selectedDay]
   );
+
+  const timetableStats = useMemo(() => {
+    let totalMin = 0;
+    let autoBlockedCount = 0;
+    for (const b of db.timetableBlocks) {
+      totalMin += Math.max(0, parseHHMM(b.endTime) - parseHHMM(b.startTime));
+      if (b.autoBlock) autoBlockedCount += 1;
+    }
+    return {
+      weeklyHoursLabel: (totalMin / 60).toFixed(1),
+      autoBlockedCount,
+    };
+  }, [db.timetableBlocks]);
+
+  const collidingPlanner = useMemo(() => {
+    const todayPlanner = db.timeBlocks.filter((b) => b.date === today && !b.done);
+    if (todayBlocks.length === 0 || todayPlanner.length === 0) return [];
+    return todayPlanner.filter((pb) =>
+      todayBlocks.some((tb) => doTimeRangesOverlap(pb.startTime, pb.endTime, tb.startTime, tb.endTime))
+    );
+  }, [db.timeBlocks, todayBlocks, today]);
 
   const adherence = useMemo(
     () => computeRoutineAdherence(db.timetableBlocks, new Date(nowMinBucket * 60_000)),
@@ -221,8 +240,15 @@ export default function PlannerScreen() {
 
   const clashes = useMemo(() => {
     const found: [TimetableBlock, TimetableBlock][] = [];
+    const parsed = dayBlocks.map((b) => ({
+      s: parseHHMM(b.startTime),
+      e: parseHHMM(b.endTime),
+    }));
     for (let i = 0; i < dayBlocks.length; i += 1) {
+      const a = parsed[i];
       for (let j = i + 1; j < dayBlocks.length; j += 1) {
+        const b = parsed[j];
+        if (a.e <= b.s) break;
         if (overlaps(dayBlocks[i], dayBlocks[j])) {
           found.push([dayBlocks[i], dayBlocks[j]]);
         }
@@ -569,12 +595,7 @@ export default function PlannerScreen() {
                     WEEKLY HRS
                   </Text>
                   <Text style={{ fontSize: 15, fontWeight: '900', color: theme.text, marginTop: 2, fontVariant: ['tabular-nums'] }}>
-                    {(
-                      db.timetableBlocks.reduce(
-                        (acc, b) => acc + Math.max(0, parseHHMM(b.endTime) - parseHHMM(b.startTime)),
-                        0
-                      ) / 60
-                    ).toFixed(1)}h
+                    {timetableStats.weeklyHoursLabel}h
                   </Text>
                 </View>
                 <View style={{ width: 1, backgroundColor: theme.border }} />
@@ -583,7 +604,7 @@ export default function PlannerScreen() {
                     AUTO-BLOCKED
                   </Text>
                   <Text style={{ fontSize: 15, fontWeight: '900', color: theme.text, marginTop: 2, fontVariant: ['tabular-nums'] }}>
-                    {db.timetableBlocks.filter((b) => b.autoBlock).length}
+                    {timetableStats.autoBlockedCount}
                   </Text>
                 </View>
                 <View style={{ width: 1, backgroundColor: theme.border }} />
@@ -642,14 +663,8 @@ export default function PlannerScreen() {
               </Card>
             )}
 
-            {(() => {
-              const todayTt = db.timetableBlocks.filter((b) => b.day === todayDay);
-              const todayPlanner = db.timeBlocks.filter((b) => b.date === today && !b.done);
-              const collidingPlanner = todayPlanner.filter((pb) =>
-                todayTt.some((tb) => doTimeRangesOverlap(pb.startTime, pb.endTime, tb.startTime, tb.endTime))
-              );
+            {collidingPlanner.length > 0 && (() => {
               const dueTasksToday = db.plannerTasks.filter((t) => t.status !== 'done' && t.dueDate === today).length + db.tasks.filter((t) => !t.done).length;
-              if (collidingPlanner.length === 0) return null;
               return (
                 <Card style={{ borderColor: theme.danger }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
@@ -800,7 +815,13 @@ export default function PlannerScreen() {
               blocks={db.timetableBlocks}
               selectedDay={selectedDay}
               nowMin={nowMin}
-              onSelectBlock={(b) => setEditingGridBlockId(b.id)}
+              onSelectBlock={(b) => {
+                hapticTap('light');
+                setEditingGridBlockId(b.id);
+                setGridEditTitle(b.title);
+                setGridEditStart(b.startTime);
+                setGridEditEnd(b.endTime);
+              }}
               onOptimizeBlock={(blk, targetStartHour) => {
                 if (isLiveProtectedBlock(blk)) {
                   Alert.alert('Live Block Protected', 'Wait until the active block finishes before moving it.');
@@ -2516,10 +2537,24 @@ export default function PlannerScreen() {
                     compact
                     style={{ flex: 1 }}
                     onPress={() => {
+                      const nextStart = gridEditStart.trim() || blk.startTime;
+                      const nextEnd = gridEditEnd.trim() || blk.endTime;
+                      const timeRe = /^([01]\d|2[0-3]):([0-5]\d)$/;
+                      if (!timeRe.test(nextStart) || !timeRe.test(nextEnd)) {
+                        Alert.alert('Invalid Time', 'Use 24h HH:MM format (e.g., 09:00 and 10:30).');
+                        return;
+                      }
+                      if (
+                        isLiveProtectedBlock(blk) &&
+                        (nextStart !== blk.startTime || nextEnd !== blk.endTime)
+                      ) {
+                        Alert.alert('Live Block Protected', `"${blk.title}" time window cannot be shifted while active.`);
+                        return;
+                      }
                       updateTimetableBlock(blk.id, {
                         title: gridEditTitle.trim() || blk.title,
-                        startTime: gridEditStart.trim() || blk.startTime,
-                        endTime: gridEditEnd.trim() || blk.endTime,
+                        startTime: nextStart,
+                        endTime: nextEnd,
                       });
                       setEditingGridBlockId(null);
                       hapticTap('success');

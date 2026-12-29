@@ -121,13 +121,14 @@ export const DayOrbitRing: React.FC<{
   focusHours: boolean[];
   blockHours: boolean[];
   size?: number;
-}> = React.memo(function DayOrbitRing({ focusHours, blockHours, size = 148 }) {
+  curHour?: number;
+}> = React.memo(function DayOrbitRing({ focusHours, blockHours, size = 148, curHour: curHourProp }) {
   const { theme } = usePeakTheme();
   const cx = size / 2;
   const cy = size / 2;
   const rOuter = size * 0.42;
   const rInner = size * 0.30;
-  const curHour = new Date().getHours();
+  const curHour = curHourProp ?? new Date().getHours();
 
   const focusCount = focusHours.filter(Boolean).length;
   const blockCount = blockHours.filter(Boolean).length;

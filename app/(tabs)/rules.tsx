@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  AppState,
   Modal,
   Platform,
   Pressable,
@@ -11,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from 'expo-router';
 import {
   BatteryCharging,
   CalendarClock,
@@ -148,6 +150,26 @@ export default function RulesScreen() {
   const [customLockMin, setCustomLockMin] = useState(45);
   const [lockdownOpen, setLockdownOpen] = useState(false);
   const autoPromptedRef = useRef(false);
+  const prevNeedsLockGateRef = useRef(needsLockGate);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!needsLockGate) {
+        setRulesUnlocked(true);
+        autoPromptedRef.current = false;
+      } else if (!prevNeedsLockGateRef.current && needsLockGate) {
+        setRulesUnlocked(false);
+        autoPromptedRef.current = false;
+      }
+      prevNeedsLockGateRef.current = needsLockGate;
+      return () => {
+        if (needsLockGate) {
+          setRulesUnlocked(false);
+          autoPromptedRef.current = false;
+        }
+      };
+    }, [needsLockGate])
+  );
 
   const handleUnlockRulesBiometric = useCallback(async () => {
     const res = await promptBiometricAuth('Unlock Peak Rules');
@@ -392,16 +414,35 @@ export default function RulesScreen() {
     [db.automationRules]
   );
 
-  // Uses nowMinBucket directly for minute-level checks
+  const [liveWifiSsid, setLiveWifiSsid] = useState<string | null>(() =>
+    env.nativeBridgeAvailable ? PeakNative.getCurrentWifiSsid() : null
+  );
+
+  useEffect(() => {
+    if (!env.nativeBridgeAvailable) return;
+    const refreshWifi = () => {
+      setLiveWifiSsid(PeakNative.getCurrentWifiSsid());
+    };
+    refreshWifi();
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') refreshWifi();
+    });
+    const id = setInterval(refreshWifi, 10_000);
+    return () => {
+      sub.remove();
+      clearInterval(id);
+    };
+  }, [env.nativeBridgeAvailable]);
+
+  // Uses nowMinBucket + liveWifiSsid for real-time rule evaluation
   const liveEvalCtx = useMemo(() => {
-    const wifiSsid = env.nativeBridgeAvailable ? PeakNative.getCurrentWifiSsid() : null;
     return {
       nowDate: new Date(nowMinBucket * 60_000),
       isCharging: env.isCharging,
       batteryLevel: env.batteryLevel,
-      wifiSsid: wifiSsid || null,
+      wifiSsid: liveWifiSsid || null,
     };
-  }, [nowMinBucket, env.isCharging, env.batteryLevel, env.nativeBridgeAvailable]);
+  }, [nowMinBucket, env.isCharging, env.batteryLevel, liveWifiSsid]);
 
   const handleAddSchedule = () => {
     if (!schName.trim()) {
@@ -692,7 +733,19 @@ export default function RulesScreen() {
                 title: 'Growing Wait Time',
                 sub: '30s → 1m → 5m → 10m',
                 active: db.settings.risingFrictionEnabled,
-                toggle: () => updateSettings({ risingFrictionEnabled: !db.settings.risingFrictionEnabled }),
+                toggle: () => {
+                  if (db.settings.risingFrictionEnabled && db.settings.delayedChangesEnabled) {
+                    queueDelayedChange({
+                      description: 'Disable Growing Wait Time',
+                      actionType: 'update_settings',
+                      payloadJson: JSON.stringify({ patch: { risingFrictionEnabled: false } }),
+                      delayHours: 24,
+                    });
+                    Alert.alert('24h Delay Queued', 'Disabling Growing Wait Time will take effect after 24 hours.');
+                    return;
+                  }
+                  updateSettings({ risingFrictionEnabled: !db.settings.risingFrictionEnabled });
+                },
               },
               {
                 idx: '02',
@@ -720,14 +773,38 @@ export default function RulesScreen() {
                 title: 'Charger Lock',
                 sub: 'Auto-block night charge',
                 active: db.settings.chargerLockEnabled,
-                toggle: () => updateSettings({ chargerLockEnabled: !db.settings.chargerLockEnabled }),
+                toggle: () => {
+                  if (db.settings.chargerLockEnabled && db.settings.delayedChangesEnabled) {
+                    queueDelayedChange({
+                      description: 'Disable Charger Lock',
+                      actionType: 'update_settings',
+                      payloadJson: JSON.stringify({ patch: { chargerLockEnabled: false } }),
+                      delayHours: 24,
+                    });
+                    Alert.alert('24h Delay Queued', 'Disabling Charger Lock will take effect after 24 hours.');
+                    return;
+                  }
+                  updateSettings({ chargerLockEnabled: !db.settings.chargerLockEnabled });
+                },
               },
               {
                 idx: '04',
                 title: 'Exam Strict',
                 sub: stats.examDaysLeft !== null ? `${stats.examDaysLeft}d remaining` : 'Tighten near exam',
                 active: db.settings.examStrictnessAuto,
-                toggle: () => updateSettings({ examStrictnessAuto: !db.settings.examStrictnessAuto }),
+                toggle: () => {
+                  if (db.settings.examStrictnessAuto && db.settings.delayedChangesEnabled) {
+                    queueDelayedChange({
+                      description: 'Disable Exam Strict',
+                      actionType: 'update_settings',
+                      payloadJson: JSON.stringify({ patch: { examStrictnessAuto: false } }),
+                      delayHours: 24,
+                    });
+                    Alert.alert('24h Delay Queued', 'Disabling Exam Strict will take effect after 24 hours.');
+                    return;
+                  }
+                  updateSettings({ examStrictnessAuto: !db.settings.examStrictnessAuto });
+                },
               },
             ],
           ].map((pair, rIdx) => (
@@ -1386,7 +1463,13 @@ export default function RulesScreen() {
             title="Auto-tighten rules near exam"
             subtitle="Make unlock waits longer as exam day gets closer"
             value={db.settings.examStrictnessAuto}
-            onToggle={(v) => updateSettings({ examStrictnessAuto: v })}
+            onToggle={(v) => {
+              if (!v && isShieldProtected) {
+                Alert.alert('Rule Protected', 'Exam auto-tighten cannot be disabled while a shield or focus session is active.');
+                return;
+              }
+              updateSettings({ examStrictnessAuto: v });
+            }}
           />
           <ToggleRow
             title="App-Switch Loop Breaker"

@@ -34,6 +34,51 @@ class PeakWallpaperService : WallpaperService() {
     }
 
     private var lastDrawnProgress = -1f
+    private var cachedW = -1f
+    private var cachedH = -1f
+    private val ridgePath = Path()
+    private val peakPath = Path()
+
+    private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = Color.argb(26, 255, 255, 255)
+      strokeWidth = 2f
+      style = Paint.Style.STROKE
+      pathEffect = DashPathEffect(floatArrayOf(10f, 14f), 0f)
+    }
+    private val ridgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = Color.rgb(18, 18, 20)
+      style = Paint.Style.FILL
+    }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = Color.rgb(12, 12, 14)
+      style = Paint.Style.FILL
+    }
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = Color.rgb(64, 64, 70)
+      strokeWidth = 3f
+      style = Paint.Style.STROKE
+    }
+    private val routePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = Color.argb(90, 255, 255, 255)
+      strokeWidth = 4f
+      style = Paint.Style.STROKE
+      pathEffect = DashPathEffect(floatArrayOf(12f, 12f), 0f)
+    }
+    private val donePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = Color.WHITE
+      strokeWidth = 7f
+      strokeCap = Paint.Cap.ROUND
+    }
+    private val beaconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      style = Paint.Style.FILL
+    }
+    private val outerDot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    private val innerDot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = Color.argb(180, 255, 255, 255)
+      textAlign = Paint.Align.CENTER
+      letterSpacing = 0.14f
+    }
 
     override fun onVisibilityChanged(isVisible: Boolean) {
       visible = isVisible
@@ -69,94 +114,57 @@ class PeakWallpaperService : WallpaperService() {
         // Pure OLED black backdrop
         canvas.drawColor(Color.BLACK)
 
-        // Subtle altitude grid lines
-        val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-          color = Color.argb(26, 255, 255, 255)
-          strokeWidth = 2f
-          style = Paint.Style.STROKE
-          pathEffect = DashPathEffect(floatArrayOf(10f, 14f), 0f)
-        }
         val baseY = h * 0.78f
         val peakY = h * 0.30f
-        for (step in 0..4) {
-          val y = baseY - (baseY - peakY) * (step / 4f)
-          canvas.drawLine(w * 0.08f, y, w * 0.92f, y, gridPaint)
-        }
-
-        // Secondary rear ridge
-        val ridgePath = Path().apply {
-          moveTo(w * 0.56f, baseY)
-          lineTo(w * 0.74f, h * 0.48f)
-          lineTo(w * 0.96f, baseY)
-          close()
-        }
-        val ridgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-          color = Color.rgb(18, 18, 20)
-          style = Paint.Style.FILL
-        }
-        canvas.drawPath(ridgePath, ridgePaint)
-
-        // Main obsidian peak
         val baseX = w * 0.08f
         val peakX = w * 0.50f
         val rightX = w * 0.90f
-        val peakPath = Path().apply {
-          moveTo(baseX, baseY)
-          lineTo(peakX, peakY)
-          lineTo(rightX, baseY)
-          close()
+        if (w != cachedW || h != cachedH) {
+          cachedW = w
+          cachedH = h
+          ridgePath.reset()
+          ridgePath.moveTo(w * 0.56f, baseY)
+          ridgePath.lineTo(w * 0.74f, h * 0.48f)
+          ridgePath.lineTo(w * 0.96f, baseY)
+          ridgePath.close()
+          peakPath.reset()
+          peakPath.moveTo(baseX, baseY)
+          peakPath.lineTo(peakX, peakY)
+          peakPath.lineTo(rightX, baseY)
+          peakPath.close()
+          textPaint.textSize = w * 0.042f
         }
-        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-          color = Color.rgb(12, 12, 14)
-          style = Paint.Style.FILL
+
+        // Subtle altitude grid lines
+        for (step in 0..4) {
+          val y = baseY - (baseY - peakY) * (step / 4f)
+          canvas.drawLine(baseX, y, w * 0.92f, y, gridPaint)
         }
-        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-          color = Color.rgb(64, 64, 70)
-          strokeWidth = 3f
-          style = Paint.Style.STROKE
-        }
+
+        // Secondary rear ridge
+        canvas.drawPath(ridgePath, ridgePaint)
+
+        // Main obsidian peak
         canvas.drawPath(peakPath, fillPaint)
         canvas.drawPath(peakPath, strokePaint)
 
         // Full planned climb dashed line
-        val routePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-          color = Color.argb(90, 255, 255, 255)
-          strokeWidth = 4f
-          style = Paint.Style.STROKE
-          pathEffect = DashPathEffect(floatArrayOf(12f, 12f), 0f)
-        }
         canvas.drawLine(baseX, baseY, peakX, peakY, routePaint)
 
         // Completed solid climb line
         val climberX = baseX + (peakX - baseX) * progress
         val climberY = baseY + (peakY - baseY) * progress
-        val donePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-          color = Color.WHITE
-          strokeWidth = 7f
-          strokeCap = Paint.Cap.ROUND
-        }
         canvas.drawLine(baseX, baseY, climberX, climberY, donePaint)
 
         // Summit beacon glow
-        val beaconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-          color = if (progress >= 1f) Color.WHITE else Color.rgb(160, 160, 170)
-          style = Paint.Style.FILL
-        }
+        beaconPaint.color = if (progress >= 1f) Color.WHITE else Color.rgb(160, 160, 170)
         canvas.drawCircle(peakX, peakY, if (progress >= 1f) 16f else 10f, beaconPaint)
 
         // Climber marker
-        val outerDot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-        val innerDot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
         canvas.drawCircle(climberX, climberY, 15f, outerDot)
         canvas.drawCircle(climberX, climberY, 6f, innerDot)
 
         // Minimal percent label
-        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-          color = Color.argb(180, 255, 255, 255)
-          textSize = w * 0.042f
-          textAlign = Paint.Align.CENTER
-          letterSpacing = 0.14f
-        }
         canvas.drawText("PEAK · ${(progress * 100).toInt()}%", w / 2f, baseY + h * 0.07f, textPaint)
       } catch (_: Exception) {
         // Ignore transient surface lock issues

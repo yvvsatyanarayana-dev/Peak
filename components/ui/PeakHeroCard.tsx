@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Lock, Shield, ShieldCheck } from 'lucide-react-native';
-import { usePeak } from '@/context/PeakContext';
+import { usePeakTheme } from '@/context/PeakContext';
 import { getDensityTokens } from '@/constants/theme';
 import { Card } from '@/components/ui/Card';
 import { MotionView, SpecularSweep } from '@/components/ui/MotionView';
@@ -40,8 +40,8 @@ export const PeakHeroCard: React.FC<PeakHeroCardProps> = React.memo(function Pea
   level,
   onPressGoal,
 }) {
-  const { theme, db } = usePeak();
-  const density = getDensityTokens(db.settings.cardDensity);
+  const { theme, cardDensity } = usePeakTheme();
+  const density = getDensityTokens(cardDensity);
   const inv = activeHero && !isLockdown;
   const fg = isLockdown ? theme.text : inv ? theme.primaryText : theme.text;
   const fgMuted = isLockdown
@@ -230,13 +230,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '900',
     fontVariant: ['tabular-nums'],
-  },
-  rulerRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    marginTop: 7,
-    paddingHorizontal: 1,
   },
   footer: {
     flexDirection: 'row',

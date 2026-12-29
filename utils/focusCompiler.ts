@@ -1,4 +1,4 @@
-import { parseHHMM as toMin } from './time';
+import { doTimeRangesOverlap, parseHHMM as toMin } from './time';
 
 export type RuleDayScope = 'daily' | 'weekdays' | 'weekends';
 
@@ -300,16 +300,16 @@ export function compileNaturalFocusRule(input: string): CompileResult {
     });
   }
 
-  // Stage 2: Temporal Type Checker (bounds + same-day-scope overlap check)
+  // Stage 2: Temporal Type Checker (bounds + same-day-scope overlap check, supporting overnight windows)
   const schedules = actions.filter((a) => a.kind === 'schedule' && a.startTime && a.endTime);
-  const invalidWindow = schedules.find((s) => toMin(s.startTime!) >= toMin(s.endTime!));
+  const invalidWindow = schedules.find((s) => toMin(s.startTime!) === toMin(s.endTime!));
   let overlapDetail: string | null = null;
   for (let i = 0; i < schedules.length && !overlapDetail; i++) {
     for (let j = i + 1; j < schedules.length; j++) {
       const a = schedules[i];
       const b = schedules[j];
       const sharesDay = (a.days ?? ALL_DAYS).some((d) => (b.days ?? ALL_DAYS).includes(d));
-      if (sharesDay && toMin(a.startTime!) < toMin(b.endTime!) && toMin(b.startTime!) < toMin(a.endTime!)) {
+      if (sharesDay && doTimeRangesOverlap(a.startTime!, a.endTime!, b.startTime!, b.endTime!)) {
         overlapDetail = `Overlapping windows ${a.startTime}–${a.endTime} & ${b.startTime}–${b.endTime}`;
         break;
       }
@@ -320,9 +320,14 @@ export function compileNaturalFocusRule(input: string): CompileResult {
   // Stage 3: Symbolic SMT / Invariant Prover
   const hasGlobalContradiction = low.includes('allow all') && low.includes('block all');
   const switchGuard = actions.find((a) => a.kind === 'switch_loop_guard');
+  const durationMin = (s: CompiledRuleAction) => {
+    const st = toMin(s.startTime!);
+    const en = toMin(s.endTime!);
+    return en > st ? en - st : 1440 - st + en;
+  };
   const finiteBounds =
     (!switchGuard || ((switchGuard.lockMin ?? 15) <= 240 && (switchGuard.breathSec ?? 30) <= 300)) &&
-    schedules.every((s) => toMin(s.endTime!) - toMin(s.startTime!) <= 1440);
+    schedules.every((s) => durationMin(s) <= 1440);
 
   const proofs: InvariantProof[] = [
     {
